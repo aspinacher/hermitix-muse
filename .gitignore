@@ -1,0 +1,10 @@
+tools/modules/
+tools/downloads/
+artifacts/
+target/
+server/data/
+apps/desktop/data/
+*.log
+.env
+.env.local
+.workbuddy/

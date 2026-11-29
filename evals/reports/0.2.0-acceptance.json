@@ -1,0 +1,65 @@
+{
+  "project": "hermitix-muse",
+  "version": "0.2.0",
+  "overallStatus": "offline_passed_online_unverified",
+  "javaTests": {
+    "run": 20,
+    "failures": 0,
+    "errors": 0
+  },
+  "rustTests": {
+    "run": 3,
+    "failures": 0
+  },
+  "desktop": {
+    "cargoCheck": "passed",
+    "cargoBuild": "passed",
+    "visualReview": "not_performed"
+  },
+  "offlineE2e": {
+    "status": "passed",
+    "categories": 12,
+    "seededGroups": 3,
+    "replayIdentical": true,
+    "fingerprintMatched": true,
+    "customCrud": true,
+    "favoriteFilter": true,
+    "originalReadWithoutDuplicate": true,
+    "historyCount": 3
+  },
+  "onlineE2e": {
+    "status": "unverified_network",
+    "coreAndLegacy": "connect_timed_out",
+    "proxyEnable": 0,
+    "directProbe": "timed_out",
+    "explicitProxyProbe": "connection_closed"
+  },
+  "materials": {
+    "categories": 12,
+    "perCategory": 12,
+    "total": 144
+  },
+  "newCapabilities": [
+    "custom material CRUD with owner isolation",
+    "favorite/note/delete history",
+    "exact original history view",
+    "separate random and seeded draw actions",
+    "full Wikimedia introductions",
+    "algorithm and catalog fingerprint",
+    "bounded online concurrency and one 429/503 retry",
+    "storage failure propagation"
+  ],
+  "evidence": {
+    "build": "artifacts/execution-logs/verify-summary.json",
+    "offline": "artifacts/reports/e2e-offline-0.2.0.json",
+    "onlineFailure": "artifacts/reports/e2e-full-0.2.0-failed.json"
+  },
+  "notVerified": [
+    "live 0.2 Wikimedia full-summary fetch",
+    "real MySQL",
+    "production load",
+    "non-Windows runtime",
+    "desktop visual interaction",
+    "G6-G9 release gates"
+  ]
+}

@@ -1,0 +1,95 @@
+package com.hermitix.muse;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hermitix.muse.mapper.MuseMappers;
+import com.hermitix.muse.service.MuseService;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class MuseHttpServerTest {
+    private MuseH2DataAccess data;
+    private MuseService service;
+    private MuseHttpServer server;
+    private final HttpClient client = HttpClient.newHttpClient();
+    private final ObjectMapper json = new ObjectMapper();
+
+    @BeforeEach void start() {
+        data = MuseH2DataAccess.start();
+        data.migrate();
+        data.registerMappers(MuseMappers.all());
+        service = new MuseService(data);
+        server = new MuseHttpServer("127.0.0.1", 0, service, "test-token");
+        server.start();
+    }
+    @AfterEach void stop() { server.close(); service.close(); data.close(); }
+
+    @Test void servesIndependentHealthProtectedDrawAndHistoryApis() throws Exception {
+        HttpResponse<String> health = send("GET", "/health", null, false);
+        assertEquals(200, health.statusCode());
+        assertTrue(health.body().contains("UP"));
+        assertEquals(401, send("GET", "/api/muse/categories", null, false).statusCode());
+
+        JsonNode categories = envelope(send("GET", "/api/muse/categories", null, true));
+        assertEquals(12, categories.get("data").size());
+        String body = """
+                {"categories":["character","weapon"],"count":2,"format":"json","online":false,"seed":99}
+                """;
+        JsonNode first = envelope(send("POST", "/api/muse/draws", body, true));
+        JsonNode second = envelope(send("POST", "/api/muse/draws", body, true));
+        assertEquals(99, first.get("data").get("seed").asLong());
+        assertEquals(2, first.get("data").get("groups").size());
+        assertEquals(first.get("data").get("groups"), second.get("data").get("groups"));
+        JsonNode history = envelope(send("GET", "/api/muse/draws?limit=10", null, true));
+        assertEquals(2, history.get("data").size());
+        assertEquals(400, send("POST", "/api/muse/draws", "{\"categories\":[\"plant\"],\"format\":\"yaml\"}", true).statusCode());
+    }
+
+    @Test void customMaterialAndHistoryManagementApis() throws Exception {
+        JsonNode created = envelope(send("POST", "/api/muse/materials", """
+                {"category":"character","name":"雾港修表匠","summary":"他能修复被时间损坏的机械，但会失去一段自己的记忆。","tags":["自定义","港口"]}
+                """, true));
+        String materialId = created.get("data").get("id").asText();
+        assertEquals("custom", created.get("data").get("source").asText());
+        JsonNode updated = envelope(send("PUT", "/api/muse/materials/" + materialId, """
+                {"category":"character","name":"雾港钟表匠","summary":"他修理被时间损坏的机械，并在修理后失去一段记忆。","tags":["自定义","修改"]}
+                """, true));
+        assertEquals("雾港钟表匠", updated.get("data").get("name").asText());
+        assertEquals(1, envelope(send("GET", "/api/muse/materials?category=character&q=钟表匠", null, true)).get("data").size());
+
+        JsonNode draw = envelope(send("POST", "/api/muse/draws", "{\"categories\":[\"event\"],\"count\":1,\"seed\":88}", true));
+        String drawId = draw.get("data").get("id").asText();
+        JsonNode favorite = envelope(send("PATCH", "/api/muse/draws/" + drawId,
+                "{\"favorite\":true,\"note\":\"保留\"}", true));
+        assertTrue(favorite.get("data").get("favorite").asBoolean());
+        assertEquals(1, envelope(send("GET", "/api/muse/draws?favoriteOnly=true", null, true)).get("data").size());
+        envelope(send("DELETE", "/api/muse/materials/" + materialId, null, true));
+        envelope(send("DELETE", "/api/muse/draws/" + drawId, null, true));
+        assertEquals(0, envelope(send("GET", "/api/muse/materials?category=character&q=钟表匠", null, true)).get("data").size());
+        assertEquals(0, envelope(send("GET", "/api/muse/draws", null, true)).get("data").size());
+    }
+
+    private JsonNode envelope(HttpResponse<String> response) throws Exception {
+        assertEquals(200, response.statusCode(), response.body());
+        JsonNode root = json.readTree(response.body());
+        assertEquals(0, root.get("code").asInt());
+        assertNotNull(root.get("traceId").asText());
+        return root;
+    }
+    private HttpResponse<String> send(String method, String path, String body, boolean auth) throws Exception {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + path));
+        if (auth) builder.header("Authorization", "Bearer test-token");
+        if (body != null) builder.header("Content-Type", "application/json").method(method, HttpRequest.BodyPublishers.ofString(body));
+        else builder.method(method, HttpRequest.BodyPublishers.noBody());
+        return client.send(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+    }
+}

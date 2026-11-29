@@ -1,0 +1,148 @@
+param(
+    [string]$JavaHome = 'C:\Users\aspinacher\.jdks\jdk-25.0.5+8',
+    [switch]$OfflineOnly
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$root = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$jar = Join-Path $root 'server\target\hermitix-muse-server.jar'
+if (-not (Test-Path -LiteralPath $jar -PathType Leaf)) { throw "Missing packaged jar: $jar" }
+$artifactRoot = Join-Path $root 'artifacts'
+$logRoot = Join-Path $artifactRoot 'execution-logs'
+$reportRoot = Join-Path $artifactRoot 'reports'
+New-Item -ItemType Directory -Force -Path $logRoot, $reportRoot | Out-Null
+$listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+$listener.Start()
+$port = ([System.Net.IPEndPoint]$listener.LocalEndpoint).Port
+$listener.Stop()
+$java = Join-Path $JavaHome 'bin\java.exe'
+$stdout = Join-Path $logRoot 'e2e-server.stdout.log'
+$stderr = Join-Path $logRoot 'e2e-server.stderr.log'
+$env:MUSE_PORT = [string]$port
+$env:MUSE_API_TOKEN = 'e2e-token'
+$env:MUSE_JDBC_URL = 'jdbc:h2:mem:musee2e;MODE=MySQL;DB_CLOSE_DELAY=-1'
+$process = $null
+$startedAt = (Get-Date).ToUniversalTime()
+function Invoke-Api {
+    param([string]$Method = 'GET', [string]$Path, [string]$Body)
+    $params = @{
+        Method = $Method
+        Uri = "http://127.0.0.1:$port$Path"
+        Headers = @{ Authorization = 'Bearer e2e-token' }
+        TimeoutSec = 25
+    }
+    if (-not [string]::IsNullOrEmpty($Body)) {
+        $params.ContentType = 'application/json; charset=utf-8'
+        $params.Body = $Body
+    }
+    return Invoke-RestMethod @params
+}
+try {
+    $process = Start-Process -FilePath $java -ArgumentList @('-jar', $jar) -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+    $ready = $false
+    for ($attempt = 0; $attempt -lt 40; $attempt++) {
+        if ($process.HasExited) { throw "Server exited early with code $($process.ExitCode)" }
+        try {
+            $health = Invoke-RestMethod -Uri "http://127.0.0.1:$port/health" -TimeoutSec 2
+            if ($health.data.status -eq 'UP') { $ready = $true; break }
+        } catch {
+            Start-Sleep -Milliseconds 500
+        }
+    }
+    if (-not $ready) { throw 'Server did not become healthy within the deadline' }
+    $categories = Invoke-Api -Path '/api/muse/categories'
+    if ($categories.data.Count -ne 12) { throw 'Expected 12 categories' }
+    $payload = @{ categories = @('character', 'weapon', 'world'); count = 3; format = 'json'; online = $false; seed = 20261123 } | ConvertTo-Json -Compress
+    $first = Invoke-Api -Method 'POST' -Path '/api/muse/draws' -Body $payload
+    $second = Invoke-Api -Method 'POST' -Path '/api/muse/draws' -Body $payload
+    $left = $first.data.groups | ConvertTo-Json -Depth 20 -Compress
+    $right = $second.data.groups | ConvertTo-Json -Depth 20 -Compress
+    if ($left -ne $right) { throw 'Seeded results differ' }
+    if ($first.data.groups.Count -ne 3) { throw 'Expected 3 groups' }
+    $randomPayload = @{ categories = @('plant'); count = 1; format = 'text'; online = $false } | ConvertTo-Json -Compress
+    $random = Invoke-Api -Method 'POST' -Path '/api/muse/draws' -Body $randomPayload
+    if ($null -eq $random.data.seed) { throw 'Random seed missing' }
+    $history = Invoke-Api -Path '/api/muse/draws?limit=10'
+    if ($history.data.Count -ne 3) { throw 'Expected 3 history rows' }
+    if ($first.data.algorithm -ne 'java-random-v1') { throw 'Draw algorithm metadata missing' }
+    if ($first.data.catalogFingerprint -ne $second.data.catalogFingerprint) { throw 'Catalog fingerprints differ for same pool' }
+
+    $customPayload = @{ category = 'character'; name = 'Harbor watchmaker'; summary = 'A watchmaker who repairs damaged timelines but loses one memory after every repair.'; tags = @('custom', 'e2e') } | ConvertTo-Json -Compress
+    $custom = Invoke-Api -Method 'POST' -Path '/api/muse/materials' -Body $customPayload
+    $customId = $custom.data.id
+    $updatePayload = @{ category = 'character'; name = 'Harbor clockmaker'; summary = 'A clockmaker who repairs broken clocks and hears a different future inside every mechanism.'; tags = @('custom', 'updated') } | ConvertTo-Json -Compress
+    $updated = Invoke-Api -Method 'PUT' -Path "/api/muse/materials/$customId" -Body $updatePayload
+    if ($updated.data.name -ne 'Harbor clockmaker') { throw 'Custom material update failed' }
+    $found = Invoke-Api -Path '/api/muse/materials?category=character&q=Harbor&limit=200'
+    if (@($found.data | Where-Object { $_.id -eq $customId }).Count -ne 1) { throw 'Updated custom material not found' }
+
+    $managementDraw = Invoke-Api -Method 'POST' -Path '/api/muse/draws' -Body (@{ categories = @('event'); count = 1; format = 'markdown'; online = $false; seed = 99 } | ConvertTo-Json -Compress)
+    $managementId = $managementDraw.data.id
+    $favorite = Invoke-Api -Method 'PATCH' -Path "/api/muse/draws/$managementId" -Body (@{ favorite = $true; note = 'keep for review' } | ConvertTo-Json -Compress)
+    if (-not $favorite.data.favorite) { throw 'Favorite update failed' }
+    $favoriteRows = Invoke-Api -Path '/api/muse/draws?favoriteOnly=true&limit=20'
+    if ($favoriteRows.data.Count -ne 1) { throw 'Favorite filter failed' }
+    $original = Invoke-Api -Path "/api/muse/draws/$managementId"
+    if ($original.data.content -ne $managementDraw.data.content) { throw 'Original history content changed' }
+    $afterOriginalRead = Invoke-Api -Path '/api/muse/draws?limit=10'
+    if ($afterOriginalRead.data.Count -ne 4) { throw 'Reading original history created a duplicate' }
+    Invoke-Api -Method 'DELETE' -Path "/api/muse/draws/$managementId" | Out-Null
+    Invoke-Api -Method 'DELETE' -Path "/api/muse/materials/$customId" | Out-Null
+    $afterDelete = Invoke-Api -Path '/api/muse/materials?category=character&q=Harbor&limit=200'
+    if (@($afterDelete.data | Where-Object { $_.id -eq $customId }).Count -ne 0) { throw 'Custom material delete failed' }
+    $scope = if ($OfflineOnly) { 'offline' } else { 'full' }
+    $onlineFetched = $null
+    $onlineStored = $null
+    $onlineSummaryLength = $null
+    $onlineStatus = 'not_run'
+    if (-not $OfflineOnly) {
+    $refreshPayload = @{ categories = @('plant'); query = $chineseQuery; limit = 2 } | ConvertTo-Json -Compress
+    $refresh = Invoke-Api -Method 'POST' -Path '/api/muse/materials/refresh' -Body $refreshPayload
+    if ($refresh.data.warnings.Count -gt 0) { throw "Online refresh degraded: $($refresh.data.warnings -join ' | ')" }
+    if ($refresh.data.categories[0].fetched -lt 1) { throw 'Online refresh returned no material' }
+    $onlineFetched = $refresh.data.categories[0].fetched
+    $onlineStored = $refresh.data.refreshedCount
+    $encodedChineseQuery = [uri]::EscapeDataString($chineseQuery)
+    $onlineMaterials = Invoke-Api -Path "/api/muse/materials?category=plant&q=$encodedChineseQuery&limit=200"
+    $onlineOnly = @($onlineMaterials.data | Where-Object { $_.source -eq 'wikipedia' })
+    if ($onlineOnly.Count -lt 1) { throw 'No accessible online material after refresh' }
+    $onlineSummaryLength = $onlineOnly[0].summary.Length
+    if ($onlineSummaryLength -lt 20) { throw 'Online summary is too short to be a full introduction' }
+    if ($onlineOnly[0].summary -match 'searchmatch') { throw 'Online summary contains search markup' }
+    $onlineStatus = 'passed'
+    }
+    $report = [ordered]@{
+        status = 'passed'
+        scope = $scope
+        onlineStatus = $onlineStatus
+        health = 'UP'
+        categories = $categories.data.Count
+        seededGroups = $first.data.groups.Count
+        replayIdentical = ($left -eq $right)
+        randomSeed = $random.data.seed
+        historyCount = $history.data.Count
+        onlineFetched = $onlineFetched
+        onlineStored = $onlineStored
+        onlineSummaryLength = $onlineSummaryLength
+        algorithm = $first.data.algorithm
+        fingerprintMatched = ($first.data.catalogFingerprint -eq $second.data.catalogFingerprint)
+        customCrud = $true
+        favoriteFilter = $true
+        originalReadWithoutDuplicate = $true
+        startedAt = $startedAt.ToString('o')
+        endedAt = (Get-Date).ToUniversalTime().ToString('o')
+    }
+    $json = $report | ConvertTo-Json -Depth 6
+    $json | Out-File -LiteralPath (Join-Path $reportRoot 'e2e-result.json') -Encoding utf8
+    Write-Output $json
+} catch {
+    $failure = [ordered]@{ status = 'failed'; error = $_.Exception.Message; startedAt = $startedAt.ToString('o'); endedAt = (Get-Date).ToUniversalTime().ToString('o') } | ConvertTo-Json -Depth 5
+    $failure | Out-File -LiteralPath (Join-Path $reportRoot 'e2e-result.json') -Encoding utf8
+    Write-Output $failure
+    throw
+} finally {
+    if ($null -ne $process -and -not $process.HasExited) {
+        Stop-Process -Id $process.Id -Force
+        $process.WaitForExit()
+    }
+}

@@ -1,0 +1,319 @@
+openapi: 3.0.3
+info:
+  title: Hermitix Muse Standalone API
+  version: 0.2.0
+  description: 独立创作素材库、联网补全、随机与可复现组合抽卡服务。
+servers:
+  - url: http://127.0.0.1:18765
+security:
+  - bearerAuth: []
+paths:
+  /health:
+    get:
+      security: []
+      summary: 独立服务健康检查
+      responses:
+        "200": { description: 服务正常, content: { application/json: { schema: { $ref: "#/components/schemas/HealthEnvelope" } } } }
+  /api/muse/categories:
+    get:
+      summary: 查询素材分类及内置、联网缓存数量
+      responses:
+        "200": { $ref: "#/components/responses/Categories" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/muse/materials:
+    get:
+      summary: 检索内置及缓存素材，不触发联网
+      parameters:
+        - { name: category, in: query, schema: { type: string, default: character } }
+        - { name: q, in: query, schema: { type: string, maxLength: 80 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        "200": { $ref: "#/components/responses/Materials" }
+        "401": { $ref: "#/components/responses/Error" }
+    post:
+      summary: 创建当前用户的自定义素材
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MaterialInput" }
+      responses:
+        "200": { $ref: "#/components/responses/MaterialItem" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/muse/materials/{id}:
+    put:
+      summary: 更新当前用户拥有的自定义素材，内置与联网素材不可修改
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MaterialInput" }
+      responses:
+        "200": { $ref: "#/components/responses/MaterialItem" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: 删除当前用户拥有的自定义素材
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { $ref: "#/components/responses/Delete" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/muse/materials/refresh:
+    post:
+      summary: 通过 Wikipedia 补全并缓存素材，单个来源失败不会清除本地素材
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RefreshRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/Refresh" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/muse/draws:
+    post:
+      summary: 随机或按种子进行多分类组合抽卡
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DrawRequest" }
+            example: { categories: [character, weapon, world], count: 3, format: markdown, online: false, seed: 20261123 }
+      responses:
+        "200": { $ref: "#/components/responses/Draw" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+    get:
+      summary: 按时间倒序查询当前服务用户的抽卡历史
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: favoriteOnly, in: query, schema: { type: boolean, default: false }, description: 为 true 时仅返回收藏历史 }
+      responses:
+        "200": { $ref: "#/components/responses/History" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/muse/draws/{id}:
+    get:
+      summary: 读取一条抽卡历史，包含当次实际卡片、格式化输出和种子
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { $ref: "#/components/responses/HistoryItem" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+    patch:
+      summary: 更新历史收藏状态或备注，不改变原卡片和种子
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/HistoryPatch" }
+      responses:
+        "200": { $ref: "#/components/responses/HistoryItem" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: 删除一条当前用户的抽卡历史
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { $ref: "#/components/responses/Delete" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, description: 与 MUSE_API_TOKEN 相同的令牌 }
+  responses:
+    Categories:
+      description: 分类列表
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Envelope"
+              - type: object
+                properties: { data: { type: array, items: { $ref: "#/components/schemas/Category" } } }
+    MaterialItem:
+      description: 单个自定义素材
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Envelope"
+              - type: object
+                properties: { data: { $ref: "#/components/schemas/Material" } }
+    Delete:
+      description: 删除结果
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Envelope"
+              - type: object
+                properties: { data: { $ref: "#/components/schemas/DeleteResponse" } }
+      description: 素材列表
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Envelope"
+              - type: object
+                properties: { data: { type: array, items: { $ref: "#/components/schemas/Material" } } }
+    Refresh:
+      description: 补全结果与降级警告
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Envelope"
+              - type: object
+                properties: { data: { $ref: "#/components/schemas/RefreshResponse" } }
+    Draw:
+      description: 抽卡结果
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Envelope"
+              - type: object
+                properties: { data: { $ref: "#/components/schemas/DrawResponse" } }
+    History:
+      description: 抽卡历史
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Envelope"
+              - type: object
+                properties: { data: { type: array, items: { $ref: "#/components/schemas/DrawResponse" } } }
+    HistoryItem:
+      description: 单条抽卡历史
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Envelope"
+              - type: object
+                properties: { data: { $ref: "#/components/schemas/DrawResponse" } }
+    Error:
+      description: 请求失败，统一返回 code、message、traceId
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Envelope" }
+  schemas:
+    Envelope:
+      type: object
+      required: [code, message, traceId]
+      properties:
+        code: { type: integer, example: 0 }
+        message: { type: string, example: ok }
+        traceId: { type: string, format: uuid }
+    HealthEnvelope:
+      allOf:
+        - $ref: "#/components/schemas/Envelope"
+        - type: object
+          properties:
+            data:
+              type: object
+              properties:
+                status: { type: string, example: UP }
+                service: { type: string, example: hermitix-muse }
+    Category:
+      type: object
+      properties:
+        id: { type: string, example: character }
+        label: { type: string, example: 虚构人物 }
+        description: { type: string }
+        icon: { type: string }
+        query: { type: string, description: 默认联网检索词 }
+        cachedCount: { type: integer }
+        builtinCount: { type: integer, example: 12 }
+    Material:
+      type: object
+      properties:
+        id: { type: string }
+        category: { type: string }
+        name: { type: string }
+        summary: { type: string }
+        source: { type: string, example: builtin }
+        sourceUrl: { type: string, nullable: true, format: uri }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time, nullable: true }
+        ownerUserId: { type: string, description: 自定义素材所有者；内置与联网素材为空字符串 }
+        tags: { type: array, items: { type: string } }
+    DrawRequest:
+      type: object
+      required: [categories, count]
+      properties:
+        categories:
+          type: array
+          minItems: 1
+          maxItems: 8
+          uniqueItems: true
+          items: { type: string, enum: [character, historical-figure, weapon, prop, plant, animal, clothing, attraction, landmark, world, faction, event] }
+        count: { type: integer, minimum: 1, maximum: 20, default: 1 }
+        format: { type: string, enum: [markdown, json, text], default: markdown }
+        online: { type: boolean, default: false }
+        query: { type: string, maxLength: 80, nullable: true }
+        seed: { type: integer, format: int64, nullable: true, description: 留空由服务端生成随机种子；填写后复现相同素材池下的抽卡 }
+    DrawGroup:
+      type: object
+      properties:
+        index: { type: integer }
+        items: { type: array, items: { $ref: "#/components/schemas/Material" } }
+    DrawResponse:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        groups: { type: array, items: { $ref: "#/components/schemas/DrawGroup" } }
+        format: { type: string, enum: [markdown, json, text] }
+        content: { type: string, description: 按 format 生成的完整文本 }
+        warnings: { type: array, items: { type: string } }
+        seed: { type: integer, format: int64 }
+        favorite: { type: boolean, default: false }
+        note: { type: string, nullable: true, maxLength: 500 }
+        algorithm: { type: string, example: java-random-v1 }
+        catalogFingerprint: { type: string, pattern: "^[0-9a-f]{64}$", description: 所选分类完整素材池的 SHA-256 指纹 }
+        createdAt: { type: string, format: date-time }
+    RefreshRequest:
+      type: object
+      properties:
+        categories: { type: array, items: { type: string }, description: 省略或空数组表示全部分类 }
+        query: { type: string, maxLength: 80 }
+        limit: { type: integer, minimum: 1, maximum: 20, default: 20 }
+    RefreshCategory:
+      type: object
+      properties:
+        category: { type: string }
+        fetched: { type: integer }
+        stored: { type: integer }
+    MaterialInput:
+      type: object
+      required: [category, name, summary]
+      properties:
+        category: { type: string, enum: [character, historical-figure, weapon, prop, plant, animal, clothing, attraction, landmark, world, faction, event] }
+        name: { type: string, minLength: 1, maxLength: 120 }
+        summary: { type: string, minLength: 20, maxLength: 2000 }
+        tags: { type: array, maxItems: 8, items: { type: string, minLength: 1, maxLength: 24 }, default: [] }
+    HistoryPatch:
+      type: object
+      properties:
+        favorite: { type: boolean, nullable: true }
+        note: { type: string, nullable: true, maxLength: 500, description: 空字符串清除备注；两项至少提供一项 }
+    DeleteResponse:
+      type: object
+      properties:
+        id: { type: string }
+        deleted: { type: boolean, example: true }
+    RefreshResponse:
+      type: object
+      properties:
+        categories: { type: array, items: { $ref: "#/components/schemas/RefreshCategory" } }
+        refreshedCount: { type: integer }
+        warnings: { type: array, items: { type: string } }

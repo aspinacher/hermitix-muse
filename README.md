@@ -1,0 +1,137 @@
+# Hermitix Muse
+
+Hermitix Muse 是用于文章、小说、剧本和游戏剧情创作的独立灵感抽卡软件。项目自带客户端与服务端，只借鉴其他 Hermitix 项目的技术设计，**不是 `hermitix-htpc-server` 插件，也与 `hermitix-docs` 文档项目无关**。
+
+> 接手开发、验证或发布前，请先阅读 [HANDOFF.md](HANDOFF.md)。
+
+## 功能
+
+- 12 个素材分类，每类内置 12 条离线素材：虚构人物、历史名人、武器、道具、植物、动物、服装、旅游景点、名胜古迹、虚构世界、势力组织、情节事件。
+- 多分类组合抽卡：每轮从每个已选分类各抽一张，同分类同次不重复；支持 1～8 个分类、1～20 轮组合。
+- 随机抽卡与可复现抽卡：种子留空时随机生成；输入同一种子可复现相同素材池下的抽取顺序，每次响应都返回实际种子；随机抽卡后实际种子会回填到输入框。
+- 可通过 Wikipedia 联网补全素材，缓存到独立数据库并保留来源链接；网络失败时明确提示并回退到本地素材。
+- 自定义素材：在“素材库”窗口中新建、编辑、删除自己的素材，按所有者隔离，检索覆盖内置、联网缓存与自定义素材。
+- 抽卡历史管理：收藏、备注、“仅收藏”筛选、单条删除，以及查看原结果、按种子重抽；主界面还可一键收藏当前结果。
+- 支持 Markdown、JSON、纯文本输出，以及复制和文件导出。
+- 独立 Netty HTTP 服务、Bearer 鉴权、H2 本地数据库，可选 MySQL。
+
+## 目录
+
+```text
+hermitix-muse/
+├── apps/desktop/          # Rust + GTK4 桌面客户端
+├── crates/muse-core/      # 契约、参数校验和格式渲染
+├── crates/muse-client/    # 独立 HTTP API 客户端
+├── server/                # 独立 Java 25 + Netty 服务
+├── contracts/             # OpenAPI 契约
+└── docs/                  # 架构与素材分类说明
+```
+
+## 快速开始
+
+### 1. 启动独立服务端
+
+要求 JDK 25。以下 PowerShell 命令使用当前工作区的 Maven 安装路径，已在 Windows 上实际验证：
+
+```powershell
+cd hermitix-muse/server
+$env:JAVA_HOME = 'C:\Users\aspinacher\.jdks\jdk-25.0.5+8'
+& 'D:\workspace\apache-maven-3.9.9\bin\mvn.cmd' -B package
+$env:MUSE_API_TOKEN = 'muse-dev-token'
+& "$env:JAVA_HOME\bin\java.exe" -jar .\target\hermitix-muse-server.jar
+```
+
+默认监听 `127.0.0.1:18765`，健康检查为 `http://127.0.0.1:18765/health`。首次启动自动执行 Flyway 迁移，并在 `server/data/` 创建 H2 数据库。
+
+### 2. 启动桌面客户端
+
+要求 Rust 和 GTK4 开发运行库：
+
+```powershell
+cd hermitix-muse/apps/desktop
+cargo run
+```
+
+在顶部填写独立服务地址和令牌。选择分类、轮数、格式后：
+
+- **随机抽卡**：清空种子输入框；实际种子会自动回填输入框，可复制备用。
+- **可复现抽卡**：输入带符号 64 位整数种子，或从“抽卡历史”选择“载入并复现”。
+- **联网补全**：勾选“联网补全”后抽卡，或点击“仅补全素材”。可输入关键词缩小检索范围。
+- **自定义素材**：点击“素材库”新建、编辑、删除自己的素材；只有 custom 来源可修改或删除。
+- **收藏与备注**：抽卡后点“收藏本次结果”，或在历史窗口中收藏、备注、筛选和删除。
+
+> 可复现抽卡以分类、数量、顺序和素材池均相同为前提。联网新增素材会改变素材池；历史记录始终保留当次实际卡片与输出。
+
+## 独立服务配置
+
+| 环境变量 | 默认值 | 说明 |
+|---|---|---|
+| `MUSE_HOST` | `127.0.0.1` | 监听地址；非本机地址不允许使用默认开发令牌 |
+| `MUSE_PORT` | `18765` | HTTP 端口，`0` 可用于测试随机端口 |
+| `MUSE_API_TOKEN` | `muse-dev-token` | Bearer 令牌；共享部署必须修改 |
+| `MUSE_JDBC_URL` | H2 文件库 | 可改为 `jdbc:mysql://host:3306/muse?...` |
+| `MUSE_DB_USER` | H2 为 `sa`，其他为 `muse` | 数据库用户 |
+| `MUSE_DB_PASSWORD` | 空 | 数据库密码，通过环境注入 |
+| `MUSE_USE_SYSTEM_PROXY` | `true` | 是否让 Wikimedia 客户端使用 Windows/macOS 系统代理；设为 `false` 可强制直连 |
+
+MySQL 示例：
+
+```powershell
+$env:MUSE_JDBC_URL = 'jdbc:mysql://127.0.0.1:3306/muse?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai'
+$env:MUSE_DB_USER = 'muse'
+$env:MUSE_DB_PASSWORD = '请替换为实际密码'
+$env:MUSE_API_TOKEN = '请替换为独立随机令牌'
+```
+
+> 当前端到端验证使用 H2。MySQL 配置路径已实现，但尚未连接真实 MySQL 验证；桌面端已完成构建，尚未进行人工视觉与交互验收。
+
+## API 示例
+
+```powershell
+$headers = @{ Authorization = 'Bearer muse-dev-token' }
+$body = @{
+  categories = @('character', 'weapon', 'world')
+  count = 3
+  format = 'markdown'
+  online = $false
+  seed = 20261123
+} | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:18765/api/muse/draws' -Headers $headers -ContentType 'application/json' -Body $body
+```
+
+完整接口见 [OpenAPI 契约](contracts/muse-openapi.yaml)。
+
+## 验证
+
+```powershell
+# Java：服务层 + Wikipedia 解析 + 真实 Netty 端口集成测试
+cd hermitix-muse/server
+& 'D:\workspace\apache-maven-3.9.9\bin\mvn.cmd' -B test
+
+# Rust：核心契约 + HTTP 客户端测试
+cd ../..
+cargo test --workspace
+
+# GTK4 桌面端编译
+cd apps/desktop
+cargo check
+```
+
+联网内容来自 Wikipedia，响应保留来源 URL。使用在线文本时应遵守对应页面的许可与署名要求。
+
+## 研发流程与验收证据
+
+本项目遵循工作区 `研发流程/` 的阶段门和命令质量门禁。完整验证使用静态 PowerShell 脚本：
+
+```powershell
+# 仅首次或分析器缺失时，安装到项目本地 tools/modules
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-muse-devtools.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\preflight-muse.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify-muse.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\e2e-muse.ps1
+```
+
+- [阶段门评审](docs/阶段门评审.md)：当前仅 G0～G5 本地开发验证通过。
+- [风险登记](docs/risk-register.md)与[评测计划](docs/evaluation-plan.md)。
+- [代理单变量实验](docs/实验记录.md)与[本地验收报告](evals/reports/local-acceptance.json)。
+- [发布与回退说明](docs/release-runbook.md)：未发布、未灰度，G6～G9 未通过。

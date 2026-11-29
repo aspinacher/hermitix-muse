@@ -1,0 +1,173 @@
+use muse_core::{Category, DeleteResponse, DrawRequest, DrawResponse, HistoryPatch, Material, MaterialInput, RefreshRequest, RefreshResponse};
+use reqwest::blocking::{Client, RequestBuilder};
+use reqwest::{Method, StatusCode};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use std::time::Duration;
+
+#[derive(Debug, thiserror::Error)]
+pub enum MuseClientError {
+    #[error("服务地址无效：{0}")]
+    InvalidUrl(String),
+    #[error("网络请求失败：{0}")]
+    Http(#[from] reqwest::Error),
+    #[error("响应解析失败：{0}")]
+    Json(#[from] serde_json::Error),
+    #[error("服务返回错误（{code}）：{message}")]
+    Api { code: i64, message: String },
+}
+
+#[derive(Clone)]
+pub struct MuseClient {
+    base_url: String,
+    token: String,
+    http: Client,
+}
+
+impl MuseClient {
+    pub fn new(base_url: impl Into<String>, token: impl Into<String>) -> Result<Self, MuseClientError> {
+        let base_url = base_url.into().trim().trim_end_matches('/').to_string();
+        if !(base_url.starts_with("http://") || base_url.starts_with("https://")) {
+            return Err(MuseClientError::InvalidUrl(base_url));
+        }
+        let http = Client::builder().timeout(Duration::from_secs(75)).build()?;
+        Ok(Self { base_url, token: token.into(), http })
+    }
+
+    pub fn categories(&self) -> Result<Vec<Category>, MuseClientError> {
+        self.get("/api/muse/categories")
+    }
+    pub fn materials(&self, category: &str, query: &str, limit: u32) -> Result<Vec<Material>, MuseClientError> {
+        let path = format!("/api/muse/materials?category={}&q={}&limit={}",
+            url_component(category), url_component(query), limit.clamp(1, 200));
+        self.get(&path)
+    }
+    pub fn draw(&self, request: &DrawRequest) -> Result<DrawResponse, MuseClientError> {
+        self.post("/api/muse/draws", request)
+    }
+    pub fn refresh(&self, request: &RefreshRequest) -> Result<RefreshResponse, MuseClientError> {
+        self.post("/api/muse/materials/refresh", request)
+    }
+    pub fn history(&self, limit: u32) -> Result<Vec<DrawResponse>, MuseClientError> {
+        self.history_filtered(limit, false)
+    }
+    pub fn history_filtered(&self, limit: u32, favorite_only: bool) -> Result<Vec<DrawResponse>, MuseClientError> {
+        self.get(&format!("/api/muse/draws?limit={}&favoriteOnly={}", limit.clamp(1, 100), favorite_only))
+    }
+    pub fn create_material(&self, input: &MaterialInput) -> Result<Material, MuseClientError> {
+        self.post("/api/muse/materials", input)
+    }
+    pub fn update_material(&self, id: &str, input: &MaterialInput) -> Result<Material, MuseClientError> {
+        self.put(&format!("/api/muse/materials/{id}"), input)
+    }
+    pub fn delete_material(&self, id: &str) -> Result<DeleteResponse, MuseClientError> {
+        self.delete(&format!("/api/muse/materials/{id}"))
+    }
+    pub fn update_history(&self, id: &str, patch: &HistoryPatch) -> Result<DrawResponse, MuseClientError> {
+        self.patch(&format!("/api/muse/draws/{id}"), patch)
+    }
+    pub fn delete_history(&self, id: &str) -> Result<DeleteResponse, MuseClientError> {
+        self.delete(&format!("/api/muse/draws/{id}"))
+    }
+
+    fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, MuseClientError> {
+        self.send(self.http.request(Method::GET, self.url(path)), None::<&()>)
+    }
+    fn post<T: DeserializeOwned, B: Serialize>(&self, path: &str, body: &B) -> Result<T, MuseClientError> {
+        self.send(self.http.request(Method::POST, self.url(path)), Some(body))
+    }
+    fn put<T: DeserializeOwned, B: Serialize>(&self, path: &str, body: &B) -> Result<T, MuseClientError> {
+        self.send(self.http.request(Method::PUT, self.url(path)), Some(body))
+    }
+    fn patch<T: DeserializeOwned, B: Serialize>(&self, path: &str, body: &B) -> Result<T, MuseClientError> {
+        self.send(self.http.request(Method::PATCH, self.url(path)), Some(body))
+    }
+    fn delete<T: DeserializeOwned>(&self, path: &str) -> Result<T, MuseClientError> {
+        self.send(self.http.request(Method::DELETE, self.url(path)), None::<&()>)
+    }
+    fn send<T: DeserializeOwned, B: Serialize>(&self, builder: RequestBuilder, body: Option<&B>) -> Result<T, MuseClientError> {
+        let builder = builder.header(reqwest::header::AUTHORIZATION, format!("Bearer {}", self.token));
+        let builder = match body { Some(value) => builder.json(value), None => builder };
+        let response = builder.send()?;
+        let status = response.status();
+        let bytes = response.bytes()?;
+        self.decode(status, &bytes)
+    }
+    fn decode<T: DeserializeOwned>(&self, status: StatusCode, bytes: &[u8]) -> Result<T, MuseClientError> {
+        let parsed: Envelope<T> = serde_json::from_slice(bytes)?;
+        if !status.is_success() || parsed.code != 0 {
+            return Err(MuseClientError::Api { code: parsed.code, message: parsed.message });
+        }
+        parsed.data.ok_or_else(|| MuseClientError::Api { code: -1, message: "响应缺少 data".into() })
+    }
+    fn url(&self, path: &str) -> String { format!("{}{}", self.base_url, path) }
+}
+
+#[derive(Debug, Deserialize)]
+struct Envelope<T> {
+    code: i64,
+    message: String,
+    data: Option<T>,
+}
+
+fn url_component(value: &str) -> String {
+    let mut out = String::new();
+    for byte in value.as_bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') { out.push(*byte as char); }
+        else { out.push_str(&format!("%{:02X}", byte)); }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use muse_core::OutputFormat;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    #[test]
+    fn sends_seed_and_decodes_reproducible_draw_response() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buffer = vec![0_u8; 8192];
+            let size = stream.read(&mut buffer).unwrap();
+            let request = String::from_utf8_lossy(&buffer[..size]);
+            assert!(request.contains("\"seed\":42"));
+            let body = r#"{"code":0,"message":"ok","data":{"id":"d1","groups":[],"format":"json","content":"{}","warnings":[],"createdAt":null,"seed":42},"traceId":"t1"}"#;
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
+        });
+        let client = MuseClient::new(format!("http://127.0.0.1:{port}/"), "token").unwrap();
+        let response = client.draw(&DrawRequest {
+            categories: vec!["character".into()], count: 1, format: OutputFormat::Json,
+            online: false, query: None, seed: Some(42),
+        }).unwrap();
+        assert_eq!(response.seed, 42);
+        assert_eq!(response.id, "d1");
+        handle.join().unwrap();
+    }
+
+    #[test]
+    fn patches_favorite_only_and_keeps_note_out_of_body() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buffer = vec![0_u8; 8192];
+            let size = stream.read(&mut buffer).unwrap();
+            let request = String::from_utf8_lossy(&buffer[..size]);
+            assert!(request.contains("PATCH /api/muse/draws/d1"));
+            assert!(request.contains("\"favorite\":true"));
+            assert!(!request.contains("\"note\""));
+            let body = r#"{"code":0,"message":"ok","data":{"id":"d1","groups":[],"format":"json","content":"{}","warnings":[],"createdAt":null,"seed":7,"favorite":true,"note":"旧备注","algorithm":"java-random-v1","catalogFingerprint":"f"},"traceId":"t1"}"#;
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
+        });
+        let client = MuseClient::new(format!("http://127.0.0.1:{port}"), "token").unwrap();
+        let updated = client.update_history("d1", &HistoryPatch { favorite: Some(true), note: None }).unwrap();
+        assert!(updated.favorite);
+        assert_eq!(updated.note.as_deref(), Some("旧备注"));
+        handle.join().unwrap();
+    }
+}

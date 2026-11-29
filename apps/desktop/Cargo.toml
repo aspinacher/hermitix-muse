@@ -1,0 +1,16 @@
+[package]
+name = "hermitix-muse-desktop"
+version = "0.2.0"
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+gtk = { version = "0.9", package = "gtk4" }
+glib = "0.20"
+muse-core = { path = "../../crates/muse-core" }
+muse-client = { path = "../../crates/muse-client" }
+
+[profile.release]
+strip = true
+lto = "thin"
+opt-level = 2

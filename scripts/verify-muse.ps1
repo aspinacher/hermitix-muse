@@ -1,0 +1,56 @@
+param(
+    [string]$JavaHome = 'C:\Users\aspinacher\.jdks\jdk-25.0.5+8',
+    [string]$Maven = 'D:\workspace\apache-maven-3.9.9\bin\mvn.cmd'
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$root = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$logRoot = Join-Path $root 'artifacts\execution-logs'
+New-Item -ItemType Directory -Force -Path $logRoot | Out-Null
+$env:JAVA_HOME = $JavaHome
+$steps = @()
+function Invoke-Step {
+    param(
+        [string]$Name,
+        [string]$FilePath,
+        [string[]]$ArgumentList,
+        [string]$WorkingDirectory
+    )
+    $started = (Get-Date).ToUniversalTime()
+    $log = Join-Path $logRoot ($Name + '.log')
+    Push-Location $WorkingDirectory
+    $previousErrorAction = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        & $FilePath @ArgumentList 2>&1 | Tee-Object -FilePath $log
+        $exitCode = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previousErrorAction
+        Pop-Location
+    }
+    $record = [ordered]@{
+        name = $Name
+        exitCode = $exitCode
+        log = $log
+        startedAt = $started.ToString('o')
+        endedAt = (Get-Date).ToUniversalTime().ToString('o')
+    }
+    $script:steps += $record
+    if ($exitCode -ne 0) { throw "$Name failed with exit code $exitCode" }
+}
+try {
+    Invoke-Step -Name 'java-tests' -FilePath $Maven -ArgumentList @('-B', 'test') -WorkingDirectory (Join-Path $root 'server')
+    Invoke-Step -Name 'rust-tests' -FilePath 'cargo' -ArgumentList @('test', '--workspace') -WorkingDirectory $root
+    Invoke-Step -Name 'desktop-check' -FilePath 'cargo' -ArgumentList @('check') -WorkingDirectory (Join-Path $root 'apps\desktop')
+    Invoke-Step -Name 'java-package' -FilePath $Maven -ArgumentList @('-B', 'package') -WorkingDirectory (Join-Path $root 'server')
+    Invoke-Step -Name 'desktop-build' -FilePath 'cargo' -ArgumentList @('build') -WorkingDirectory (Join-Path $root 'apps\desktop')
+    $summary = [ordered]@{ status = 'passed'; steps = $steps } | ConvertTo-Json -Depth 6
+    $summaryPath = Join-Path $root 'artifacts\execution-logs\verify-summary.json'
+    $summary | Out-File -LiteralPath $summaryPath -Encoding utf8
+    Write-Output $summary
+} catch {
+    $failure = [ordered]@{ status = 'failed'; error = $_.Exception.Message; steps = $steps } | ConvertTo-Json -Depth 6
+    $failure | Out-File -LiteralPath (Join-Path $root 'artifacts\execution-logs\verify-summary.json') -Encoding utf8
+    Write-Output $failure
+    throw
+}

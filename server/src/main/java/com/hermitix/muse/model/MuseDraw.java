@@ -1,0 +1,42 @@
+package com.hermitix.muse.model;
+
+import java.time.LocalDateTime;
+
+public final class MuseDraw {
+    private String id;
+    private String userId;
+    private String categoriesJson;
+    private String groupsJson;
+    private String format;
+    private String content;
+    private long seed;
+    private boolean favorite;
+    private String note;
+    private String algorithm = "java-random-v1";
+    private String catalogFingerprint = "";
+    private LocalDateTime createdAt;
+    public String getId() { return id; }
+    public void setId(String value) { id = value; }
+    public String getUserId() { return userId; }
+    public void setUserId(String value) { userId = value; }
+    public String getCategoriesJson() { return categoriesJson; }
+    public void setCategoriesJson(String value) { categoriesJson = value; }
+    public String getGroupsJson() { return groupsJson; }
+    public void setGroupsJson(String value) { groupsJson = value; }
+    public String getFormat() { return format; }
+    public void setFormat(String value) { format = value; }
+    public String getContent() { return content; }
+    public void setContent(String value) { content = value; }
+    public long getSeed() { return seed; }
+    public void setSeed(long value) { seed = value; }
+    public boolean isFavorite() { return favorite; }
+    public void setFavorite(boolean value) { favorite = value; }
+    public String getNote() { return note; }
+    public void setNote(String value) { note = value; }
+    public String getAlgorithm() { return algorithm; }
+    public void setAlgorithm(String value) { algorithm = value; }
+    public String getCatalogFingerprint() { return catalogFingerprint; }
+    public void setCatalogFingerprint(String value) { catalogFingerprint = value; }
+    public LocalDateTime getCreatedAt() { return createdAt; }
+    public void setCreatedAt(LocalDateTime value) { createdAt = value; }
+}

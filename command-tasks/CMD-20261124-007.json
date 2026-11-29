@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "taskId": "CMD-20261124-007",
+  "riskLevel": "workspace_write",
+  "target": {
+    "os": "windows",
+    "shell": "powershell",
+    "shellVersion": "5.1",
+    "executablePath": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+  },
+  "script": {
+    "path": "D:\\workspace\\hermitix-htpc\\hermitix-muse\\scripts\\e2e-muse.ps1",
+    "encoding": "ascii",
+    "sha256": "1a22c0ae6310a785ac695bbb602b4b18a69120d204be8672304c36375c80b1dd"
+  },
+  "workingDirectory": "D:\\workspace\\hermitix-htpc\\hermitix-muse",
+  "requiredCommands": [
+    "java"
+  ],
+  "arguments": [
+    "-JavaHome",
+    "C:\\Users\\aspinacher\\.jdks\\jdk-25.0.5+8",
+    "-OfflineOnly"
+  ],
+  "timeoutSeconds": 600,
+  "expectedExitCode": 0,
+  "gates": {
+    "syntax": "passed",
+    "lint": "passed",
+    "environment": "passed",
+    "sandbox": "passed",
+    "hashLocked": true
+  },
+  "approval": {
+    "required": false,
+    "status": "not_required",
+    "approver": null,
+    "approvedAt": null
+  },
+  "evidence": {
+    "preflightReport": "D:\\workspace\\hermitix-htpc\\hermitix-muse\\artifacts\\preflight\\preflight.json",
+    "logPath": "D:\\workspace\\hermitix-htpc\\hermitix-muse\\artifacts\\reports\\e2e-offline-0.2.0.json",
+    "actualExitCode": 0,
+    "acceptance": "passed",
+    "executor": "lead",
+    "startedAt": "2026-11-24T15:20:44.5616807Z",
+    "endedAt": "2026-11-24T15:20:46.5159073Z"
+  }
+}

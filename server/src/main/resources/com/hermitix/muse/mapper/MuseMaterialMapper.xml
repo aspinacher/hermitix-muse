@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hermitix.muse.mapper.MuseMaterialMapper">
+  <insert id="insert">
+    INSERT INTO muse_material (id, category, name, summary, source, source_url, tags, owner_user_id, created_at, updated_at)
+    VALUES (#{id}, #{category}, #{name}, #{summary}, #{source}, #{sourceUrl}, #{tags}, #{ownerUserId}, #{createdAt}, #{updatedAt})
+  </insert>
+  <select id="findById" resultType="com.hermitix.muse.model.MuseMaterial">
+    SELECT * FROM muse_material WHERE id = #{id} LIMIT 1
+  </select>
+  <select id="findByCategoryAndName" resultType="com.hermitix.muse.model.MuseMaterial">
+    SELECT * FROM muse_material WHERE category = #{category} AND name = #{name} LIMIT 1
+  </select>
+  <select id="listByCategory" resultType="com.hermitix.muse.model.MuseMaterial">
+    SELECT * FROM muse_material WHERE category = #{category} ORDER BY created_at DESC LIMIT #{limit}
+  </select>
+  <select id="listAccessible" resultType="com.hermitix.muse.model.MuseMaterial">
+    SELECT * FROM muse_material
+    WHERE category = #{category} AND (owner_user_id = '' OR owner_user_id = #{userId})
+    ORDER BY created_at DESC LIMIT #{limit}
+  </select>
+  <select id="countByCategory" resultType="int">
+    SELECT COUNT(*) FROM muse_material WHERE category = #{category}
+  </select>
+  <select id="countAccessible" resultType="int">
+    SELECT COUNT(*) FROM muse_material WHERE category = #{category} AND (owner_user_id = '' OR owner_user_id = #{userId})
+  </select>
+  <update id="updateCustom">
+    UPDATE muse_material
+    SET category = #{category}, name = #{name}, summary = #{summary}, tags = #{tags}, updated_at = #{updatedAt}
+    WHERE id = #{id} AND owner_user_id = #{ownerUserId} AND source = 'custom'
+  </update>
+  <delete id="deleteCustom">
+    DELETE FROM muse_material WHERE id = #{id} AND owner_user_id = #{ownerUserId} AND source = 'custom'
+  </delete>
+</mapper>

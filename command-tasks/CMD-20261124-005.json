@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "taskId": "CMD-20261124-005",
+  "riskLevel": "workspace_write",
+  "target": {
+    "os": "windows",
+    "shell": "powershell",
+    "shellVersion": "5.1",
+    "executablePath": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+  },
+  "script": {
+    "path": "D:\\workspace\\hermitix-htpc\\hermitix-muse\\scripts\\verify-muse.ps1",
+    "encoding": "ascii",
+    "sha256": "dc6eb7833bcf7ca1e00635030dec5e1c83954b919dff2dd11cb4f586aabfe276"
+  },
+  "workingDirectory": "D:\\workspace\\hermitix-htpc\\hermitix-muse",
+  "requiredCommands": [
+    "java",
+    "cargo",
+    "rustc"
+  ],
+  "arguments": [
+    "-JavaHome",
+    "C:\\Users\\aspinacher\\.jdks\\jdk-25.0.5+8",
+    "-Maven",
+    "D:\\workspace\\apache-maven-3.9.9\\bin\\mvn.cmd"
+  ],
+  "timeoutSeconds": 600,
+  "expectedExitCode": 0,
+  "gates": {
+    "syntax": "passed",
+    "lint": "passed",
+    "environment": "passed",
+    "sandbox": "passed",
+    "hashLocked": true
+  },
+  "approval": {
+    "required": false,
+    "status": "not_required",
+    "approver": null,
+    "approvedAt": null
+  },
+  "evidence": {
+    "preflightReport": "D:\\workspace\\hermitix-htpc\\hermitix-muse\\artifacts\\preflight\\preflight.json",
+    "logPath": "D:\\workspace\\hermitix-htpc\\hermitix-muse\\artifacts\\execution-logs\\verify-summary.json",
+    "actualExitCode": 0,
+    "acceptance": "passed",
+    "executor": "lead",
+    "startedAt": "2026-11-24T14:36:46.4971734Z",
+    "endedAt": "2026-11-24T14:37:53.0233928Z"
+  }
+}

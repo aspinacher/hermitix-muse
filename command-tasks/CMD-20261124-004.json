@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "taskId": "CMD-20261124-004",
+  "riskLevel": "workspace_write",
+  "target": {
+    "os": "windows",
+    "shell": "powershell",
+    "shellVersion": "5.1",
+    "executablePath": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+  },
+  "script": {
+    "path": "D:\\workspace\\hermitix-htpc\\hermitix-muse\\scripts\\install-muse-devtools.ps1",
+    "encoding": "ascii",
+    "sha256": "7b954a1c5186ec28e644d003b7e34de7b1e72657a9db556bf49a8edab6142b5e"
+  },
+  "workingDirectory": "D:\\workspace\\hermitix-htpc\\hermitix-muse",
+  "requiredCommands": [
+    "Invoke-WebRequest",
+    "Expand-Archive"
+  ],
+  "arguments": [
+    "-Version",
+    "1.24.0"
+  ],
+  "timeoutSeconds": 300,
+  "expectedExitCode": 0,
+  "gates": {
+    "syntax": "passed",
+    "lint": "passed",
+    "environment": "passed",
+    "sandbox": "passed",
+    "hashLocked": true
+  },
+  "approval": {
+    "required": false,
+    "status": "not_required",
+    "approver": null,
+    "approvedAt": null
+  },
+  "evidence": {
+    "preflightReport": "D:\\workspace\\hermitix-htpc\\hermitix-muse\\artifacts\\execution-logs\\devtools-install.json",
+    "logPath": "D:\\workspace\\hermitix-htpc\\hermitix-muse\\artifacts\\execution-logs\\devtools-install.json",
+    "actualExitCode": 0,
+    "acceptance": "passed",
+    "executor": "lead",
+    "startedAt": null,
+    "endedAt": null
+  }
+}
