@@ -209,8 +209,7 @@ public final class MuseHttpServer implements AutoCloseable {
                 return success(service.createMaterial(payload, "local"), traceId);
             }
             if (("PUT".equals(method) || "DELETE".equals(method)) && path.startsWith("/api/muse/materials/")) {
-                String id = path.substring("/api/muse/materials/".length());
-                if (id.isBlank() || id.contains("/")) throw new HttpError(404, "素材接口不存在");
+                String id = singlePathSegment(path, "/api/muse/materials/", "素材接口不存在");
                 if ("PUT".equals(method)) {
                     MuseMaterialInput payload = json.readValue(body(request), MuseMaterialInput.class);
                     return success(service.updateMaterial(id, payload, "local"), traceId);
@@ -232,17 +231,16 @@ public final class MuseHttpServer implements AutoCloseable {
                 return success(service.history("local", integer(parameter(query, "limit", "20")), favoriteOnly), traceId);
             }
             if ("GET".equals(method) && path.startsWith("/api/muse/draws/")) {
-                String id = path.substring("/api/muse/draws/".length());
-                if (id.isBlank() || id.contains("/")) throw new HttpError(404, "抽卡历史不存在");
+                String id = singlePathSegment(path, "/api/muse/draws/", "抽卡历史不存在");
                 return success(service.historyItem(id, "local"), traceId);
             }
             if ("PATCH".equals(method) && path.startsWith("/api/muse/draws/")) {
-                String id = path.substring("/api/muse/draws/".length());
+                String id = singlePathSegment(path, "/api/muse/draws/", "抽卡历史不存在");
                 HistoryPatch payload = json.readValue(body(request), HistoryPatch.class);
                 return success(service.updateHistory(id, "local", payload.favorite(), payload.note()), traceId);
             }
             if ("DELETE".equals(method) && path.startsWith("/api/muse/draws/")) {
-                String id = path.substring("/api/muse/draws/".length());
+                String id = singlePathSegment(path, "/api/muse/draws/", "抽卡历史不存在");
                 service.deleteHistory(id, "local");
                 return success(Map.of("id", id, "deleted", true), traceId);
             }
@@ -271,6 +269,12 @@ public final class MuseHttpServer implements AutoCloseable {
         if (path.startsWith("/api/muse/materials/")) return Set.of("PUT", "DELETE");
         if (path.startsWith("/api/muse/draws/")) return Set.of("GET", "PATCH", "DELETE");
         return null;
+    }
+    /** 取单段路径参数；空白或含多段一律按 404 处理，避免非法 ID 穿过路由层造成 400/404 语义漂移。 */
+    private static String singlePathSegment(String path, String prefix, String notFoundMessage) {
+        String id = path.substring(prefix.length());
+        if (id.isBlank() || id.contains("/")) throw new HttpError(404, notFoundMessage);
+        return id;
     }
     private String body(FullHttpRequest request) { return request.content().toString(StandardCharsets.UTF_8); }
     private static String parameter(QueryStringDecoder query, String name, String fallback) {

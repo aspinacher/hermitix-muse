@@ -297,7 +297,7 @@ fn export_output(ui: &Ui) {
 fn selected_format(ui: &Ui) -> OutputFormat {
     match ui.format.selected() { 1 => OutputFormat::Json, 2 => OutputFormat::Text, _ => OutputFormat::Markdown }
 }
-fn refresh_favorite_button(ui: &Ui) {
+pub(crate) fn refresh_favorite_button(ui: &Ui) {
     let current = ui.last_draw.borrow().clone();
     match current {
         Some(item) => {

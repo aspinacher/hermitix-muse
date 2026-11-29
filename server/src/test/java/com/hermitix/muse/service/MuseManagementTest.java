@@ -2,6 +2,7 @@ package com.hermitix.muse.service;
 
 import com.hermitix.muse.MuseH2DataAccess;
 import com.hermitix.muse.mapper.MuseMappers;
+import com.hermitix.muse.mapper.MuseMaterialMapper;
 import com.hermitix.muse.model.MuseDrawRequest;
 import com.hermitix.muse.model.MuseDrawResult;
 import com.hermitix.muse.model.MuseMaterial;
@@ -46,6 +47,37 @@ class MuseManagementTest {
         assertThrows(IllegalArgumentException.class, () -> service.deleteMaterial(created.getId(), "other"));
         service.deleteMaterial(created.getId(), "local");
         assertFalse(service.materials("character", "雾港", 50, "local").stream().anyMatch(m -> m.getId().equals(created.getId())));
+    }
+
+    @Test void duplicateNameOnWriteReturnsClientErrorInsteadOfInternalError() {
+        // 预置对当前用户不可见的同名自定义素材，复现同名校验与唯一键之间的竞态窗口（或跨用户同名）
+        MuseMaterial hidden = hiddenCustom("character", "霓虹锻剑师", "另一条同名但归属他人的自定义素材描述。");
+        assertThrows(IllegalArgumentException.class, () -> service.createMaterial(new MuseMaterialInput("character", "霓虹锻剑师",
+                "撞上他人已占用的名称，应得到客户端错误而非内部错误。", List.of()), "local"),
+                "并发/跨用户同名写入不应暴露为 500");
+
+        MuseMaterial own = service.createMaterial(new MuseMaterialInput("character", "雾港守夜人",
+                "他在港口整夜巡视，只为确认每一艘进港的船都不再改变航道。", List.of("港口")), "local");
+        MuseMaterial otherName = hiddenCustom("character", "雾港引灯人", "属于他人的素材名称，用于复现更新撞键路径。");
+        assertThrows(IllegalArgumentException.class, () -> service.updateMaterial(own.getId(), new MuseMaterialInput("character", "雾港引灯人",
+                "把自定义素材改成他人已占用的名称，同样应当被唯一键拒绝为客户端错误。", List.of()), "local"));
+
+        data.mapper(MuseMaterialMapper.class).deleteCustom(hidden.getId(), hidden.getOwnerUserId());
+        data.mapper(MuseMaterialMapper.class).deleteCustom(otherName.getId(), otherName.getOwnerUserId());
+    }
+
+    private MuseMaterial hiddenCustom(String category, String name, String summary) {
+        MuseMaterial material = new MuseMaterial();
+        material.setId(java.util.UUID.randomUUID().toString());
+        material.setCategory(category);
+        material.setName(name);
+        material.setSummary(summary);
+        material.setSource("custom");
+        material.setOwnerUserId("someone-else");
+        material.setCreatedAt(java.time.LocalDateTime.now());
+        material.setUpdatedAt(material.getCreatedAt());
+        data.mapper(MuseMaterialMapper.class).insert(material);
+        return material;
     }
 
     @Test void historyCanFavoriteNoteFilterAndDelete() {

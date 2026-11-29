@@ -87,6 +87,14 @@ class MuseHttpServerTest {
         assertEquals(404, send("GET", "/api/muse/unknown", null, true).statusCode());
     }
 
+    @Test void malformedDrawPathSegmentsReturn404BeforeServiceLayer() throws Exception {
+        assertEquals(404, send("GET", "/api/muse/draws/", null, true).statusCode(), "空白 ID 不应进入服务层");
+        assertEquals(404, send("GET", "/api/muse/draws/a/b", null, true).statusCode(), "多段 ID 一律 404");
+        assertEquals(404, send("PATCH", "/api/muse/draws/a/b", "{\"favorite\":true}", true).statusCode(), "PATCH 与 GET 的 404 语义一致");
+        assertEquals(404, send("DELETE", "/api/muse/draws/a/b", null, true).statusCode());
+        assertEquals(404, send("DELETE", "/api/muse/materials/a/b", null, true).statusCode());
+    }
+
     @Test void rejectsOversizedRequestBodyWithClientError() throws Exception {
         String body = "{\"categories\":[\"character\"],\"pad\":\"" + "x".repeat(2_100_000) + "\"}";
         HttpResponse<String> response = send("POST", "/api/muse/draws", body, true);

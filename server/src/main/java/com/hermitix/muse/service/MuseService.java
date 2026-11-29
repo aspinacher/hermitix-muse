@@ -104,7 +104,13 @@ public final class MuseService implements AutoCloseable {
         material.setCreatedAt(LocalDateTime.now());
         material.setUpdatedAt(material.getCreatedAt());
         ensureUniqueName(material, null, owner);
-        repository.mapper(MuseMaterialMapper.class).insert(material);
+        try {
+            repository.mapper(MuseMaterialMapper.class).insert(material);
+        } catch (RuntimeException failure) {
+            // 前置同名校验与写入之间存在竞态窗口（或多个用户共用唯一键）：撞键一律转成客户端错误，不冒泡成 500
+            if (isDuplicateKey(failure)) throw new IllegalArgumentException("同一分类已存在同名素材: " + material.getName());
+            throw failure;
+        }
         return material;
     }
 
@@ -118,7 +124,13 @@ public final class MuseService implements AutoCloseable {
         updated.setCreatedAt(existing.getCreatedAt());
         updated.setUpdatedAt(LocalDateTime.now());
         ensureUniqueName(updated, existing.getId(), owner);
-        if (mapper.updateCustom(updated) != 1) throw new IllegalArgumentException("自定义素材不存在或无权修改: " + id);
+        int affected;
+        try { affected = mapper.updateCustom(updated); }
+        catch (RuntimeException failure) {
+            if (isDuplicateKey(failure)) throw new IllegalArgumentException("同一分类已存在同名素材: " + updated.getName());
+            throw failure;
+        }
+        if (affected != 1) throw new IllegalArgumentException("自定义素材不存在或无权修改: " + id);
         return updated;
     }
 

@@ -94,7 +94,16 @@ fn add_history_row(ui: &Ui, history_window: &gtk::Window, list: &gtk::Box, item:
             run_bg(move || client.update_history(&id, &patch), {
                 let ui = ui.clone(); let window = window.clone(); let current = current.clone();
                 move |result: Result<DrawResponse, _>| match result {
-                    Ok(_) => { window.close(); show_filtered(&ui, current.get()); }
+                    Ok(updated) => {
+                        // 若操作对象正是主窗口当前展示的结果，同步回写收藏态，
+                        // 否则 ★ 按钮会用过期的 favorite 值再次 PATCH，造成误取消收藏。
+                        let displayed_id = ui.last_draw.borrow().as_ref().map(|item| item.id.clone());
+                        if displayed_id.as_deref() == Some(updated.id.as_str()) {
+                            *ui.last_draw.borrow_mut() = Some(updated);
+                            crate::ui::refresh_favorite_button(&ui);
+                        }
+                        window.close(); show_filtered(&ui, current.get());
+                    }
                     Err(error) => ui.status.set_text(&format!("收藏更新失败：{error}")),
                 }
             });
