@@ -78,6 +78,50 @@ class MuseHttpServerTest {
         assertEquals(0, envelope(send("GET", "/api/muse/draws", null, true)).get("data").size());
     }
 
+    @Test void knownPathsRejectUnsupportedMethodsAndUnknownPathsReturn404() throws Exception {
+        assertEquals(401, send("DELETE", "/api/muse/categories", null, false).statusCode(), "鉴权先于方法检查");
+        assertEquals(405, send("DELETE", "/api/muse/categories", null, true).statusCode());
+        assertEquals(405, send("PUT", "/api/muse/draws", "{}", true).statusCode());
+        assertEquals(405, send("POST", "/api/muse/draws/some-id", "{}", true).statusCode());
+        assertEquals(405, send("DELETE", "/api/muse/materials/refresh", null, true).statusCode());
+        assertEquals(404, send("GET", "/api/muse/unknown", null, true).statusCode());
+    }
+
+    @Test void rejectsOversizedRequestBodyWithClientError() throws Exception {
+        String body = "{\"categories\":[\"character\"],\"pad\":\"" + "x".repeat(2_100_000) + "\"}";
+        HttpResponse<String> response = send("POST", "/api/muse/draws", body, true);
+        assertEquals(413, response.statusCode());
+        assertTrue(response.body().contains("请求体过大"), "实际响应体: " + response.body());
+        assertTrue(json.readTree(response.body()).has("traceId"));
+    }
+
+    @Test void rejectsOversizedChunkedBodyWithEnvelopedClientError() throws Exception {
+        String raw;
+        try (java.net.Socket socket = new java.net.Socket("127.0.0.1", server.port())) {
+            socket.setSoTimeout(4000);
+            var out = socket.getOutputStream();
+            out.write(("POST /api/muse/draws HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                    + "Authorization: Bearer test-token\r\nContent-Type: application/json\r\n"
+                    + "Transfer-Encoding: chunked\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            byte[] chunk = new byte[2_100_000];
+            java.util.Arrays.fill(chunk, (byte) 'x');
+            out.write(Integer.toHexString(chunk.length).getBytes(StandardCharsets.UTF_8));
+            out.write("\r\n".getBytes(StandardCharsets.UTF_8));
+            out.write(chunk);
+            out.write("\r\n0\r\n\r\n".getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            var buffer = new java.io.ByteArrayOutputStream();
+            var in = socket.getInputStream();
+            int b;
+            while ((b = in.read()) != -1) buffer.write(b);
+            raw = buffer.toString(StandardCharsets.UTF_8);
+        }
+        assertTrue(raw.startsWith("HTTP/1.1 413"), "实际响应: " + raw);
+        assertTrue(raw.contains("请求体过大"), "实际响应: " + raw);
+        assertTrue(raw.contains("X-Trace-Id"), "实际响应: " + raw);
+    }
+
     private JsonNode envelope(HttpResponse<String> response) throws Exception {
         assertEquals(200, response.statusCode(), response.body());
         JsonNode root = json.readTree(response.body());

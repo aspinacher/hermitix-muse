@@ -12,12 +12,17 @@
     SELECT * FROM muse_material WHERE category = #{category} AND name = #{name} LIMIT 1
   </select>
   <select id="listByCategory" resultType="com.hermitix.muse.model.MuseMaterial">
-    SELECT * FROM muse_material WHERE category = #{category} ORDER BY created_at DESC LIMIT #{limit}
+    SELECT * FROM muse_material WHERE category = #{category} ORDER BY created_at DESC, id DESC LIMIT #{limit}
   </select>
   <select id="listAccessible" resultType="com.hermitix.muse.model.MuseMaterial">
     SELECT * FROM muse_material
     WHERE category = #{category} AND (owner_user_id = '' OR owner_user_id = #{userId})
-    ORDER BY created_at DESC LIMIT #{limit}
+    ORDER BY created_at DESC, id DESC LIMIT #{limit}
+  </select>
+  <select id="listAccessibleAll" resultType="com.hermitix.muse.model.MuseMaterial">
+    SELECT * FROM muse_material
+    WHERE category = #{category} AND (owner_user_id = '' OR owner_user_id = #{userId})
+    ORDER BY created_at DESC, id DESC
   </select>
   <select id="countByCategory" resultType="int">
     SELECT COUNT(*) FROM muse_material WHERE category = #{category}

@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -124,6 +125,61 @@ class MuseServiceTest {
         assertThrows(IllegalArgumentException.class, () -> service.draw(new MuseDrawRequest(List.of("plant"), 21, "text", false, null), "u1"));
         assertThrows(IllegalArgumentException.class, () -> service.draw(new MuseDrawRequest(List.of("plant"), 1, "yaml", false, null), "u1"));
         assertThrows(IllegalArgumentException.class, () -> service.draw(new MuseDrawRequest(List.of("plant"), 20, "text", false, null), "u1"));
+    }
+
+    @Test void drawPoolIncludesEveryAccessibleMaterialBeyondScanLimit() {
+        for (int index = 0; index < 1010; index++) insertMaterial("plant", "池完整性素材" + index);
+        List<MuseMaterial> pool = service.allMaterials(MuseCategory.PLANT, "local");
+        assertEquals(1010 + MuseSeedCatalog.size(MuseCategory.PLANT), pool.size());
+        assertTrue(pool.stream().anyMatch(m -> m.getName().equals("池完整性素材1009")));
+        MuseDrawResult result = service.draw(new MuseDrawRequest(List.of("plant"), 20, "text", false, null, 7L), "local");
+        assertEquals(20, result.groups().size());
+        assertEquals(pool.size() > 1000, true);
+    }
+
+    @Test void materialListsUseDeterministicOrderForEqualTimestamps() {
+        LocalDateTime same = LocalDateTime.of(2026, 11, 29, 12, 0, 0);
+        List<String> ids = new ArrayList<>();
+        for (int index = 0; index < 5; index++) {
+            MuseMaterial material = insertMaterial("plant", "同秒素材" + index, same);
+            ids.add(material.getId());
+        }
+        List<String> first = service.allMaterials(MuseCategory.PLANT, "local").stream()
+                .map(MuseMaterial::getId).toList();
+        List<String> second = service.allMaterials(MuseCategory.PLANT, "local").stream()
+                .map(MuseMaterial::getId).toList();
+        assertEquals(first, second, "相同时间戳的素材顺序必须稳定");
+        List<String> inserted = first.stream().filter(ids::contains).toList();
+        assertEquals(ids.stream().sorted(Comparator.reverseOrder()).toList(), inserted,
+                "同时间戳记录应按 id 降序给出确定性顺序");
+    }
+
+    @Test void onlineRefreshCacheStaysBoundedUnderDistinctQueries() {
+        for (int index = 0; index < MuseService.REFRESH_CACHE_CAP + 20; index++) {
+            service.refresh(List.of("character"), "query-" + index, 5);
+        }
+        synchronized (service.refreshTimes) {
+            assertTrue(service.refreshTimes.size() <= MuseService.REFRESH_CACHE_CAP,
+                    "刷新时间戳缓存必须有容量上限，实际 " + service.refreshTimes.size());
+        }
+    }
+
+    private MuseMaterial insertMaterial(String category, String name) {
+        return insertMaterial(category, name, LocalDateTime.now());
+    }
+    private MuseMaterial insertMaterial(String category, String name, LocalDateTime createdAt) {
+        MuseMaterial material = new MuseMaterial();
+        material.setId(UUID.randomUUID().toString());
+        material.setCategory(category);
+        material.setName(name);
+        material.setSummary("用于验证素材池与排序行为的足够长的素材描述文本。");
+        material.setSource("custom");
+        material.setOwnerUserId("local");
+        material.setTags("测试");
+        material.setCreatedAt(createdAt);
+        material.setUpdatedAt(createdAt);
+        data.mapper(MuseMaterialMapper.class).insert(material);
+        return material;
     }
 
     private static MuseMaterial material(String category, String name) {

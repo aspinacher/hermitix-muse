@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.HexFormat;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -34,20 +35,21 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.random.RandomGenerator;
 
 public final class MuseService implements AutoCloseable {
     private static final Duration ONLINE_CACHE_TTL = Duration.ofHours(6);
+    /** 联网刷新时间戳缓存容量上限：键为「分类|关键词」，关键词来自用户输入，必须防无界增长。 */
+    static final int REFRESH_CACHE_CAP = 256;
     public static final String DRAW_ALGORITHM = "java-random-v1";
     private final MuseRepository repository;
     private final MuseOnlineProvider online;
     private final RandomGenerator entropy;
     private final ObjectMapper json;
     private final ExecutorService executor;
-    private final Map<String, Instant> refreshTimes = new ConcurrentHashMap<>();
+    final Map<String, Instant> refreshTimes = new LinkedHashMap<>(16, 0.75f, true);
 
     public MuseService(MuseRepository repository) { this(repository, new WikipediaMaterialProvider(), new SecureRandom()); }
     public MuseService(MuseRepository repository, MuseOnlineProvider online, RandomGenerator entropy) {
@@ -316,10 +318,10 @@ public final class MuseService implements AutoCloseable {
         if (duplicate) throw new IllegalArgumentException("同一分类已存在同名素材: " + candidate.getName());
     }
 
-    private List<MuseMaterial> allMaterials(MuseCategory category, String owner) {
+    List<MuseMaterial> allMaterials(MuseCategory category, String owner) {
         Map<String, MuseMaterial> unique = new LinkedHashMap<>();
         for (MuseMaterial item : MuseSeedCatalog.of(category)) unique.put(item.getName().toLowerCase(Locale.ROOT), item);
-        for (MuseMaterial item : repository.mapper(MuseMaterialMapper.class).listAccessible(category.id(), owner, 1000)) {
+        for (MuseMaterial item : repository.mapper(MuseMaterialMapper.class).listAccessibleAll(category.id(), owner)) {
             unique.putIfAbsent(item.getName().toLowerCase(Locale.ROOT), item);
         }
         return new ArrayList<>(unique.values());
@@ -338,7 +340,7 @@ public final class MuseService implements AutoCloseable {
 
     private RefreshOutcome refreshOne(MuseCategory category, String query, int limit, boolean force) {
         String cacheKey = category.id() + "|" + query;
-        Instant last = refreshTimes.get(cacheKey);
+        Instant last = lastRefresh(cacheKey);
         if (!force && last != null && Duration.between(last, Instant.now()).compareTo(ONLINE_CACHE_TTL) < 0) {
             return new RefreshOutcome(category, 0, 0, null);
         }
@@ -370,8 +372,22 @@ public final class MuseService implements AutoCloseable {
                 throw new IllegalStateException("素材缓存写入失败（分类「" + category.label() + "」）：" + safeMessage(failure), failure);
             }
         }
-        refreshTimes.put(cacheKey, Instant.now());
+        rememberRefresh(cacheKey, Instant.now());
         return new RefreshOutcome(category, fetched.size(), stored, null);
+    }
+
+    private Instant lastRefresh(String key) {
+        synchronized (refreshTimes) { return refreshTimes.get(key); }
+    }
+    private void rememberRefresh(String key, Instant when) {
+        synchronized (refreshTimes) {
+            refreshTimes.put(key, when);
+            while (refreshTimes.size() > REFRESH_CACHE_CAP) {
+                Iterator<String> eldest = refreshTimes.keySet().iterator();
+                eldest.next();
+                eldest.remove();
+            }
+        }
     }
 
     private static boolean isDuplicateKey(RuntimeException failure) {

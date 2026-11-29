@@ -10,6 +10,7 @@ public interface MuseMaterialMapper {
     MuseMaterial findByCategoryAndName(@Param("category") String category, @Param("name") String name);
     List<MuseMaterial> listByCategory(@Param("category") String category, @Param("limit") int limit);
     List<MuseMaterial> listAccessible(@Param("category") String category, @Param("userId") String userId, @Param("limit") int limit);
+    List<MuseMaterial> listAccessibleAll(@Param("category") String category, @Param("userId") String userId);
     int countByCategory(@Param("category") String category);
     int countAccessible(@Param("category") String category, @Param("userId") String userId);
     int updateCustom(MuseMaterial material);

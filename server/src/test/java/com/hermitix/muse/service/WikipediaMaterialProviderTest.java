@@ -46,6 +46,7 @@ class WikipediaMaterialProviderTest {
         assertFalse(items.get(0).getSummary().contains("搜索碎片"));
         assertTrue(items.get(0).getSourceUrl().startsWith("https://zh.wikipedia.org/"));
         assertTrue(userAgent.get().contains("gitee.com"), "User-Agent 应包含联系页面");
+        assertTrue(userAgent.get().contains("hermitix-muse"), "User-Agent 应指向本项目而非其他 Hermitix 项目");
     }
 
     @Test void fallsBackToLegacyFullExtractSearch() {

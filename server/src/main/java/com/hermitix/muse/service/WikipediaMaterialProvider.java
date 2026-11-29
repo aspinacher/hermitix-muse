@@ -27,7 +27,7 @@ public final class WikipediaMaterialProvider implements MuseOnlineProvider {
     private static final String CORE_SEARCH = "https://api.wikimedia.org/core/v1/wikipedia/zh/search/page";
     private static final String CORE_PAGE = "https://api.wikimedia.org/core/v1/wikipedia/zh/page/";
     private static final String LEGACY_API = "https://zh.wikipedia.org/w/api.php";
-    private static final String DEFAULT_USER_AGENT = "HermitixMuse/0.2 (https://gitee.com/aspinacher/hermitix-htpc; creative-writing)";
+    private static final String DEFAULT_USER_AGENT = "HermitixMuse/0.2 (https://gitee.com/aspinacher/hermitix-muse; creative-writing)";
     private final JsonTransport transport;
     private final ObjectMapper json;
     private final String userAgent;
@@ -71,7 +71,8 @@ public final class WikipediaMaterialProvider implements MuseOnlineProvider {
                     + "&prop=extracts%7Cinfo%7Cpageprops&exintro=true&explaintext=true&exlimit=max&inprop=url";
             return parse(getJson(url), category);
         } catch (RuntimeException legacyFailure) {
-            throw new IllegalStateException("Wikimedia Core API: " + coreFailure.getMessage()
+            String coreDetail = coreFailure == null ? "未知错误" : String.valueOf(coreFailure.getMessage());
+            throw new IllegalStateException("Wikimedia Core API: " + coreDetail
                     + "；MediaWiki API: " + legacyFailure.getMessage(), legacyFailure);
         }
     }

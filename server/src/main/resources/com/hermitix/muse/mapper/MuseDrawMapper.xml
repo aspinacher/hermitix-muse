@@ -8,7 +8,7 @@
   <select id="listByUser" resultType="com.hermitix.muse.model.MuseDraw">
     SELECT * FROM muse_draw WHERE user_id = #{userId}
     <if test="favoriteOnly">AND favorite = TRUE</if>
-    ORDER BY created_at DESC LIMIT #{limit}
+    ORDER BY created_at DESC, id DESC LIMIT #{limit}
   </select>
   <select id="findById" resultType="com.hermitix.muse.model.MuseDraw">
     SELECT * FROM muse_draw WHERE id = #{id} AND user_id = #{userId} LIMIT 1

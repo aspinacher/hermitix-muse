@@ -94,11 +94,25 @@ impl MuseClient {
         self.decode(status, &bytes)
     }
     fn decode<T: DeserializeOwned>(&self, status: StatusCode, bytes: &[u8]) -> Result<T, MuseClientError> {
-        let parsed: Envelope<T> = serde_json::from_slice(bytes)?;
-        if !status.is_success() || parsed.code != 0 {
-            return Err(MuseClientError::Api { code: parsed.code, message: parsed.message });
+        match serde_json::from_slice::<Envelope<T>>(bytes) {
+            Ok(parsed) => {
+                if !status.is_success() || parsed.code != 0 {
+                    return Err(MuseClientError::Api { code: parsed.code, message: parsed.message });
+                }
+                parsed.data.ok_or_else(|| MuseClientError::Api { code: -1, message: "响应缺少 data".into() })
+            }
+            Err(failure) => {
+                // 非 2xx 且响应体不是标准信封（如代理/网关错误页）时，用 HTTP 状态给出可读错误，而非解析报错
+                if status.is_success() {
+                    Err(MuseClientError::Json(failure))
+                } else {
+                    Err(MuseClientError::Api {
+                        code: status.as_u16() as i64,
+                        message: format!("服务返回异常（HTTP {}），响应体无法按协议解析", status.as_u16()),
+                    })
+                }
+            }
         }
-        parsed.data.ok_or_else(|| MuseClientError::Api { code: -1, message: "响应缺少 data".into() })
     }
     fn url(&self, path: &str) -> String { format!("{}{}", self.base_url, path) }
 }
@@ -168,6 +182,54 @@ mod tests {
         let updated = client.update_history("d1", &HistoryPatch { favorite: Some(true), note: None }).unwrap();
         assert!(updated.favorite);
         assert_eq!(updated.note.as_deref(), Some("旧备注"));
+        handle.join().unwrap();
+    }
+
+    #[test]
+    fn maps_error_envelope_to_api_error() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buffer = vec![0_u8; 8192];
+            let size = stream.read(&mut buffer).unwrap();
+            let request = String::from_utf8_lossy(&buffer[..size]);
+            assert!(request.contains("GET /api/muse/categories"));
+            let body = r#"{"code":401,"message":"缺少或无效的 Bearer Token","traceId":"t1"}"#;
+            write!(stream, "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
+        });
+        let client = MuseClient::new(format!("http://127.0.0.1:{port}"), "bad-token").unwrap();
+        let error = client.categories().unwrap_err();
+        match error {
+            MuseClientError::Api { code, message } => {
+                assert_eq!(code, 401);
+                assert!(message.contains("Bearer Token"));
+            }
+            other => panic!("expected Api error, got {other:?}"),
+        }
+        handle.join().unwrap();
+    }
+
+    #[test]
+    fn maps_non_json_error_body_to_status_error() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buffer = vec![0_u8; 8192];
+            let _ = stream.read(&mut buffer).unwrap();
+            let body = "<html><body>502 Bad Gateway</body></html>";
+            write!(stream, "HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
+        });
+        let client = MuseClient::new(format!("http://127.0.0.1:{port}"), "token").unwrap();
+        let error = client.categories().unwrap_err();
+        match error {
+            MuseClientError::Api { code, message } => {
+                assert_eq!(code, 502);
+                assert!(message.contains("502"));
+            }
+            other => panic!("expected Api error, got {other:?}"),
+        }
         handle.join().unwrap();
     }
 }

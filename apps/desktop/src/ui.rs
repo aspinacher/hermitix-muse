@@ -256,9 +256,14 @@ fn show_history(ui: &Ui) {
     crate::history_window::show(ui);
 }
 fn export_output(ui: &Ui) {
+    let format = ui.last_draw.borrow().as_ref().map(|item| item.format).unwrap_or_else(|| selected_format(ui));
     let dialog = gtk::FileChooserDialog::new(Some("导出抽卡结果"), Some(&ui.window), gtk::FileChooserAction::Save,
         &[("取消", gtk::ResponseType::Cancel), ("保存", gtk::ResponseType::Accept)]);
-    dialog.set_current_name(match selected_format(ui) { OutputFormat::Markdown => "muse-result.md", OutputFormat::Json => "muse-result.json", OutputFormat::Text => "muse-result.txt" });
+    dialog.set_current_name(match format {
+        OutputFormat::Markdown => "muse-result.md",
+        OutputFormat::Json => "muse-result.json",
+        OutputFormat::Text => "muse-result.txt",
+    });
     dialog.connect_response({
         let ui = ui.clone();
         move |dialog, response| {

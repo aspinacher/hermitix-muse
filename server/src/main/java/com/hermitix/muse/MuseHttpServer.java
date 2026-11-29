@@ -13,6 +13,7 @@ import io.netty.channel.Channel;
 import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInitializer;
+import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelOption;
 import io.netty.channel.SimpleChannelInboundHandler;
 import io.netty.channel.nio.NioEventLoopGroup;
@@ -21,10 +22,13 @@ import io.netty.channel.socket.nio.NioServerSocketChannel;
 import io.netty.handler.codec.http.DefaultFullHttpResponse;
 import io.netty.handler.codec.http.FullHttpRequest;
 import io.netty.handler.codec.http.FullHttpResponse;
+import io.netty.handler.codec.http.HttpContent;
 import io.netty.handler.codec.http.HttpHeaderNames;
 import io.netty.handler.codec.http.HttpObjectAggregator;
+import io.netty.handler.codec.http.HttpRequest;
 import io.netty.handler.codec.http.HttpResponseStatus;
 import io.netty.handler.codec.http.HttpServerCodec;
+import io.netty.handler.codec.http.HttpUtil;
 import io.netty.handler.codec.http.HttpVersion;
 import io.netty.handler.codec.http.QueryStringDecoder;
 import org.slf4j.Logger;
@@ -34,13 +38,21 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 public final class MuseHttpServer implements AutoCloseable {
+    /** 请求体上限（与 HttpObjectAggregator 保持一致）；超出即返回 413，不再透传业务层。 */
+    static final int MAX_REQUEST_BODY_BYTES = 2_000_000;
     private static final Logger LOG = LoggerFactory.getLogger(MuseHttpServer.class);
+    private static final Map<String, Set<String>> EXACT_API_METHODS = Map.of(
+            "/api/muse/categories", Set.of("GET"),
+            "/api/muse/materials", Set.of("GET", "POST"),
+            "/api/muse/materials/refresh", Set.of("POST"),
+            "/api/muse/draws", Set.of("GET", "POST"));
     private final String host;
     private final int requestedPort;
     private final MuseService service;
@@ -70,7 +82,9 @@ public final class MuseHttpServer implements AutoCloseable {
                     .childHandler(new ChannelInitializer<SocketChannel>() {
                         @Override protected void initChannel(SocketChannel ch) {
                             ch.pipeline().addLast(new HttpServerCodec());
-                            ch.pipeline().addLast(new HttpObjectAggregator(2_000_000));
+                            ch.pipeline().addLast(new OversizeGuard(MAX_REQUEST_BODY_BYTES,
+                                    (ctx, status, message) -> writeError(ctx, status, message)));
+                            ch.pipeline().addLast(new HttpObjectAggregator(MAX_REQUEST_BODY_BYTES));
                             ch.pipeline().addLast(new MuseHandler());
                         }
                     });
@@ -84,6 +98,65 @@ public final class MuseHttpServer implements AutoCloseable {
     public int port() {
         if (channel == null) throw new IllegalStateException("HTTP 服务尚未启动");
         return ((java.net.InetSocketAddress) channel.localAddress()).getPort();
+    }
+
+    /** 声明体长或实际累积体长超限的请求，在进入聚合器前直接得到带信封的 413（Netty 自带的 413 无响应体，客户端无法解析）。 */
+    private interface ErrorWriter { void write(ChannelHandlerContext ctx, int status, String message); }
+
+    private static final class OversizeGuard extends ChannelInboundHandlerAdapter {
+        private final int maxContentLength;
+        private final ErrorWriter writer;
+        /** 每个连接一条独立 pipeline，实例字段即按连接隔离；新请求起始消息时复位。 */
+        private int received;
+        private boolean rejected;
+
+        OversizeGuard(int maxContentLength, ErrorWriter writer) {
+            this.maxContentLength = maxContentLength;
+            this.writer = writer;
+        }
+
+        @Override public void channelRead(ChannelHandlerContext ctx, Object msg) {
+            if (rejected) {
+                io.netty.util.ReferenceCountUtil.release(msg);
+                return;
+            }
+            if (msg instanceof HttpRequest request) {
+                received = 0;
+                long declared;
+                try { declared = HttpUtil.getContentLength(request, -1); }
+                catch (NumberFormatException malformed) { declared = -1; } // 非法头交给编解码器/聚合器按原有路径处理
+                if (declared > maxContentLength) {
+                    reject(ctx, msg);
+                    return;
+                }
+            } else if (msg instanceof HttpContent content) {
+                received += content.content().readableBytes();
+                if (received > maxContentLength) {
+                    reject(ctx, msg);
+                    return;
+                }
+            }
+            ctx.fireChannelRead(msg);
+        }
+
+        private void reject(ChannelHandlerContext ctx, Object msg) {
+            rejected = true;
+            io.netty.util.ReferenceCountUtil.release(msg);
+            writer.write(ctx, 413, "请求体过大，超出 2MB 限制");
+        }
+    }
+
+    private void writeError(ChannelHandlerContext ctx, int status, String message) {
+        String traceId = UUID.randomUUID().toString();
+        byte[] body;
+        try { body = json.writeValueAsBytes(envelope(status, message, null, traceId)); }
+        catch (com.fasterxml.jackson.core.JsonProcessingException impossible) { ctx.close(); return; }
+        FullHttpResponse response = new DefaultFullHttpResponse(HttpVersion.HTTP_1_1,
+                HttpResponseStatus.valueOf(status), Unpooled.wrappedBuffer(body));
+        response.headers().set(HttpHeaderNames.CONTENT_TYPE, "application/json; charset=UTF-8");
+        response.headers().setInt(HttpHeaderNames.CONTENT_LENGTH, body.length);
+        response.headers().set("X-Trace-Id", traceId);
+        ctx.writeAndFlush(response).addListener(ChannelFutureListener.CLOSE);
     }
 
     private final class MuseHandler extends SimpleChannelInboundHandler<FullHttpRequest> {
@@ -103,10 +176,10 @@ public final class MuseHttpServer implements AutoCloseable {
                 });
             });
         }
-        @Override public void exceptionCaught(ChannelHandlerContext ctx, Throwable cause) {
-            LOG.warn("Muse HTTP 连接异常: {}", cause.toString());
-            ctx.close();
-        }
+@Override public void exceptionCaught(ChannelHandlerContext ctx, Throwable cause) {
+        LOG.warn("Muse HTTP 连接异常: {}", cause.toString());
+        ctx.close();
+    }
     }
 
     private ApiResponse route(FullHttpRequest request) {
@@ -120,6 +193,10 @@ public final class MuseHttpServer implements AutoCloseable {
             }
             if (!path.startsWith("/api/muse/")) throw new HttpError(404, "接口不存在");
             authenticate(request);
+            Set<String> allowed = allowedMethods(path);
+            if (allowed != null && !allowed.contains(method)) {
+                throw new HttpError(405, "方法不允许: " + method + " " + path);
+            }
             if ("GET".equals(method) && "/api/muse/categories".equals(path)) return success(service.categories("local"), traceId);
             if ("GET".equals(method) && "/api/muse/materials".equals(path)) {
                 String category = parameter(query, "category", "character");
@@ -133,7 +210,7 @@ public final class MuseHttpServer implements AutoCloseable {
             }
             if (("PUT".equals(method) || "DELETE".equals(method)) && path.startsWith("/api/muse/materials/")) {
                 String id = path.substring("/api/muse/materials/".length());
-                if (id.isBlank() || id.contains("/") || "refresh".equals(id)) throw new HttpError(404, "素材接口不存在");
+                if (id.isBlank() || id.contains("/")) throw new HttpError(404, "素材接口不存在");
                 if ("PUT".equals(method)) {
                     MuseMaterialInput payload = json.readValue(body(request), MuseMaterialInput.class);
                     return success(service.updateMaterial(id, payload, "local"), traceId);
@@ -186,6 +263,14 @@ public final class MuseHttpServer implements AutoCloseable {
         if (provided == null || !MessageDigest.isEqual(provided.getBytes(StandardCharsets.UTF_8), expected.getBytes(StandardCharsets.UTF_8))) {
             throw new HttpError(401, "缺少或无效的 Bearer Token");
         }
+    }
+    /** 返回已知路径允许的方法集合；未知路径返回 null（由调用方判 404）。 */
+    private static Set<String> allowedMethods(String path) {
+        Set<String> exact = EXACT_API_METHODS.get(path);
+        if (exact != null) return exact;
+        if (path.startsWith("/api/muse/materials/")) return Set.of("PUT", "DELETE");
+        if (path.startsWith("/api/muse/draws/")) return Set.of("GET", "PATCH", "DELETE");
+        return null;
     }
     private String body(FullHttpRequest request) { return request.content().toString(StandardCharsets.UTF_8); }
     private static String parameter(QueryStringDecoder query, String name, String fallback) {
