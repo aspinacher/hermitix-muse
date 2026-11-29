@@ -173,6 +173,7 @@ components:
               - $ref: "#/components/schemas/Envelope"
               - type: object
                 properties: { data: { $ref: "#/components/schemas/DeleteResponse" } }
+    Materials:
       description: 素材列表
       content:
         application/json:
@@ -326,7 +327,7 @@ components:
         category: { type: string, enum: [character, historical-figure, weapon, prop, plant, animal, clothing, attraction, landmark, world, faction, event] }
         name: { type: string, minLength: 1, maxLength: 120 }
         summary: { type: string, minLength: 20, maxLength: 2000 }
-        tags: { type: array, maxItems: 8, items: { type: string, minLength: 1, maxLength: 24 }, default: [] }
+        tags: { type: array, maxItems: 8, items: { type: string, minLength: 1, maxLength: 24 }, default: [], description: 标签内不能包含逗号或换行符；同名标签（忽略大小写）去重 }
     HistoryPatch:
       type: object
       properties:
