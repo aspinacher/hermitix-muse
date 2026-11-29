@@ -20,6 +20,7 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/Categories" }
         "401": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/muse/materials:
     get:
       summary: 检索内置及缓存素材，不触发联网
@@ -30,6 +31,7 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/Materials" }
         "401": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
     post:
       summary: 创建当前用户的自定义素材
       requestBody:
@@ -41,6 +43,8 @@ paths:
         "200": { $ref: "#/components/responses/MaterialItem" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
   /api/muse/materials/{id}:
     put:
       summary: 更新当前用户拥有的自定义素材，内置与联网素材不可修改
@@ -55,6 +59,8 @@ paths:
         "200": { $ref: "#/components/responses/MaterialItem" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
     delete:
       summary: 删除当前用户拥有的自定义素材
       parameters:
@@ -63,6 +69,7 @@ paths:
         "200": { $ref: "#/components/responses/Delete" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/muse/materials/refresh:
     post:
       summary: 通过 Wikipedia 补全并缓存素材，单个来源失败不会清除本地素材
@@ -75,6 +82,8 @@ paths:
         "200": { $ref: "#/components/responses/Refresh" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
   /api/muse/draws:
     post:
       summary: 随机或按种子进行多分类组合抽卡
@@ -88,6 +97,8 @@ paths:
         "200": { $ref: "#/components/responses/Draw" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
     get:
       summary: 按时间倒序查询当前服务用户的抽卡历史
       parameters:
@@ -96,6 +107,7 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/History" }
         "401": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/muse/draws/{id}:
     get:
       summary: 读取一条抽卡历史，包含当次实际卡片、格式化输出和种子
@@ -105,6 +117,7 @@ paths:
         "200": { $ref: "#/components/responses/HistoryItem" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
     patch:
       summary: 更新历史收藏状态或备注，不改变原卡片和种子
       parameters:
@@ -118,6 +131,8 @@ paths:
         "200": { $ref: "#/components/responses/HistoryItem" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
     delete:
       summary: 删除一条当前用户的抽卡历史
       parameters:
@@ -126,6 +141,7 @@ paths:
         "200": { $ref: "#/components/responses/Delete" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
 components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, description: 与 MUSE_API_TOKEN 相同的令牌 }
@@ -203,6 +219,16 @@ components:
                 properties: { data: { $ref: "#/components/schemas/DrawResponse" } }
     Error:
       description: 请求失败，统一返回 code、message、traceId
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Envelope" }
+    MethodNotAllowed:
+      description: 路径存在但该方法不被允许，统一返回 code、message、traceId
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Envelope" }
+    PayloadTooLarge:
+      description: 请求体超过 2MB 上限，统一返回 code、message、traceId
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Envelope" }

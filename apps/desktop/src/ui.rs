@@ -118,6 +118,10 @@ pub fn build(app: &gtk::Application) {
     history.connect_clicked({ let ui = ui.clone(); move |_| show_history(&ui) });
     copy.connect_clicked({ let ui = ui.clone(); move |_| {
         let text = ui.output.buffer().text(&ui.output.buffer().start_iter(), &ui.output.buffer().end_iter(), false);
+        if text.trim().is_empty() {
+            ui.status.set_text("暂无格式化输出，请先完成一次抽卡。");
+            return;
+        }
         if let Some(display) = gtk::gdk::Display::default() { display.clipboard().set_text(text.as_str()); }
         ui.status.set_text("已复制格式化输出。");
     }});
@@ -206,6 +210,10 @@ fn draw_cards_with_seed(ui: &Ui, replay: Option<DrawResponse>, force_random: boo
 }
 fn refresh_materials(ui: &Ui) {
     let categories = selected_categories(ui);
+    if categories.is_empty() {
+        ui.status.set_text("请先选择至少一个素材分类，再执行联网补全。");
+        return;
+    }
     let request = RefreshRequest { categories, query: nonempty(ui.query.text().as_str()), limit: 20 };
     let client = match client(ui) { Ok(value) => value, Err(error) => { ui.status.set_text(&error); return; } };
     ui.status.set_text("正在通过 Wikipedia 补全素材；失败不会影响本地素材…");
@@ -256,6 +264,11 @@ fn show_history(ui: &Ui) {
     crate::history_window::show(ui);
 }
 fn export_output(ui: &Ui) {
+    let text = ui.output.buffer().text(&ui.output.buffer().start_iter(), &ui.output.buffer().end_iter(), false);
+    if text.trim().is_empty() {
+        ui.status.set_text("暂无格式化输出，请先完成一次抽卡。");
+        return;
+    }
     let format = ui.last_draw.borrow().as_ref().map(|item| item.format).unwrap_or_else(|| selected_format(ui));
     let dialog = gtk::FileChooserDialog::new(Some("导出抽卡结果"), Some(&ui.window), gtk::FileChooserAction::Save,
         &[("取消", gtk::ResponseType::Cancel), ("保存", gtk::ResponseType::Accept)]);
