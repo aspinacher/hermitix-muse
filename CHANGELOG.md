@@ -34,6 +34,8 @@
 
 ### 修复
 
+- **安全：jackson 升级 2.20.0 → 2.23.0**（OSV 依赖漏洞扫描发现 16 条通告，其中 CVE-2026-89425/89407/68494/91777 共 4 条 HIGH DoS 落在服务端反序列化请求体的可达路径；RCE 面 2 条因未启用多态类型处理而不可利用，升级一并关闭）。升级后门禁全绿（Java 59 测试 0 失败），依赖复扫 163 包清零。报告见 `docs/dependency-scan.md`。
+
 - `MuseGenerationService` 档案校验改用 `java.util.Arrays.asList`：`List.of(...)` 遇 `null` 元素抛 NPE，导致含空档案的合法输入被拒（Java 修复并补测）。
 - 回退生成措辞去拟人化：weapon 模板「秉性」改「属性倾向」、prop「性子」改「灵力秉性」、clothing「像主人一样」改「近于……的气质」、world「脾性」改「气场」，避免无生命物被赋予人物化描述；质量闸门（摘要 ≥20 字、档案 ≥10 字）不变。
 - 桌面端 gtk4 0.9 编译修复：`FlowBox.append` 在未启用 `v4_6` 特性时不可用（改用 `insert(-1)`）；`CssProvider::load_from_data` 接收 `&str` 而非 `&[u8]`（传 `&[u8]` 报类型错误）；`DropDown::set_selected` 接收 `u32`（传入 `usize` 报类型错误）；`StyleContext::add_provider_for_display` 已废弃，改用自由函数 `gtk::style_context_add_provider_for_display`。

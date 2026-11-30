@@ -67,6 +67,18 @@
     "loadRound2": {"threads": 32, "requests": 4148, "failed": 0, "rps": 3176.4, "p99Ms": 21.7},
     "reproducibility": "7/7 checks passed on same seed (groups, rendered text, catalogFingerprint)"
   },
+  "dependencyScan": {
+    "status": "clean_after_fix",
+    "source": "OSV API (api.osv.dev)",
+    "packagesScanned": 163,
+    "mavenPackages": 30,
+    "cratesPackages": 133,
+    "initialFindings": "jackson 2.20.0 with 16 advisories (4 HIGH DoS on request-parsing path)",
+    "action": "jackson.version 2.20.0 -> 2.23.0 in server/pom.xml",
+    "compatibility": "verify gate passed (java 59/0/0, rust 7/0, five steps exit 0)",
+    "rescan": "0 vulnerabilities across 163 packages",
+    "evidence": "docs/dependency-scan.md, artifacts/dependency-scan.py, artifacts/dependency-scan-results.json"
+  },
   "cleanroomRebuild": {
     "status": "passed_at_8cda7b0",
     "details": "clone + devtools bootstrap (PSScriptAnalyzer 1.24.0) + preflight exit 0 + verify passed (Java 59/0/0, Rust 7/0, five steps exit 0, building 0.3.0) + e2e offline passed",
@@ -116,7 +128,6 @@
     "non-Windows runtime",
     "desktop manual interactive visual review (offscreen captures reviewed only)",
     "G7 clean-room rerun on the frozen commit",
-    "dependency CVE scan",
     "rate limiting and account system (P1 scope)"
   ]
 }
