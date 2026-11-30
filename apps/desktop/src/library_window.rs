@@ -15,9 +15,20 @@ struct LibraryUi {
     name: gtk::Entry,
     summary: gtk::TextView,
     tags: gtk::Entry,
+    archives: Vec<(String, gtk::Entry)>,
     selected: Rc<RefCell<Option<String>>>,
     status: gtk::Label,
 }
+
+/// 六项档案的 UI 标题与输入提示：虚构类按人物档案语义；真实类在回填/展示时语义等价。
+const ARCHIVE_FIELDS: [(&str, &str); 6] = [
+    ("外貌形态", "外貌 / 形态：如 披灰蓝斗篷、指腹有薄茧"),
+    ("性格气质", "性格 / 气质：如 冷静克制、对陌生地点过目不忘"),
+    ("经历沿革", "背景经历 / 历史沿革：如 失忆后靠绘星图游历列国"),
+    ("能力用途", "能力技能 / 用途看点：如 星图定位、夜航导航"),
+    ("习惯时节", "习惯偏好 / 时节习性：如 每晚对北极星写三行日志"),
+    ("关系关联", "人际关系 / 文化关联：如 驿站老板称他星先生"),
+];
 
 pub(crate) fn show(root: &Ui) {
     let window = gtk::Window::builder().title("素材库 · 内置 / 联网 / 自定义")
@@ -51,6 +62,20 @@ pub(crate) fn show(root: &Ui) {
     summary_frame.set_child(Some(&summary)); container.append(&summary_frame);
     let tags = gtk::Entry::new(); tags.set_placeholder_text(Some("标签：用中文或英文逗号分隔"));
     container.append(&tags);
+    let archive_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    set_margins(&archive_box, 4);
+    let mut archives: Vec<(String, gtk::Entry)> = Vec::with_capacity(ARCHIVE_FIELDS.len());
+    for (title, hint) in ARCHIVE_FIELDS {
+        let entry = gtk::Entry::new();
+        entry.set_placeholder_text(Some(hint)); entry.set_max_length(500);
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let label = gtk::Label::new(Some(title)); label.set_width_request(72); label.set_halign(gtk::Align::Start);
+        row.append(&label); row.append(&entry);
+        archive_box.append(&row);
+        archives.push((title.to_string(), entry));
+    }
+    let archive_frame = gtk::Frame::new(Some("档案（可选，每项最多 500 字）"));
+    archive_frame.set_child(Some(&archive_box)); container.append(&archive_frame);
     let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let new_button = gtk::Button::with_label("新建 / 清空");
     let save_button = gtk::Button::with_label("保存素材"); save_button.add_css_class("suggested-action");
@@ -60,7 +85,7 @@ pub(crate) fn show(root: &Ui) {
     let status = gtk::Label::new(Some("正在加载素材…")); status.set_halign(gtk::Align::Start); status.set_wrap(true);
     container.append(&status);
     window.set_child(Some(&container));
-    let library = LibraryUi { root: root.clone(), window: window.clone(), category, search, list, name, summary, tags,
+    let library = LibraryUi { root: root.clone(), window: window.clone(), category, search, list, name, summary, tags, archives,
         selected: Rc::new(RefCell::new(None)), status };
     library.category.connect_selected_notify({ let library = library.clone(); move |_| {
         *library.selected.borrow_mut() = None;
@@ -115,6 +140,12 @@ fn add_material_row(library: &LibraryUi, item: Material) {
                 library.name.set_text(&item.name);
                 library.summary.buffer().set_text(&item.summary);
                 library.tags.set_text(&item.tags.join(","));
+                set_archive_text(&library, 0, &item.appearance);
+                set_archive_text(&library, 1, &item.personality);
+                set_archive_text(&library, 2, &item.background);
+                set_archive_text(&library, 3, &item.abilities);
+                set_archive_text(&library, 4, &item.habits);
+                set_archive_text(&library, 5, &item.relations);
                 library.status.set_text("正在编辑自定义素材；保存将更新原记录。");
             }
         });
@@ -181,11 +212,28 @@ fn input_from(library: &LibraryUi) -> MaterialInput {
         name: library.name.text().trim().to_string(),
         summary: summary.text(&summary.start_iter(), &summary.end_iter(), false).trim().to_string(),
         tags: tags.split(',').map(str::trim).filter(|tag| !tag.is_empty()).map(str::to_string).collect(),
+        appearance: archive_text(&library, 0),
+        personality: archive_text(&library, 1),
+        background: archive_text(&library, 2),
+        abilities: archive_text(&library, 3),
+        habits: archive_text(&library, 4),
+        relations: archive_text(&library, 5),
+    }
+}
+/// 档案输入框按 ARCHIVE_FIELDS 固定顺序返回；空串归一为 None（服务端视为不更新）。
+fn archive_text(library: &LibraryUi, index: usize) -> Option<String> {
+    let text = library.archives.get(index)?.1.text().trim().to_string();
+    (!text.is_empty()).then_some(text)
+}
+fn set_archive_text(library: &LibraryUi, index: usize, value: &Option<String>) {
+    if let Some((_, entry)) = library.archives.get(index) {
+        entry.set_text(value.as_deref().unwrap_or(""));
     }
 }
 fn clear_form(library: &LibraryUi) {
     *library.selected.borrow_mut() = None;
     library.name.set_text(""); library.summary.buffer().set_text(""); library.tags.set_text("");
+    for (_, entry) in &library.archives { entry.set_text(""); }
     library.status.set_text("已清空表单，将创建新素材。");
 }
 /// 下拉框索引与 catalog 顺序一一对应；catalog 为空（未连接）时返回空串，由服务端返回全部素材。

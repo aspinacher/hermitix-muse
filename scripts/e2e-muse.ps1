@@ -58,6 +58,10 @@ try {
     if ($bootstrap.data.settings.'draw.categories.max' -ne 8) { throw 'Bootstrap draw.categories.max expected 8' }
     $shortBuiltins = @($bootstrap.data.categories | Where-Object { $_.builtinCount -lt 20 })
     if ($shortBuiltins.Count -gt 0) { throw "Categories with fewer than 20 builtin materials: $($shortBuiltins.id -join ',')" }
+    $fictionCategories = @($bootstrap.data.categories | Where-Object { $_.contentKind -eq 'fiction' })
+    if ($fictionCategories.Count -ne 7) { throw "Expected 7 fiction categories (character,weapon,prop,clothing,world,faction,event), got $($fictionCategories.Count)" }
+    $realCategories = @($bootstrap.data.categories | Where-Object { $_.contentKind -eq 'real' })
+    if ($realCategories.Count -ne 5) { throw "Expected 5 real categories (historical-figure,plant,animal,attraction,landmark), got $($realCategories.Count)" }
     $payload = @{ categories = @('character', 'weapon', 'world'); count = 3; format = 'json'; online = $false; seed = 20261123 } | ConvertTo-Json -Compress
     $first = Invoke-Api -Method 'POST' -Path '/api/muse/draws' -Body $payload
     $second = Invoke-Api -Method 'POST' -Path '/api/muse/draws' -Body $payload
@@ -65,6 +69,15 @@ try {
     $right = $second.data.groups | ConvertTo-Json -Depth 20 -Compress
     if ($left -ne $right) { throw 'Seeded results differ' }
     if ($first.data.groups.Count -ne 3) { throw 'Expected 3 groups' }
+    $characterItems = @($first.data.groups | ForEach-Object { $_.items } | Where-Object { $_.category -eq 'character' })
+    if ($characterItems.Count -eq 0) { throw 'Expected character items in the seeded draw' }
+    foreach ($item in $characterItems) {
+        if ($item.name -match '[\x00-\x7F]') { throw "Character card must carry a Chinese real name: $($item.name)" }
+        foreach ($field in @('appearance', 'personality', 'background', 'abilities', 'habits', 'relations')) {
+            if ([string]::IsNullOrWhiteSpace($item.$field)) { throw "Character archive field missing: $field on $($item.id)" }
+            if ($item.$field.Length -lt 10) { throw "Character archive field too short: $field on $($item.id)" }
+        }
+    }
     $twentyPayload = @{ categories = @('character'); count = 20; format = 'json'; online = $false; seed = 777 } | ConvertTo-Json -Compress
     $twentyFirst = Invoke-Api -Method 'POST' -Path '/api/muse/draws' -Body $twentyPayload
     $twentySecond = Invoke-Api -Method 'POST' -Path '/api/muse/draws' -Body $twentyPayload
@@ -137,6 +150,9 @@ try {
         bootstrapSettings = ($bootstrap.data.settings.PSObject.Properties.Name.Count)
         seededGroups = $first.data.groups.Count
         replayIdentical = ($left -eq $right)
+        fictionCategories = $fictionCategories.Count
+        realCategories = $realCategories.Count
+        characterArchiveFields = 'complete'
         twentyRoundGroups = $twentyFirst.data.groups.Count
         twentyRoundReplayIdentical = ($twentyLeft -eq $twentyRight)
         twentyRoundUniqueMaterials = $twentyNames.Count

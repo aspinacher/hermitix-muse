@@ -279,6 +279,7 @@ components:
         query: { type: string, description: 默认联网检索词 }
         cachedCount: { type: integer }
         builtinCount: { type: integer, example: 20 }
+        contentKind: { type: string, enum: [real, fiction], example: fiction, description: "real=真实类（预埋/联网为主）；fiction=虚构类（预埋为主、素材池不足时可由本地词库回退生成）" }
     Bootstrap:
       type: object
       description: 分类目录与业务上限；分类来自 muse_category 表，设置来自 muse_setting 表
@@ -300,6 +301,13 @@ components:
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time, nullable: true }
         ownerUserId: { type: string, description: 自定义素材所有者；内置与联网素材为空字符串 }
+        seedBatch: { type: string, nullable: true, description: 预埋批次号（V4 起为 v4-llm-20261130）；联网与自定义素材为空 }
+        appearance: { type: string, nullable: true, description: 档案一：虚构类=外貌，真实类=形态样貌 }
+        personality: { type: string, nullable: true, description: 档案二：虚构类=性格，真实类=气质特征 }
+        background: { type: string, nullable: true, description: 档案三：虚构类=背景经历，真实类=历史沿革 }
+        abilities: { type: string, nullable: true, description: 档案四：虚构类=能力技能，真实类=用途看点 }
+        habits: { type: string, nullable: true, description: 档案五：虚构类=习惯偏好，真实类=时节习性 }
+        relations: { type: string, nullable: true, description: 档案六：虚构类=人际关系，真实类=文化关联 }
         tags: { type: array, items: { type: string } }
     DrawRequest:
       type: object
@@ -355,6 +363,12 @@ components:
         name: { type: string, minLength: 1 }
         summary: { type: string, minLength: 20 }
         tags: { type: array, items: { type: string, minLength: 1 }, default: [], description: 标签内不能包含逗号或换行符；同名标签（忽略大小写）去重 }
+        appearance: { type: string, nullable: true, description: 档案一，可选，空视为不更新 }
+        personality: { type: string, nullable: true, description: 档案二，可选，空视为不更新 }
+        background: { type: string, nullable: true, description: 档案三，可选，空视为不更新 }
+        abilities: { type: string, nullable: true, description: 档案四，可选，空视为不更新 }
+        habits: { type: string, nullable: true, description: 档案五，可选，空视为不更新 }
+        relations: { type: string, nullable: true, description: 档案六，可选，空视为不更新 }
     HistoryPatch:
       type: object
       properties:

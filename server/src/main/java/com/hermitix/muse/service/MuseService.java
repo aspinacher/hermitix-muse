@@ -50,6 +50,7 @@ public final class MuseService implements AutoCloseable {
     private final MuseRepository repository;
     private final MuseRuntimeCatalog catalog;
     private final MuseOnlineProvider online;
+    private final MuseGenerationService generation;
     private final RandomGenerator entropy;
     private final ObjectMapper json;
     private final ExecutorService executor;
@@ -66,6 +67,7 @@ public final class MuseService implements AutoCloseable {
         this.online = online;
         this.entropy = entropy;
         this.json = json;
+        this.generation = new MuseGenerationService(repository);
         this.executor = Executors.newVirtualThreadPerTaskExecutor();
     }
 
@@ -82,6 +84,7 @@ public final class MuseService implements AutoCloseable {
             item.put("query", category.searchQuery());
             item.put("cachedCount", repository.mapper(MuseMaterialMapper.class).countAccessible(category.id(), owner));
             item.put("builtinCount", repository.mapper(MuseMaterialMapper.class).countBuiltin(category.id()));
+            item.put("contentKind", category.contentKind());
             result.add(item);
         }
         return result;
@@ -207,6 +210,8 @@ public final class MuseService implements AutoCloseable {
         for (MuseCategory category : categories) {
             List<MuseMaterial> pool = new ArrayList<>(allMaterials(category.id(), owner));
             pool.sort(Comparator.comparing(MuseMaterial::getId));
+            // 预埋机制「缺失回退」：虚构分类池不足时由词库+模板生成补足；真实分类给出可读错误
+            generation.ensurePoolCapacity(category, pool, request.count());
             if (pool.size() < request.count()) {
                 throw new IllegalArgumentException("分类「" + category.label() + "」当前只有 " + pool.size()
                         + " 张素材，无法无重复抽取 " + request.count() + " 轮；请减少数量或开启联网补全");
@@ -224,7 +229,9 @@ public final class MuseService implements AutoCloseable {
             groups.add(new MuseDrawGroup(index + 1, List.copyOf(items)));
         }
         String id = UUID.randomUUID().toString();
-        String content = MuseFormatter.render(id, groups, format, json, categoryLabels(categories));
+        Map<String, String> kinds = new LinkedHashMap<>();
+        for (MuseCategory category : categories) kinds.put(category.id(), category.contentKind());
+        String content = MuseFormatter.render(id, groups, format, json, categoryLabels(categories), kinds);
         LocalDateTime createdAt = LocalDateTime.now();
         MuseDraw history = new MuseDraw();
         history.setId(id);
@@ -354,7 +361,23 @@ public final class MuseService implements AutoCloseable {
         material.setSummary(summary);
         material.setTags(String.join(",", cleanTags));
         material.setOwnerUserId(owner);
+        material.setAppearance(cleanArchive(input.appearance()));
+        material.setPersonality(cleanArchive(input.personality()));
+        material.setBackground(cleanArchive(input.background()));
+        material.setAbilities(cleanArchive(input.abilities()));
+        material.setHabits(cleanArchive(input.habits()));
+        material.setRelations(cleanArchive(input.relations()));
         return material;
+    }
+
+    /** 档案字段单条上限：与素材描述上限一致的宽松约束（500 字符），空值归 null 不落库。 */
+    static final int ARCHIVE_FIELD_MAX = 500;
+    private static String cleanArchive(String value) {
+        if (value == null) return null;
+        String clean = value.trim();
+        if (clean.isEmpty()) return null;
+        if (clean.length() > ARCHIVE_FIELD_MAX) throw new IllegalArgumentException("档案字段最多 " + ARCHIVE_FIELD_MAX + " 个字符");
+        return clean;
     }
 
     private void ensureUniqueName(MuseMaterial candidate, String excludedId, String owner) {
@@ -459,6 +482,12 @@ public final class MuseService implements AutoCloseable {
                     updateDigest(digest, item.getTags());
                     updateDigest(digest, item.getSource());
                     updateDigest(digest, item.getSourceUrl());
+                    updateDigest(digest, item.getAppearance());
+                    updateDigest(digest, item.getPersonality());
+                    updateDigest(digest, item.getBackground());
+                    updateDigest(digest, item.getAbilities());
+                    updateDigest(digest, item.getHabits());
+                    updateDigest(digest, item.getRelations());
                     updateDigest(digest, item.getUpdatedAt() == null ? "" : item.getUpdatedAt().toString());
                 }
             }

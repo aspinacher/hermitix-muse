@@ -30,6 +30,13 @@ pub struct Category {
     pub query: String,
     pub cached_count: u64,
     pub builtin_count: u64,
+    #[serde(default)]
+    pub content_kind: String,
+}
+
+impl Category {
+    /// real=真实类（预埋/联网为主）；fiction=虚构类（预埋为主，池不足时回退生成）。
+    pub fn is_fiction(&self) -> bool { self.content_kind == "fiction" }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,6 +51,20 @@ pub struct Material {
     pub tags: Vec<String>,
     #[serde(default)]
     pub owner_user_id: Option<String>,
+    #[serde(default)]
+    pub seed_batch: Option<String>,
+    #[serde(default)]
+    pub appearance: Option<String>,
+    #[serde(default)]
+    pub personality: Option<String>,
+    #[serde(default)]
+    pub background: Option<String>,
+    #[serde(default)]
+    pub abilities: Option<String>,
+    #[serde(default)]
+    pub habits: Option<String>,
+    #[serde(default)]
+    pub relations: Option<String>,
     #[serde(default)]
     pub created_at: Option<String>,
     #[serde(default)]
@@ -95,6 +116,18 @@ pub struct MaterialInput {
     pub name: String,
     pub summary: String,
     pub tags: Vec<String>,
+    #[serde(default)]
+    pub appearance: Option<String>,
+    #[serde(default)]
+    pub personality: Option<String>,
+    #[serde(default)]
+    pub background: Option<String>,
+    #[serde(default)]
+    pub abilities: Option<String>,
+    #[serde(default)]
+    pub habits: Option<String>,
+    #[serde(default)]
+    pub relations: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

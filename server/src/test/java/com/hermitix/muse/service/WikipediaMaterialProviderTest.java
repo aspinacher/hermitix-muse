@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class WikipediaMaterialProviderTest {
     private static MuseCategory category(String id, String searchQuery) {
-        return new MuseCategory(id, id, "测试分类", "✦", searchQuery, 0, true);
+        return new MuseCategory(id, id, "测试分类", "✦", searchQuery, 0, true, "real");
     }
     @Test void parsesLegacyFullExtractsAndSkipsDisambiguation() {
         String body = """

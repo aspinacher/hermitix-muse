@@ -14,6 +14,13 @@ public final class MuseMaterial {
     private String sourceUrl;
     private String tags;
     private String ownerUserId = "";
+    private String seedBatch;
+    private String appearance;
+    private String personality;
+    private String background;
+    private String abilities;
+    private String habits;
+    private String relations;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
     public String getId() { return id; }
@@ -36,6 +43,21 @@ public final class MuseMaterial {
     }
     public String getOwnerUserId() { return ownerUserId; }
     public void setOwnerUserId(String value) { ownerUserId = value == null ? "" : value; }
+    /** 预埋批次标识：V4 起builtin 素材归属批次 v4-llm-20261130；自定义/联网素材为空。 */
+    public String getSeedBatch() { return seedBatch; }
+    public void setSeedBatch(String value) { seedBatch = value; }
+    public String getAppearance() { return appearance; }
+    public void setAppearance(String value) { appearance = value; }
+    public String getPersonality() { return personality; }
+    public void setPersonality(String value) { personality = value; }
+    public String getBackground() { return background; }
+    public void setBackground(String value) { background = value; }
+    public String getAbilities() { return abilities; }
+    public void setAbilities(String value) { abilities = value; }
+    public String getHabits() { return habits; }
+    public void setHabits(String value) { habits = value; }
+    public String getRelations() { return relations; }
+    public void setRelations(String value) { relations = value; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime value) { createdAt = value; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }
@@ -49,9 +71,14 @@ public final class MuseMaterial {
                 && java.util.Objects.equals(name, material.name) && java.util.Objects.equals(summary, material.summary)
                 && java.util.Objects.equals(source, material.source) && java.util.Objects.equals(sourceUrl, material.sourceUrl)
                 && java.util.Objects.equals(tags, material.tags) && java.util.Objects.equals(ownerUserId, material.ownerUserId)
+                && java.util.Objects.equals(seedBatch, material.seedBatch)
+                && java.util.Objects.equals(appearance, material.appearance) && java.util.Objects.equals(personality, material.personality)
+                && java.util.Objects.equals(background, material.background) && java.util.Objects.equals(abilities, material.abilities)
+                && java.util.Objects.equals(habits, material.habits) && java.util.Objects.equals(relations, material.relations)
                 && java.util.Objects.equals(createdAt, material.createdAt) && java.util.Objects.equals(updatedAt, material.updatedAt);
     }
     @Override public int hashCode() {
-        return java.util.Objects.hash(id, category, name, summary, source, sourceUrl, tags, ownerUserId, createdAt, updatedAt);
+        return java.util.Objects.hash(id, category, name, summary, source, sourceUrl, tags, ownerUserId,
+                seedBatch, appearance, personality, background, abilities, habits, relations, createdAt, updatedAt);
     }
 }

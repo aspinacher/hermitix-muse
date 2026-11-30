@@ -6,6 +6,12 @@
 
 ### 新增
 
+- 预埋机制（0.3.0）：素材改为构建期由大模型生成、经格式与质量校验后随 Flyway V4 迁移一次性入库（12 类 × 20 条，批次号 `v4-llm-20261130`）；运行时优先使用预埋素材，不实时依赖大模型；同名幂等回读、绝不重复写入；`seed_batch` 列记录批次，用于版本追溯。
+- V4 迁移新增档案体系：`muse_material` 增加外貌/性格/背景经历/能力技能/习惯偏好/人际关系六列（可空，展示时有值才显示）；人物卡强制真实姓名（2～4 字，拒绝概念梗式描述），真实分类按语义映射档案含义（形态样貌/气质特征/历史沿革/用途看点/时节习性/文化关联）。
+- 分类内容属性 `contentKind`（fiction/real）：7 个虚构分类（character/weapon/prop/clothing/world/faction/event）预埋为主、可回退生成；5 个真实分类（historical-figure/plant/animal/attraction/landmark）以联网补全为主。桌面端与 OpenAPI/MuseCore 契约同步暴露该属性。
+- 回退生成引擎 `MuseGenerationService` + 词库表 `muse_vocab`（V4 第 6 节，7 个虚构分类各 6～7 个词位）：虚构分类素材池不足时用词库 + 本地模板组合生成并自动入库（source='generated'，owner='' 全局共享，批次号 `vocab-fallback-20261130`），生成前按名称回读库内已有素材保证幂等，撞名换一组词重试，词库组合空间不足给出可读错误；生成物料与手工物料过同一套质量闸门（Java 新增 9 个测试）。
+- 桌面端抽卡结果档案分层渲染：名称/摘要/标签之后按重要度展示六项档案，标题按 `contentKind` 分流（人设六档案/写实六档案）；素材库表单补齐六档案录入与回填。
+- E2E 离线门禁新增：fiction/real 分类属性计数断言、抽卡结果人物卡中文姓名与六项档案完整性断言；报告增加 `fictionCategories`、`realCategories`、`characterArchiveFields` 字段。
 - 数据库化改造：新增 `muse_category`（分类目录）与 `muse_setting`（业务配置）表，Flyway V3 迁移一并写入 240 条内置素材（12 类 × 20 条，离线即可完成 20 轮抽取）；分类、素材池与业务上限全部来自数据库，删除静态种子运行时依赖（`MuseSeedCatalog`、`muse-seeds.txt` 已移除）。
 - 新增 `GET /api/muse/bootstrap`：一次返回数据库分类目录与业务上限；桌面端连接后据此动态构建分类复选框、轮数范围与输入长度上限，分类/配置修改无需改代码与重新分发。
 - 运行时配置读取组件 `MuseRuntimeCatalog`：常规业务参数每次操作读取当前数据库值（修改即时生效）；配置缺失、类型错误或越界时返回可读错误，不允许静默回退代码默认值。HTTP 请求体上限因 Netty pipeline 需启动时确定，读取后重启生效。
@@ -17,6 +23,8 @@
 
 ### 修复
 
+- 桌面端 gtk4 0.9 编译修复：`FlowBox.append` 在未启用 `v4_6` 特性时不可用（改用 `insert(-1)`）；`CssProvider::load_from_data` 接收 `&str` 而非 `&[u8]`（传 `&[u8]` 报类型错误）；`DropDown::set_selected` 接收 `u32`（传入 `usize` 报类型错误）；`StyleContext::add_provider_for_display` 已废弃，改用自由函数 `gtk::style_context_add_provider_for_display`。
+- 回退生成 weapon 模板摘要长度低于配置下限（最短组合 18 字 < 20）的问题：模板措辞补足固定分量，保证任何词位组合下摘要 ≥ 20 字、档案 ≥ 10 字（Java 测试对 7 个虚构分类逐一锁定）。
 - 修复 H2 文件库模式无法启动的问题：默认 JDBC URL 中 `AUTO_SERVER=TRUE` 与 `DB_CLOSE_ON_EXIT=FALSE` 的组合在 H2 2.x 下不被支持（`Feature not supported`），已移除后者；此前测试与 E2E 均使用内存库，文件库路径从未被真实启动验证。
 - `MuseMaterial` 补齐值语义 `equals`/`hashCode`：素材改为每次从数据库读取后，同种子复现比较不再依赖对象同一性，可复现断言在数据库驱动下稳定成立。
 - 历史窗口在“仅收藏”视图下执行收藏切换、保存备注或删除后，不再丢失当前筛选、跳回全部历史。
