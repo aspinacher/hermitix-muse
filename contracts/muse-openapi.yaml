@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Hermitix Muse Standalone API
-  version: 0.2.0
+  version: 0.3.0
   description: 独立创作素材库、联网补全、随机与可复现组合抽卡服务。
 servers:
   - url: http://127.0.0.1:18765
@@ -308,6 +308,7 @@ components:
         abilities: { type: string, nullable: true, description: 档案四：虚构类=能力技能，真实类=用途看点 }
         habits: { type: string, nullable: true, description: 档案五：虚构类=习惯偏好，真实类=时节习性 }
         relations: { type: string, nullable: true, description: 档案六：虚构类=人际关系，真实类=文化关联 }
+        currentStatus: { type: string, nullable: true, description: 档案七·当前状态：虚构类=人物处境/事态进展，真实类=现状；未提供时为空，界面显示"未提供"；性别/生辰八字/星座/爱好/武力值/身高/体型/三围等未提供字段不得写入 }
         tags: { type: array, items: { type: string } }
     DrawRequest:
       type: object

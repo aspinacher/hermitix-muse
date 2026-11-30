@@ -137,6 +137,20 @@ class SeedQualityTest {
         }
     }
 
+    @Test void noMaterialInventsCurrentStatus() {
+        // 「当前状态」（档案七）仅允许用户录入：V5 迁移只加列不回填，预埋 240 条一律为空。
+        for (String category : CATEGORIES) {
+            for (MuseMaterial item : builtins(category)) {
+                assertTrue(item.getCurrentStatus() == null || item.getCurrentStatus().isBlank(),
+                        "预埋素材不得编造「当前状态」: " + item.getId());
+            }
+        }
+        // schema 兼容性探测：列存在且映射到 currentStatus（SELECT * 反序列化不抛错）
+        MuseMaterial probe = data.mapper(MuseMaterialMapper.class).findByCategoryAndName("character", "沈知微", "");
+        assertNotNull(probe, "探测用预埋人物（沈知微）必须存在");
+        assertTrue(probe.getCurrentStatus() == null || probe.getCurrentStatus().isBlank());
+    }
+
     private List<MuseMaterial> builtins(String category) {
         return service.allMaterials(category, "local").stream()
                 .filter(item -> "builtin".equals(item.getSource())).toList();

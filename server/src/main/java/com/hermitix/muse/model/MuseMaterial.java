@@ -21,6 +21,8 @@ public final class MuseMaterial {
     private String abilities;
     private String habits;
     private String relations;
+    /** 档案七·当前状态：虚构类=人物处境/事态进展，真实类=现状；未提供为空（V5 迁移加列，不回填）。 */
+    private String currentStatus;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
     public String getId() { return id; }
@@ -58,6 +60,8 @@ public final class MuseMaterial {
     public void setHabits(String value) { habits = value; }
     public String getRelations() { return relations; }
     public void setRelations(String value) { relations = value; }
+    public String getCurrentStatus() { return currentStatus; }
+    public void setCurrentStatus(String value) { currentStatus = value; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime value) { createdAt = value; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }
@@ -75,10 +79,11 @@ public final class MuseMaterial {
                 && java.util.Objects.equals(appearance, material.appearance) && java.util.Objects.equals(personality, material.personality)
                 && java.util.Objects.equals(background, material.background) && java.util.Objects.equals(abilities, material.abilities)
                 && java.util.Objects.equals(habits, material.habits) && java.util.Objects.equals(relations, material.relations)
+                && java.util.Objects.equals(currentStatus, material.currentStatus)
                 && java.util.Objects.equals(createdAt, material.createdAt) && java.util.Objects.equals(updatedAt, material.updatedAt);
     }
     @Override public int hashCode() {
         return java.util.Objects.hash(id, category, name, summary, source, sourceUrl, tags, ownerUserId,
-                seedBatch, appearance, personality, background, abilities, habits, relations, createdAt, updatedAt);
+                seedBatch, appearance, personality, background, abilities, habits, relations, currentStatus, createdAt, updatedAt);
     }
 }

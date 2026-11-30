@@ -9,6 +9,7 @@ fn material(category: &str, name: &str) -> Material {
         owner_user_id: None, seed_batch: None,
         appearance: None, personality: None, background: None,
         abilities: None, habits: None, relations: None,
+        current_status: None,
         created_at: None, updated_at: None,
     }
 }

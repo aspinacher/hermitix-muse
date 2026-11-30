@@ -3,9 +3,9 @@
 <mapper namespace="com.hermitix.muse.mapper.MuseMaterialMapper">
   <insert id="insert">
     INSERT INTO muse_material (id, category, name, summary, source, source_url, tags, owner_user_id, seed_batch,
-                               appearance, personality, background, abilities, habits, relations, created_at, updated_at)
+                               appearance, personality, background, abilities, habits, relations, current_status, created_at, updated_at)
     VALUES (#{id}, #{category}, #{name}, #{summary}, #{source}, #{sourceUrl}, #{tags}, #{ownerUserId}, #{seedBatch},
-            #{appearance}, #{personality}, #{background}, #{abilities}, #{habits}, #{relations}, #{createdAt}, #{updatedAt})
+            #{appearance}, #{personality}, #{background}, #{abilities}, #{habits}, #{relations}, #{currentStatus}, #{createdAt}, #{updatedAt})
   </insert>
   <select id="findById" resultType="com.hermitix.muse.model.MuseMaterial">
     SELECT * FROM muse_material WHERE id = #{id} LIMIT 1
@@ -39,7 +39,7 @@
     UPDATE muse_material
     SET category = #{category}, name = #{name}, summary = #{summary}, tags = #{tags}, updated_at = #{updatedAt},
         appearance = #{appearance}, personality = #{personality}, background = #{background},
-        abilities = #{abilities}, habits = #{habits}, relations = #{relations}
+        abilities = #{abilities}, habits = #{habits}, relations = #{relations}, current_status = #{currentStatus}
     WHERE id = #{id} AND owner_user_id = #{ownerUserId} AND source = 'custom'
   </update>
   <delete id="deleteCustom">

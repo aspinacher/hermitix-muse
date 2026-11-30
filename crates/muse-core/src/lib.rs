@@ -65,6 +65,10 @@ pub struct Material {
     pub habits: Option<String>,
     #[serde(default)]
     pub relations: Option<String>,
+    /// 档案七·当前状态：人物处境/事态进展；未提供为空（旧记录无此字段反序列化为 None）。
+    /// 约束：性别/生辰八字/星座/爱好/武力值/身高/体型/三围等未提供字段一律不得进入本结构或数据。
+    #[serde(default)]
+    pub current_status: Option<String>,
     #[serde(default)]
     pub created_at: Option<String>,
     #[serde(default)]
@@ -128,6 +132,9 @@ pub struct MaterialInput {
     pub habits: Option<String>,
     #[serde(default)]
     pub relations: Option<String>,
+    /// 档案七·当前状态：可选；空视为不提供（用户自填合法，服务端与回退引擎不得编造）。
+    #[serde(default)]
+    pub current_status: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

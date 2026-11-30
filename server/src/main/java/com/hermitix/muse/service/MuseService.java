@@ -367,6 +367,7 @@ public final class MuseService implements AutoCloseable {
         material.setAbilities(cleanArchive(input.abilities()));
         material.setHabits(cleanArchive(input.habits()));
         material.setRelations(cleanArchive(input.relations()));
+        material.setCurrentStatus(cleanArchive(input.currentStatus()));
         return material;
     }
 

@@ -24,6 +24,8 @@ import java.util.concurrent.ThreadLocalRandom;
  * 带生成批次号 GENERATION_BATCH 以便版本追溯）；生成前按名称回读库内已有素材，命中即复用，保证幂等。
  * 真实分类（real）池不足时抛出可读错误，交调用方提示用户联网补全或由管理员扩充素材。
  * 生成物料与手工/预埋物料过同一套质量闸门（名称、摘要、标签、档案长度）。
+ * 「当前状态」（current_status）属于档案七，仅允许用户通过素材库自定义录入；
+ * 预埋批次与回退生成一律不得编造（V5 迁移只加列不回填，SeedQualityTest 有守护断言）。
  */
 public final class MuseGenerationService {
     /** 生成批次标记：与 LLM 预埋批次（v4-llm-20261130）区分，用于版本记录。 */
@@ -171,7 +173,7 @@ public final class MuseGenerationService {
         item.setSummary("以" + material + "精心铸成的" + form + "，来历是" + origin + "；" + feature + "。");
         item.setTags(String.join(",", List.of(material, element, form)));
         item.setAppearance("通体以" + material + "锻成的" + form + "；" + origin + "的旧痕留在握柄第三道缠绳处。");
-        item.setPersonality("秉性近「" + element + "」：不出鞘时沉敛，出鞘后" + feature + "，认主才显锋芒。");
+        item.setPersonality("属性近「" + element + "」：不出鞘时沉敛，出鞘后" + feature + "，认主才显锋芒。");
         item.setBackground("来历：" + origin + "；每一道磨损都对应一场" + deed + "。");
         item.setAbilities("实战名头出自「" + deed + "」；特性" + feature + "，从无例外。");
         item.setHabits("养护规矩：每月上油一次，" + feature + "之处最忌潮湿；雨天出鞘后必以干布收刀。");
@@ -189,7 +191,7 @@ public final class MuseGenerationService {
         item.setSummary("一件" + material + "质地的小物件：其实是一具" + form + "，能够" + power + "。");
         item.setTags(String.join(",", List.of(form, power, owner)));
         item.setAppearance("以" + material + "制成的" + form + "，体积不大；" + usage + "的人才能第一眼认出它。");
-        item.setPersonality("性子安静，只在" + usage + "时显灵；对" + power + "从不食言，也从不加价。");
+        item.setPersonality("灵性安静，只在" + usage + "时显灵；对" + power + "从不食言，也从不加价。");
         item.setBackground("出自" + origin + "；辗转多人之手，如今的主人是一名" + owner + "。");
         item.setAbilities("核心异能：" + power + "；传说心无贪念的人才能让它应声而动，贪心者只换来一阵空响。");
         item.setHabits("存放方式：" + usage + "；每逢月晦须取出透气一次，否则灵力大打折扣。");
@@ -207,7 +209,7 @@ public final class MuseGenerationService {
         item.setSummary("以" + material + "裁成的" + form + "，出自" + origin + "，核心功用是" + function + "。");
         item.setTags(String.join(",", List.of(form, style, origin)));
         item.setAppearance(material + "质地的" + form + "，透着" + style + "的气质；" + occasion + "最常穿它出门。");
-        item.setPersonality("像主人一样" + style + "：平日里不声张，" + occasion + "才值得它郑重出场。");
+        item.setPersonality("近于「" + style + "」的气质：平日里不声张，" + occasion + "才值得它郑重出场。");
         item.setBackground("出自" + origin + "；衣衬内里缝着主人手写的小名与入行年份。");
         item.setAbilities("功能取向是" + function + "；针脚里还藏着可拆卸的暗袋，方便收纳急用物件。");
         item.setHabits("养护讲究：" + occasion + "后必定挂起通风；浆洗时严禁揉搓刺绣纹样。");
@@ -225,7 +227,7 @@ public final class MuseGenerationService {
         item.setSummary("一片" + scene + "，" + climate + "；此地铁律人人背得：「" + rule + "」。");
         item.setTags(String.join(",", List.of(climate, rule, faction)));
         item.setAppearance("地貌主体是一片" + scene + "，" + climate + "；最负盛名的景观是" + wonder + "，远来者无不驻足。");
-        item.setPersonality("此地脾性克制而固执，世代遵奉「" + rule + "」；被问及缘由，老人只指向" + wonder + "。");
+        item.setPersonality("此地气场克制而固执，世代遵奉「" + rule + "」；被问及缘由，老人只指向" + wonder + "。");
         item.setBackground("据" + faction + "的档案记载，这里旧貌与今日截然不同；转折点正是" + cycle + "之夜。");
         item.setAbilities("旅人最大的便利来自" + faction + "；" + cycle + "前后还会开放一场以物易物的年市。");
         item.setHabits("节律以" + cycle + "为轴；「" + rule + "」的规矩在节庆日执行得格外严格。");
@@ -297,8 +299,10 @@ public final class MuseGenerationService {
                 throw new IllegalArgumentException("每个标签必须为 1～" + tagMax + " 个字符，且不能包含逗号或换行");
             }
         }
-        for (String value : List.of(material.getAppearance(), material.getPersonality(), material.getBackground(),
-                material.getAbilities(), material.getHabits(), material.getRelations())) {
+        // Arrays.asList 允许 null 元素（List.of 遇 null 抛 NPE）：档案字段整体可空，逐项非空才校验上限。
+        for (String value : java.util.Arrays.asList(material.getAppearance(), material.getPersonality(),
+                material.getBackground(), material.getAbilities(), material.getHabits(), material.getRelations(),
+                material.getCurrentStatus())) {
             if (value != null && value.length() > ARCHIVE_FIELD_MAX) {
                 throw new IllegalArgumentException("档案字段最多 " + ARCHIVE_FIELD_MAX + " 个字符");
             }

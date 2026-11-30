@@ -71,6 +71,8 @@ class MuseGenerationServiceTest {
                 assertNotNull(archive, "六项档案必须齐全");
                 assertTrue(archive.length() >= 10, "档案字段至少 10 字: " + archive);
             }
+            assertTrue(item.getCurrentStatus() == null || item.getCurrentStatus().isBlank(),
+                    "回退生成不得编造「当前状态」: " + item.getId());
         }
         Set<String> names = new HashSet<>();
         for (MuseMaterial item : shortPool) {
