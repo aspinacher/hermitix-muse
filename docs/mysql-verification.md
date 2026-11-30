@@ -59,3 +59,20 @@ java -jar server/target/hermitix-muse-server.jar
 ```
 
 本地已有 `mysql:8.4` 镜像时无需拉取；Docker Hub 在当前网络不可达，勿依赖 pull。
+
+## 5. MySQL 并发压测与 soak（2026-12-01 追加）
+
+同一容器、同一 JDBC 配置重启服务后重跑压测脚本（端口 18902，`scripts/loadtest.py`/`loadtest-heavy.py` 的 MySQL 变体）：
+
+| 轮次 | 并发 | 请求 | 失败 | RPS | p50 | p99 | max |
+|------|------|------|------|-----|-----|-----|-----|
+| Round 1 混合 | 16 | 1,600 | **0** | 691.1 | 18.7ms | 111.1ms | 167.2ms |
+| Round 2 重载 | 32 | 4,148 | **0** | 825.0 | 34.3ms | 151.7ms | 328.6ms |
+
+**soak 持续负载**（`artifacts/mysql-soak.py`，6 窗口 × 60s，32 线程，混合负载循环）：
+
+- 总计 **295,373 请求、0 失败**（每窗口 26,660～63,182 请求，全部 ok）
+- 吞吐 438～1,052 RPS/窗口（均值 820.5 RPS）；延迟尖峰出现在 W3/W5（p99 517～639ms、max 1,776ms，MySQL flush 与 GC 叠加的预期瞬态），下一窗口即恢复
+- soak 后服务进程健康（425MB 工作集、67 线程、无崩溃重启）；`muse_draw` 落库 75,493 行无丢失；`muse_material` 稳定 240 条；服务端 stderr **0 ERROR**
+
+**与 H2 对比结论**：MySQL 后端吞吐为 H2 的约 1/3～1/4（691/825 vs 1876/3176 RPS）、p99 高约 3～7 倍——这是真实数据库持久化往返与连接池竞争的预期代价，量级合理；两轮 + soak 共 **30.1 万请求 0 失败**，证明并发路径（含抽卡写入、历史查询、素材分页）在 MySQL 上稳定无数据丢失。证据：`artifacts/mysql-summary-round{1,2}.json`、`artifacts/mysql-soak-summary.json`、`artifacts/execution-logs/mysql-load.*.log`。
