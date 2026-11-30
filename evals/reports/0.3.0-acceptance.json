@@ -1,0 +1,101 @@
+{
+  "project": "hermitix-muse",
+  "version": "0.3.0",
+  "overallStatus": "offline_passed_online_unverified",
+  "javaTests": {
+    "run": 59,
+    "failures": 0,
+    "errors": 0
+  },
+  "rustTests": {
+    "run": 7,
+    "failures": 0
+  },
+  "desktop": {
+    "cargoCheck": "passed",
+    "cargoBuild": "passed",
+    "visualReview": "offscreen_capture_reviewed_manual_interaction_pending"
+  },
+  "offlineE2e": {
+    "status": "passed",
+    "categories": 12,
+    "bootstrapCategories": 12,
+    "bootstrapSettings": 15,
+    "seededGroups": 3,
+    "replayIdentical": true,
+    "fictionCategories": 7,
+    "realCategories": 5,
+    "characterArchiveFields": "complete",
+    "twentyRoundGroups": 20,
+    "twentyRoundReplayIdentical": true,
+    "twentyRoundUniqueMaterials": 20,
+    "fingerprintMatched": true,
+    "customCrud": true,
+    "favoriteFilter": true,
+    "originalReadWithoutDuplicate": true,
+    "historyCount": 5,
+    "algorithm": "java-random-v1"
+  },
+  "onlineE2e": {
+    "status": "not_run",
+    "note": "0.2.0 阶段网络探测连接超时；0.3.0 按用户决策移除桌面端联网入口（服务端 /refresh 与联网缓存保留），在线完整模式本报告未复跑"
+  },
+  "securityAndPressure": {
+    "staticAudit": "passed_5_items",
+    "negativeCases": "20/20 passed, idempotent across 3 consecutive runs",
+    "sqlInjection": "payload parameterized and stored safely; tables intact",
+    "loadRound1": {"threads": 16, "requests": 1600, "failed": 0, "rps": 1876.4, "p99Ms": 54.0},
+    "loadRound2": {"threads": 32, "requests": 4148, "failed": 0, "rps": 3176.4, "p99Ms": 21.7},
+    "reproducibility": "7/7 checks passed on same seed (groups, rendered text, catalogFingerprint)"
+  },
+  "cleanroomRebuild": {
+    "status": "passed_at_8cda7b0",
+    "details": "clone + devtools bootstrap (PSScriptAnalyzer 1.24.0) + preflight exit 0 + verify passed (Java 59/0/0, Rust 7/0, five steps exit 0, building 0.3.0) + e2e offline passed",
+    "evidence": "artifacts/cleanroom2/",
+    "note": "若最终冻结提交与 8cda7b0 不同（如切 CHANGELOG 版本段），需对冻结提交复跑一次"
+  },
+  "materials": {
+    "categories": 12,
+    "perCategory": 20,
+    "total": 240,
+    "seedBatch": "v4-llm-20261130",
+    "vocabFallbackBatch": "vocab-fallback-20261130",
+    "currentStatusColumn": "V5 added, nullable, not backfilled (no invention policy)"
+  },
+  "newCapabilities": [
+    "build-time seeded materials with quality gate (12 categories x 20, V4 migration)",
+    "archive system: six nullable profile fields per material, real-name character cards",
+    "contentKind fiction/real categories and GET /api/muse/bootstrap runtime catalog/settings",
+    "muse_vocab fallback generation engine with idempotent name read-back",
+    "material current status full chain (contract 0.3.0, V5 add-column, desktop nine-block card, 'not provided' wording)",
+    "database-driven categories and settings (muse_category/muse_setting), static seed runtime dependency removed",
+    "desktop Paned layout, three card layouts (single/grid/compact) and three-level copy",
+    "archive titles customized per 12 categories",
+    "desktop online entry removed by user decision (server /refresh retained)",
+    "unique key rebuilt to (category, name, source, owner_user_id)",
+    "security check suite and load test scripts committed under scripts/",
+    "H2 file-mode JDBC URL startup fix"
+  ],
+  "evidence": {
+    "preflight": "artifacts/preflight/run.log",
+    "build": "artifacts/execution-logs/verify-summary.json",
+    "buildLog": "artifacts/verify-run.log",
+    "offline": "artifacts/reports/e2e-result.json",
+    "offlineLog": "artifacts/e2e-run.log",
+    "javaTests": "artifacts/execution-logs/java-tests.log",
+    "rustTests": "artifacts/execution-logs/rust-tests.log",
+    "security": "artifacts/loadtest/security-cases.json",
+    "pressure": "artifacts/loadtest/summary-round1.json, artifacts/loadtest/summary-round2.json",
+    "report": "docs/security-pressure.md"
+  },
+  "notVerified": [
+    "real MySQL (no local MySQL Server; 3306 not listening)",
+    "online E2E full mode (network timeouts since 0.2.0; rerun when network available)",
+    "production load and soak test",
+    "non-Windows runtime",
+    "desktop manual interactive visual review (offscreen captures reviewed only)",
+    "G7 clean-room rerun on the frozen commit",
+    "dependency CVE scan",
+    "rate limiting and account system (P1 scope)"
+  ]
+}
