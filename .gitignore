@@ -8,3 +8,4 @@ apps/desktop/data/
 .env
 .env.local
 .workbuddy/
+tools/gen-v3-migration.py

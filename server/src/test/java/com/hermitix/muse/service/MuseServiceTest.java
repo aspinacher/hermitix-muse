@@ -40,10 +40,67 @@ class MuseServiceTest {
     }
     @AfterEach void tearDown() { service.close(); data.close(); }
 
-    @Test void categoryRegistryCoversCreativeWritingDomains() {
-        assertTrue(MuseCategory.ids().containsAll(List.of("character", "historical-figure", "weapon", "prop",
-                "plant", "animal", "clothing", "attraction", "landmark", "world", "faction", "event")));
-        assertTrue(service.categories().size() >= 12);
+    @Test void categoriesComeFromDatabaseWithTwentyBuiltinsEach() {
+        List<Map<String, Object>> categories = service.categories();
+        assertEquals(12, categories.size());
+        assertEquals(List.of("character", "historical-figure", "weapon", "prop", "plant", "animal",
+                "clothing", "attraction", "landmark", "world", "faction", "event"),
+                categories.stream().map(item -> String.valueOf(item.get("id"))).toList());
+        for (Map<String, Object> item : categories) {
+            assertEquals(20, ((Number) item.get("builtinCount")).intValue(), "每类内置素材必须为 20 条: " + item.get("id"));
+            assertTrue(((Number) item.get("cachedCount")).intValue() >= 20);
+        }
+    }
+
+    @Test void builtinMaterialNamesDoNotRepeatInsideCategory() {
+        for (Map<String, Object> category : service.categories()) {
+            String id = String.valueOf(category.get("id"));
+            List<MuseMaterial> items = service.allMaterials(id, "local").stream()
+                    .filter(item -> "builtin".equals(item.getSource())).toList();
+            assertEquals(20, items.size(), id);
+            Set<String> names = new HashSet<>();
+            for (MuseMaterial item : items) {
+                assertTrue(names.add(item.getName().toLowerCase(java.util.Locale.ROOT)), "分类内素材名称不得重复: " + id);
+            }
+        }
+    }
+
+    @Test void databaseCategoryEditsAreVisibleImmediately() {
+        data.executeStatement("UPDATE muse_category SET label = '科幻人物' WHERE id = 'character'");
+        assertEquals("科幻人物", service.categories().stream()
+                .filter(item -> "character".equals(item.get("id"))).findFirst().orElseThrow().get("label"));
+        MuseDrawResult result = service.draw(new MuseDrawRequest(List.of("character"), 1, "markdown", false, null), "local");
+        assertTrue(result.content().contains("科幻人物"), "格式化输出的分类名应来自数据库");
+        assertTrue(result.content().contains("虚构人物") == false);
+        data.executeStatement("UPDATE muse_category SET label = '虚构人物' WHERE id = 'character'");
+    }
+
+    @Test void directDatabaseMaterialEditsAreVisibleImmediately() {
+        data.executeStatement("UPDATE muse_material SET name = '改名后的星图师' WHERE id = 'seed-character-1'");
+        assertTrue(service.materials("character", "改名后的星图师", 50, "local").stream()
+                .anyMatch(item -> item.getId().equals("seed-character-1")), "直接改库后检索应立即可见");
+        MuseDrawResult result = service.draw(new MuseDrawRequest(List.of("character"), 20, "text", false, null, 5L), "local");
+        assertTrue(result.groups().stream().flatMap(group -> group.items().stream())
+                .anyMatch(item -> item.getName().equals("改名后的星图师")), "直接改库后抽卡池应立即可见");
+        data.executeStatement("UPDATE muse_material SET name = '失忆的星图师' WHERE id = 'seed-character-1'");
+    }
+
+    @Test void offlineTwentyRoundsAreSupportedAndReproducible() {
+        // 用户确认的产品边界：离线也必须支持 20 轮；素材池 20 条/类，恰好支持单分类 20 轮无重复。
+        MuseDrawRequest request = new MuseDrawRequest(List.of("plant"), 20, "json", false, null, 20261130L);
+        MuseDrawResult first = service.draw(request, "local");
+        MuseDrawResult second = service.draw(request, "local");
+        assertEquals(20, first.groups().size());
+        Set<String> names = new HashSet<>();
+        for (MuseDrawGroup group : first.groups()) {
+            assertEquals(1, group.items().size());
+            names.add(group.items().get(0).getName());
+        }
+        assertEquals(20, names.size(), "同分类 20 轮内不允许重复");
+        assertEquals(first.groups(), second.groups());
+        assertEquals(first.catalogFingerprint(), second.catalogFingerprint());
+        MuseDrawResult multi = service.draw(new MuseDrawRequest(List.of("plant", "animal", "weapon"), 20, "text", false, null), "local");
+        assertEquals(20, multi.groups().size());
     }
 
     @Test void drawsExactCombinationsWithoutRepeatingWithinCategory() {
@@ -60,7 +117,7 @@ class MuseServiceTest {
         assertEquals(4, names.get("weapon").size());
         assertEquals(4, names.get("world").size());
         assertTrue(result.content().contains("# 灵感组合 1"));
-        assertTrue(result.content().contains("## 角色") || result.content().contains("虚构人物"));
+        assertTrue(result.content().contains("虚构人物"));
         assertEquals("markdown", result.format());
         assertNotNull(result.id());
     }
@@ -124,13 +181,21 @@ class MuseServiceTest {
         assertThrows(IllegalArgumentException.class, () -> service.draw(new MuseDrawRequest(List.of("plant"), 0, "text", false, null), "u1"));
         assertThrows(IllegalArgumentException.class, () -> service.draw(new MuseDrawRequest(List.of("plant"), 21, "text", false, null), "u1"));
         assertThrows(IllegalArgumentException.class, () -> service.draw(new MuseDrawRequest(List.of("plant"), 1, "yaml", false, null), "u1"));
-        assertThrows(IllegalArgumentException.class, () -> service.draw(new MuseDrawRequest(List.of("plant"), 20, "text", false, null), "u1"));
+        // 每类恰有 20 条内置素材，20 轮离线可完成；池缩到 18 条后必须失败并给出可读提示
+        List<MuseMaterial> plantBuiltin = service.allMaterials("plant", "local").stream()
+                .filter(item -> "builtin".equals(item.getSource())).toList();
+        for (MuseMaterial item : plantBuiltin.subList(0, 2)) {
+            data.executeStatement("DELETE FROM muse_material WHERE id = '" + item.getId() + "'");
+        }
+        IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
+                () -> service.draw(new MuseDrawRequest(List.of("plant"), 20, "text", false, null), "u1"));
+        assertTrue(failure.getMessage().contains("无法无重复抽取"), failure.getMessage());
     }
 
     @Test void drawPoolIncludesEveryAccessibleMaterialBeyondScanLimit() {
         for (int index = 0; index < 1010; index++) insertMaterial("plant", "池完整性素材" + index);
-        List<MuseMaterial> pool = service.allMaterials(MuseCategory.PLANT, "local");
-        assertEquals(1010 + MuseSeedCatalog.size(MuseCategory.PLANT), pool.size());
+        List<MuseMaterial> pool = service.allMaterials("plant", "local");
+        assertEquals(1010 + 20, pool.size());
         assertTrue(pool.stream().anyMatch(m -> m.getName().equals("池完整性素材1009")));
         MuseDrawResult result = service.draw(new MuseDrawRequest(List.of("plant"), 20, "text", false, null, 7L), "local");
         assertEquals(20, result.groups().size());
@@ -144,9 +209,9 @@ class MuseServiceTest {
             MuseMaterial material = insertMaterial("plant", "同秒素材" + index, same);
             ids.add(material.getId());
         }
-        List<String> first = service.allMaterials(MuseCategory.PLANT, "local").stream()
+        List<String> first = service.allMaterials("plant", "local").stream()
                 .map(MuseMaterial::getId).toList();
-        List<String> second = service.allMaterials(MuseCategory.PLANT, "local").stream()
+        List<String> second = service.allMaterials("plant", "local").stream()
                 .map(MuseMaterial::getId).toList();
         assertEquals(first, second, "相同时间戳的素材顺序必须稳定");
         List<String> inserted = first.stream().filter(ids::contains).toList();

@@ -1,4 +1,4 @@
-use muse_core::{Category, DeleteResponse, DrawRequest, DrawResponse, HistoryPatch, Material, MaterialInput, RefreshRequest, RefreshResponse};
+use muse_core::{Bootstrap, Category, DeleteResponse, DrawRequest, DrawResponse, HistoryPatch, Material, MaterialInput, RefreshRequest, RefreshResponse};
 use reqwest::blocking::{Client, RequestBuilder};
 use reqwest::{Method, StatusCode};
 use serde::de::DeserializeOwned;
@@ -36,6 +36,10 @@ impl MuseClient {
 
     pub fn categories(&self) -> Result<Vec<Category>, MuseClientError> {
         self.get("/api/muse/categories")
+    }
+    /// 启动元数据：数据库分类列表 + 全部业务配置（键 → 当前值）。
+    pub fn bootstrap(&self) -> Result<Bootstrap, MuseClientError> {
+        self.get("/api/muse/bootstrap")
     }
     pub fn materials(&self, category: &str, query: &str, limit: u32) -> Result<Vec<Material>, MuseClientError> {
         let path = format!("/api/muse/materials?category={}&q={}&limit={}",
@@ -182,6 +186,29 @@ mod tests {
         let updated = client.update_history("d1", &HistoryPatch { favorite: Some(true), note: None }).unwrap();
         assert!(updated.favorite);
         assert_eq!(updated.note.as_deref(), Some("旧备注"));
+        handle.join().unwrap();
+    }
+
+    #[test]
+    fn decodes_bootstrap_categories_and_settings() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buffer = vec![0_u8; 8192];
+            let _ = stream.read(&mut buffer).unwrap();
+            let body = r#"{"code":0,"message":"ok","data":{"categories":[
+                {"id":"character","label":"虚构人物","description":"原型","icon":"🎭","query":"虚构人物","cachedCount":21,"builtinCount":20}],
+                "settings":{"draw.count.max":20,"draw.categories.max":8}},"traceId":"t1"}"#;
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
+        });
+        let client = MuseClient::new(format!("http://127.0.0.1:{port}"), "token").unwrap();
+        let bootstrap = client.bootstrap().unwrap();
+        assert_eq!(bootstrap.categories.len(), 1);
+        assert_eq!(bootstrap.categories[0].label, "虚构人物");
+        assert_eq!(bootstrap.categories[0].builtin_count, 20);
+        assert_eq!(bootstrap.settings.get("draw.count.max"), Some(&20));
+        assert_eq!(bootstrap.settings.get("draw.categories.max"), Some(&8));
         handle.join().unwrap();
     }
 

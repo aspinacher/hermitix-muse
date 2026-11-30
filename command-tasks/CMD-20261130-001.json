@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "taskId": "CMD-20261130-001",
+  "title": "数据库化改造轮：分类/素材/配置入库、V3 迁移、bootstrap 接口、桌面端与契约同步、全量回归",
+  "riskLevel": "workspace_write",
+  "target": {
+    "os": "windows",
+    "shell": "powershell",
+    "shellVersion": "5.1",
+    "executablePath": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+  },
+  "script": {
+    "path": "D:\\workspace\\hermitix-muse\\scripts\\verify-muse.ps1",
+    "encoding": "ascii",
+    "sha256": "dc6eb7833bcf7ca1e00635030dec5e1c83954b919dff2dd11cb4f586aabfe276"
+  },
+  "additionalScripts": [
+    {
+      "path": "D:\\workspace\\hermitix-muse\\scripts\\e2e-muse.ps1",
+      "encoding": "ascii",
+      "sha256": "f3e789176c03c5dcde8075f9401ebd8fc12ff5fd4933242f36b59f958c0afe96",
+      "arguments": ["-OfflineOnly"],
+      "changedThisRound": true,
+      "changeSummary": "新增 bootstrap 断言（12 分类 + 15 配置 + 每类内置 ≥20）、单分类 20 轮同种子可复现且 20 张不重复断言、full 模式补齐此前缺失的 $chineseQuery 定义（[char] 构造保持 ASCII）、历史行数断言随新增抽卡调整为 5/6。"
+    },
+    {
+      "path": "D:\\workspace\\hermitix-muse\\scripts\\preflight-muse.ps1",
+      "encoding": "ascii",
+      "sha256": "67fea1bc15b859f11c2f5d314977d1398afc1ea4d9b1862174c395263d0073e5",
+      "arguments": []
+    }
+  ],
+  "workingDirectory": "D:\\workspace\\hermitix-muse",
+  "requiredCommands": ["java", "cargo", "rustc"],
+  "arguments": [
+    "-JavaHome",
+    "C:\\Users\\aspinacher\\.jdks\\jdk-25.0.5+8",
+    "-Maven",
+    "D:\\workspace\\apache-maven-3.9.9\\bin\\mvn.cmd"
+  ],
+  "timeoutSeconds": 600,
+  "expectedExitCode": 0,
+  "gates": {
+    "syntax": "passed",
+    "lint": "passed",
+    "environment": "passed",
+    "sandbox": "passed",
+    "hashLocked": true,
+    "notes": "preflight 与 verify 脚本哈希与前四轮任务卡一致（未修改）；e2e-muse.ps1 本轮修改后重新哈希锁定，三脚本均通过 PSScriptAnalyzer 1.24.0 与 ASCII 编码检查；preflight/verify/e2e -OfflineOnly 于 2026-11-30 实际执行全部通过。"
+  },
+  "approval": {
+    "required": true,
+    "status": "granted_by_owner",
+    "approver": "aspinacher",
+    "approvedAt": "2026-11-30T04:40:00.0000000Z",
+    "notes": "项目负责人在会话中授权：按交接文档 §17 继续处理未完成部分，优先处理阻塞与高优先级任务，遵循现有代码结构与约定；任务 #12～#14（数据库化改造、桌面端与契约同步、全量验证与 Gitee 同步）均在该授权范围内。"
+  },
+  "evidence": {
+    "preflightReport": "D:\\workspace\\hermitix-muse\\artifacts\\preflight\\preflight.json",
+    "logPath": "D:\\workspace\\hermitix-muse\\artifacts\\execution-logs\\verify-summary.json",
+    "e2eReport": "D:\\workspace\\hermitix-muse\\artifacts\\reports\\e2e-result.json",
+    "verifySteps": [
+      { "name": "java-tests", "exitCode": 0 },
+      { "name": "rust-tests", "exitCode": 0 },
+      { "name": "desktop-check", "exitCode": 0 },
+      { "name": "java-package", "exitCode": 0 },
+      { "name": "desktop-build", "exitCode": 0 }
+    ],
+    "testCounts": {
+      "java": 39,
+      "rust": 7,
+      "rustBreakdown": "muse-core draw_rules 2 + muse-client 5（含 bootstrap 解码测试）"
+    },
+    "e2eScope": "offline",
+    "e2eChecks": {
+      "categories": 12,
+      "bootstrapCategories": 12,
+      "bootstrapSettings": 15,
+      "seededGroups": 3,
+      "replayIdentical": true,
+      "twentyRoundGroups": 20,
+      "twentyRoundReplayIdentical": true,
+      "twentyRoundUniqueMaterials": 20,
+      "historyCount": 5,
+      "customCrud": true,
+      "favoriteFilter": true,
+      "originalReadWithoutDuplicate": true,
+      "fingerprintMatched": true
+    },
+    "migrationChecks": {
+      "flywayVersionsApplied": [1, 2, 3],
+      "builtinMaterialsPerCategory": 20,
+      "builtinMaterialsTotal": 240,
+      "uniqueKeyRebuilt": "(category, name, source, owner_user_id)"
+    },
+    "actualExitCode": 0,
+    "acceptance": "passed",
+    "executor": "lead",
+    "startedAt": "2026-11-30T12:08:00.0000000Z",
+    "endedAt": "2026-11-30T12:11:00.0000000Z"
+  }
+}

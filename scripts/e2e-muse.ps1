@@ -52,6 +52,12 @@ try {
     if (-not $ready) { throw 'Server did not become healthy within the deadline' }
     $categories = Invoke-Api -Path '/api/muse/categories'
     if ($categories.data.Count -ne 12) { throw 'Expected 12 categories' }
+    $bootstrap = Invoke-Api -Path '/api/muse/bootstrap'
+    if ($bootstrap.data.categories.Count -ne 12) { throw 'Bootstrap expected 12 categories' }
+    if ($bootstrap.data.settings.'draw.count.max' -ne 20) { throw 'Bootstrap draw.count.max expected 20' }
+    if ($bootstrap.data.settings.'draw.categories.max' -ne 8) { throw 'Bootstrap draw.categories.max expected 8' }
+    $shortBuiltins = @($bootstrap.data.categories | Where-Object { $_.builtinCount -lt 20 })
+    if ($shortBuiltins.Count -gt 0) { throw "Categories with fewer than 20 builtin materials: $($shortBuiltins.id -join ',')" }
     $payload = @{ categories = @('character', 'weapon', 'world'); count = 3; format = 'json'; online = $false; seed = 20261123 } | ConvertTo-Json -Compress
     $first = Invoke-Api -Method 'POST' -Path '/api/muse/draws' -Body $payload
     $second = Invoke-Api -Method 'POST' -Path '/api/muse/draws' -Body $payload
@@ -59,11 +65,20 @@ try {
     $right = $second.data.groups | ConvertTo-Json -Depth 20 -Compress
     if ($left -ne $right) { throw 'Seeded results differ' }
     if ($first.data.groups.Count -ne 3) { throw 'Expected 3 groups' }
+    $twentyPayload = @{ categories = @('character'); count = 20; format = 'json'; online = $false; seed = 777 } | ConvertTo-Json -Compress
+    $twentyFirst = Invoke-Api -Method 'POST' -Path '/api/muse/draws' -Body $twentyPayload
+    $twentySecond = Invoke-Api -Method 'POST' -Path '/api/muse/draws' -Body $twentyPayload
+    if ($twentyFirst.data.groups.Count -ne 20) { throw 'Expected 20 offline rounds from one category' }
+    $twentyLeft = $twentyFirst.data.groups | ConvertTo-Json -Depth 20 -Compress
+    $twentyRight = $twentySecond.data.groups | ConvertTo-Json -Depth 20 -Compress
+    if ($twentyLeft -ne $twentyRight) { throw 'Twenty-round offline replay differs' }
+    $twentyNames = @($twentyFirst.data.groups | ForEach-Object { $_.items[0].id } | Select-Object -Unique)
+    if ($twentyNames.Count -ne 20) { throw 'Same category must not repeat a material within one draw' }
     $randomPayload = @{ categories = @('plant'); count = 1; format = 'text'; online = $false } | ConvertTo-Json -Compress
     $random = Invoke-Api -Method 'POST' -Path '/api/muse/draws' -Body $randomPayload
     if ($null -eq $random.data.seed) { throw 'Random seed missing' }
     $history = Invoke-Api -Path '/api/muse/draws?limit=10'
-    if ($history.data.Count -ne 3) { throw 'Expected 3 history rows' }
+    if ($history.data.Count -ne 5) { throw 'Expected 5 history rows (3 base draws + 2 twenty-round replays)' }
     if ($first.data.algorithm -ne 'java-random-v1') { throw 'Draw algorithm metadata missing' }
     if ($first.data.catalogFingerprint -ne $second.data.catalogFingerprint) { throw 'Catalog fingerprints differ for same pool' }
 
@@ -85,7 +100,7 @@ try {
     $original = Invoke-Api -Path "/api/muse/draws/$managementId"
     if ($original.data.content -ne $managementDraw.data.content) { throw 'Original history content changed' }
     $afterOriginalRead = Invoke-Api -Path '/api/muse/draws?limit=10'
-    if ($afterOriginalRead.data.Count -ne 4) { throw 'Reading original history created a duplicate' }
+    if ($afterOriginalRead.data.Count -ne 6) { throw 'Reading original history created a duplicate' }
     Invoke-Api -Method 'DELETE' -Path "/api/muse/draws/$managementId" | Out-Null
     Invoke-Api -Method 'DELETE' -Path "/api/muse/materials/$customId" | Out-Null
     $afterDelete = Invoke-Api -Path '/api/muse/materials?category=character&q=Harbor&limit=200'
@@ -96,6 +111,7 @@ try {
     $onlineSummaryLength = $null
     $onlineStatus = 'not_run'
     if (-not $OfflineOnly) {
+    $chineseQuery = [string]::Concat([char]0x690D, [char]0x7269)
     $refreshPayload = @{ categories = @('plant'); query = $chineseQuery; limit = 2 } | ConvertTo-Json -Compress
     $refresh = Invoke-Api -Method 'POST' -Path '/api/muse/materials/refresh' -Body $refreshPayload
     if ($refresh.data.warnings.Count -gt 0) { throw "Online refresh degraded: $($refresh.data.warnings -join ' | ')" }
@@ -117,8 +133,13 @@ try {
         onlineStatus = $onlineStatus
         health = 'UP'
         categories = $categories.data.Count
+        bootstrapCategories = $bootstrap.data.categories.Count
+        bootstrapSettings = ($bootstrap.data.settings.PSObject.Properties.Name.Count)
         seededGroups = $first.data.groups.Count
         replayIdentical = ($left -eq $right)
+        twentyRoundGroups = $twentyFirst.data.groups.Count
+        twentyRoundReplayIdentical = ($twentyLeft -eq $twentyRight)
+        twentyRoundUniqueMaterials = $twentyNames.Count
         randomSeed = $random.data.seed
         historyCount = $history.data.Count
         onlineFetched = $onlineFetched

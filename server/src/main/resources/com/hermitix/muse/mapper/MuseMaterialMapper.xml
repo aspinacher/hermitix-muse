@@ -9,7 +9,7 @@
     SELECT * FROM muse_material WHERE id = #{id} LIMIT 1
   </select>
   <select id="findByCategoryAndName" resultType="com.hermitix.muse.model.MuseMaterial">
-    SELECT * FROM muse_material WHERE category = #{category} AND name = #{name} LIMIT 1
+    SELECT * FROM muse_material WHERE category = #{category} AND name = #{name} AND owner_user_id = #{ownerUserId} LIMIT 1
   </select>
   <select id="listByCategory" resultType="com.hermitix.muse.model.MuseMaterial">
     SELECT * FROM muse_material WHERE category = #{category} ORDER BY created_at DESC, id DESC LIMIT #{limit}
@@ -29,6 +29,9 @@
   </select>
   <select id="countAccessible" resultType="int">
     SELECT COUNT(*) FROM muse_material WHERE category = #{category} AND (owner_user_id = '' OR owner_user_id = #{userId})
+  </select>
+  <select id="countBuiltin" resultType="int">
+    SELECT COUNT(*) FROM muse_material WHERE category = #{category} AND source = 'builtin'
   </select>
   <update id="updateCustom">
     UPDATE muse_material

@@ -39,12 +39,16 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.random.RandomGenerator;
 
+/**
+ * 抽卡与素材/历史管理。0.3.0 起完全数据库驱动：分类来自 muse_category，素材池来自 muse_material，
+ * 业务上限来自 muse_setting（每次操作读取当前值，直接改库立即生效）；不再使用静态种子文件。
+ */
 public final class MuseService implements AutoCloseable {
-    private static final Duration ONLINE_CACHE_TTL = Duration.ofHours(6);
     /** 联网刷新时间戳缓存容量上限：键为「分类|关键词」，关键词来自用户输入，必须防无界增长。 */
     static final int REFRESH_CACHE_CAP = 256;
     public static final String DRAW_ALGORITHM = "java-random-v1";
     private final MuseRepository repository;
+    private final MuseRuntimeCatalog catalog;
     private final MuseOnlineProvider online;
     private final RandomGenerator entropy;
     private final ObjectMapper json;
@@ -58,6 +62,7 @@ public final class MuseService implements AutoCloseable {
     }
     MuseService(MuseRepository repository, MuseOnlineProvider online, RandomGenerator entropy, ObjectMapper json) {
         this.repository = repository;
+        this.catalog = new MuseRuntimeCatalog(repository);
         this.online = online;
         this.entropy = entropy;
         this.json = json;
@@ -68,7 +73,7 @@ public final class MuseService implements AutoCloseable {
     public List<Map<String, Object>> categories(String userId) {
         String owner = normalizeUser(userId);
         List<Map<String, Object>> result = new ArrayList<>();
-        for (MuseCategory category : MuseCategory.values()) {
+        for (MuseCategory category : catalog.categories()) {
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("id", category.id());
             item.put("label", category.label());
@@ -76,9 +81,18 @@ public final class MuseService implements AutoCloseable {
             item.put("icon", category.icon());
             item.put("query", category.searchQuery());
             item.put("cachedCount", repository.mapper(MuseMaterialMapper.class).countAccessible(category.id(), owner));
-            item.put("builtinCount", MuseSeedCatalog.size(category));
+            item.put("builtinCount", repository.mapper(MuseMaterialMapper.class).countBuiltin(category.id()));
             result.add(item);
         }
+        return result;
+    }
+
+    /** 桌面端启动元数据：数据库分类列表 + 全部业务配置（键 → 当前值）。 */
+    public Map<String, Object> bootstrap(String userId) {
+        normalizeUser(userId);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("categories", categories(userId));
+        result.put("settings", catalog.settings());
         return result;
     }
 
@@ -87,10 +101,10 @@ public final class MuseService implements AutoCloseable {
     }
     public List<MuseMaterial> materials(String categoryId, String query, int limit, String userId) {
         String owner = normalizeUser(userId);
-        MuseCategory category = MuseCategory.fromId(categoryId);
+        MuseCategory category = catalog.category(categoryId);
         String needle = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
-        int capped = Math.max(1, Math.min(200, limit));
-        return allMaterials(category, owner).stream()
+        int capped = Math.max(1, Math.min(setting("materials.search.limit.max"), limit));
+        return allMaterials(category.id(), owner).stream()
                 .filter(item -> needle.isEmpty() || (item.getName() + " " + item.getSummary() + " " + item.getTags())
                         .toLowerCase(Locale.ROOT).contains(needle))
                 .limit(capped).toList();
@@ -107,7 +121,7 @@ public final class MuseService implements AutoCloseable {
         try {
             repository.mapper(MuseMaterialMapper.class).insert(material);
         } catch (RuntimeException failure) {
-            // 前置同名校验与写入之间存在竞态窗口（或多个用户共用唯一键）：撞键一律转成客户端错误，不冒泡成 500
+            // 前置同名校验与写入之间存在竞态窗口（或唯一键并发拦截）：撞键一律转成客户端错误，不冒泡成 500
             if (isDuplicateKey(failure)) throw new IllegalArgumentException("同一分类已存在同名素材: " + material.getName());
             throw failure;
         }
@@ -144,9 +158,9 @@ public final class MuseService implements AutoCloseable {
 
     public Map<String, Object> refresh(List<String> categoryIds, String query, int limit) {
         List<MuseCategory> categories = categoryIds == null || categoryIds.isEmpty()
-                ? List.of(MuseCategory.values()) : validateCategories(categoryIds);
+                ? catalog.categories() : validateCategories(categoryIds);
         String cleanQuery = normalizeQuery(query);
-        int capped = Math.max(1, Math.min(20, limit));
+        int capped = Math.max(1, Math.min(setting("materials.refresh.limit.max"), limit));
         List<RefreshOutcome> outcomes = refreshInParallel(categories, cleanQuery, capped, true);
         List<Map<String, Object>> details = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
@@ -171,7 +185,11 @@ public final class MuseService implements AutoCloseable {
         if (request == null) throw new IllegalArgumentException("请求体不能为空");
         String owner = normalizeUser(userId);
         List<MuseCategory> categories = validateCategories(request.categories());
-        if (request.count() < 1 || request.count() > 20) throw new IllegalArgumentException("组合数量必须在 1～20 之间");
+        int minCount = setting("draw.count.min");
+        int maxCount = setting("draw.count.max");
+        if (request.count() < minCount || request.count() > maxCount) {
+            throw new IllegalArgumentException("组合数量必须在 " + minCount + "～" + maxCount + " 之间");
+        }
         String format = request.format() == null || request.format().isBlank() ? "markdown" : request.format().trim().toLowerCase(Locale.ROOT);
         if (!Set.of("markdown", "json", "text").contains(format)) throw new IllegalArgumentException("输出格式仅支持 markdown、json、text");
         String query = normalizeQuery(request.query());
@@ -187,7 +205,7 @@ public final class MuseService implements AutoCloseable {
         Map<String, List<MuseMaterial>> pools = new LinkedHashMap<>();
         Map<String, List<MuseMaterial>> selected = new LinkedHashMap<>();
         for (MuseCategory category : categories) {
-            List<MuseMaterial> pool = new ArrayList<>(allMaterials(category, owner));
+            List<MuseMaterial> pool = new ArrayList<>(allMaterials(category.id(), owner));
             pool.sort(Comparator.comparing(MuseMaterial::getId));
             if (pool.size() < request.count()) {
                 throw new IllegalArgumentException("分类「" + category.label() + "」当前只有 " + pool.size()
@@ -206,7 +224,7 @@ public final class MuseService implements AutoCloseable {
             groups.add(new MuseDrawGroup(index + 1, List.copyOf(items)));
         }
         String id = UUID.randomUUID().toString();
-        String content = MuseFormatter.render(id, groups, format, json);
+        String content = MuseFormatter.render(id, groups, format, json, categoryLabels(categories));
         LocalDateTime createdAt = LocalDateTime.now();
         MuseDraw history = new MuseDraw();
         history.setId(id);
@@ -228,7 +246,7 @@ public final class MuseService implements AutoCloseable {
     public List<Map<String, Object>> history(String userId, int limit) { return history(userId, limit, false); }
     public List<Map<String, Object>> history(String userId, int limit, boolean favoriteOnly) {
         String owner = normalizeUser(userId);
-        int capped = Math.max(1, Math.min(100, limit));
+        int capped = Math.max(1, Math.min(setting("history.query.limit.max"), limit));
         List<Map<String, Object>> result = new ArrayList<>();
         for (MuseDraw draw : repository.mapper(MuseDrawMapper.class).listByUser(owner, capped, favoriteOnly)) {
             result.add(historyApi(draw));
@@ -246,8 +264,9 @@ public final class MuseService implements AutoCloseable {
         MuseDraw existing = requireHistory(id, owner);
         if (favorite != null) existing.setFavorite(favorite);
         if (note != null) {
+            int noteMax = setting("history.note.max.length");
             String clean = note.trim();
-            if (clean.length() > 500) throw new IllegalArgumentException("历史备注最多 500 个字符");
+            if (clean.length() > noteMax) throw new IllegalArgumentException("历史备注最多 " + noteMax + " 个字符");
             existing.setNote(clean.isEmpty() ? null : clean);
         }
         if (repository.mapper(MuseDrawMapper.class).updateFavorite(existing) != 1) {
@@ -262,6 +281,14 @@ public final class MuseService implements AutoCloseable {
         if (repository.mapper(MuseDrawMapper.class).deleteById(id, owner) != 1) {
             throw new IllegalArgumentException("抽卡历史不存在或无权删除: " + id);
         }
+    }
+
+    int setting(String key) { return catalog.settingInt(key); }
+
+    private Map<String, String> categoryLabels(List<MuseCategory> categories) {
+        Map<String, String> labels = new LinkedHashMap<>();
+        for (MuseCategory category : categories) labels.put(category.id(), category.label());
+        return labels;
     }
 
     private Map<String, Object> historyApi(MuseDraw draw) {
@@ -298,19 +325,26 @@ public final class MuseService implements AutoCloseable {
 
     private MuseMaterial validatedMaterial(MuseMaterialInput input, String owner) {
         if (input == null) throw new IllegalArgumentException("素材请求不能为空");
-        MuseCategory category = MuseCategory.fromId(input.category());
+        MuseCategory category = catalog.category(input.category());
+        int nameMax = setting("material.name.max.length");
+        int summaryMin = setting("material.summary.min.length");
+        int summaryMax = setting("material.summary.max.length");
+        int tagsMax = setting("material.tags.max.count");
+        int tagMax = setting("material.tag.max.length");
         String name = input.name() == null ? "" : input.name().trim();
         String summary = input.summary() == null ? "" : input.summary().trim();
-        if (name.isEmpty() || name.length() > 120) throw new IllegalArgumentException("素材名称必须为 1～120 个字符");
-        if (summary.length() < 20 || summary.length() > 2000) throw new IllegalArgumentException("素材描述必须为 20～2000 个字符");
+        if (name.isEmpty() || name.length() > nameMax) throw new IllegalArgumentException("素材名称必须为 1～" + nameMax + " 个字符");
+        if (summary.length() < summaryMin || summary.length() > summaryMax) {
+            throw new IllegalArgumentException("素材描述必须为 " + summaryMin + "～" + summaryMax + " 个字符");
+        }
         List<String> tags = input.tags() == null ? List.of() : input.tags();
-        if (tags.size() > 8) throw new IllegalArgumentException("素材标签最多 8 个");
+        if (tags.size() > tagsMax) throw new IllegalArgumentException("素材标签最多 " + tagsMax + " 个");
         List<String> cleanTags = new ArrayList<>();
         Set<String> unique = new HashSet<>();
         for (String raw : tags) {
             String tag = raw == null ? "" : raw.trim();
-            if (tag.isEmpty() || tag.length() > 24 || tag.contains(",") || tag.contains("\n") || tag.contains("\r")) {
-                throw new IllegalArgumentException("每个标签必须为 1～24 个字符，且不能包含逗号或换行");
+            if (tag.isEmpty() || tag.length() > tagMax || tag.contains(",") || tag.contains("\n") || tag.contains("\r")) {
+                throw new IllegalArgumentException("每个标签必须为 1～" + tagMax + " 个字符，且不能包含逗号或换行");
             }
             if (unique.add(tag.toLowerCase(Locale.ROOT))) cleanTags.add(tag);
         }
@@ -324,19 +358,14 @@ public final class MuseService implements AutoCloseable {
     }
 
     private void ensureUniqueName(MuseMaterial candidate, String excludedId, String owner) {
-        MuseCategory category = MuseCategory.fromId(candidate.getCategory());
-        boolean duplicate = allMaterials(category, owner).stream().anyMatch(item ->
+        boolean duplicate = allMaterials(candidate.getCategory(), owner).stream().anyMatch(item ->
                 !item.getId().equals(excludedId) && item.getName().equalsIgnoreCase(candidate.getName()));
         if (duplicate) throw new IllegalArgumentException("同一分类已存在同名素材: " + candidate.getName());
     }
 
-    List<MuseMaterial> allMaterials(MuseCategory category, String owner) {
-        Map<String, MuseMaterial> unique = new LinkedHashMap<>();
-        for (MuseMaterial item : MuseSeedCatalog.of(category)) unique.put(item.getName().toLowerCase(Locale.ROOT), item);
-        for (MuseMaterial item : repository.mapper(MuseMaterialMapper.class).listAccessibleAll(category.id(), owner)) {
-            unique.putIfAbsent(item.getName().toLowerCase(Locale.ROOT), item);
-        }
-        return new ArrayList<>(unique.values());
+    /** 当前用户可见的完整素材池：内置（owner=''）+ 联网缓存（owner=''）+ 自有自定义素材，全部来自数据库。 */
+    List<MuseMaterial> allMaterials(String categoryId, String owner) {
+        return repository.mapper(MuseMaterialMapper.class).listAccessibleAll(categoryId, owner);
     }
 
     private List<RefreshOutcome> refreshInParallel(List<MuseCategory> categories, String query, int limit, boolean force) {
@@ -353,7 +382,8 @@ public final class MuseService implements AutoCloseable {
     private RefreshOutcome refreshOne(MuseCategory category, String query, int limit, boolean force) {
         String cacheKey = category.id() + "|" + query;
         Instant last = lastRefresh(cacheKey);
-        if (!force && last != null && Duration.between(last, Instant.now()).compareTo(ONLINE_CACHE_TTL) < 0) {
+        Duration ttl = Duration.ofMinutes(setting("online.cache.ttl.minutes"));
+        if (!force && last != null && Duration.between(last, Instant.now()).compareTo(ttl) < 0) {
             return new RefreshOutcome(category, 0, 0, null);
         }
         List<MuseMaterial> fetched;
@@ -376,7 +406,8 @@ public final class MuseService implements AutoCloseable {
                 }
                 item.setOwnerUserId("");
                 item.setCreatedAt(LocalDateTime.now());
-                if (repository.mapper(MuseMaterialMapper.class).findByCategoryAndName(category.id(), item.getName()) == null) {
+                if (repository.mapper(MuseMaterialMapper.class)
+                        .findByCategoryAndName(category.id(), item.getName(), "") == null) {
                     stored += repository.mapper(MuseMaterialMapper.class).insert(item);
                 }
             } catch (RuntimeException failure) {
@@ -440,20 +471,22 @@ public final class MuseService implements AutoCloseable {
         digest.update(value == null ? new byte[]{0} : value.getBytes(StandardCharsets.UTF_8));
         digest.update((byte) 31);
     }
-    private static List<MuseCategory> validateCategories(List<String> ids) {
-        if (ids == null || ids.isEmpty() || ids.size() > 8) throw new IllegalArgumentException("请选择 1～8 个素材分类");
+    private List<MuseCategory> validateCategories(List<String> ids) {
+        int max = setting("draw.categories.max");
+        if (ids == null || ids.isEmpty() || ids.size() > max) throw new IllegalArgumentException("请选择 1～" + max + " 个素材分类");
         Set<String> unique = new HashSet<>();
         List<MuseCategory> result = new ArrayList<>();
         for (String id : ids) {
             if (id == null || !unique.add(id)) throw new IllegalArgumentException("分类不能为空或重复");
-            result.add(MuseCategory.fromId(id));
+            result.add(catalog.category(id));
         }
         return result;
     }
-    private static String normalizeQuery(String query) {
+    private String normalizeQuery(String query) {
         if (query == null) return "";
+        int max = setting("online.query.max.length");
         String clean = query.trim();
-        if (clean.length() > 80) throw new IllegalArgumentException("联网检索关键词最多 80 个字符");
+        if (clean.length() > max) throw new IllegalArgumentException("联网检索关键词最多 " + max + " 个字符");
         return clean;
     }
     private static String normalizeUser(String userId) {

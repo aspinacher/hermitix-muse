@@ -12,6 +12,9 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.*;
 
 class WikipediaMaterialProviderTest {
+    private static MuseCategory category(String id, String searchQuery) {
+        return new MuseCategory(id, id, "测试分类", "✦", searchQuery, 0, true);
+    }
     @Test void parsesLegacyFullExtractsAndSkipsDisambiguation() {
         String body = """
                 {"query":{"pages":[
@@ -21,7 +24,7 @@ class WikipediaMaterialProviderTest {
                   {"title":"含标记","extract":"<b>加粗</b> &amp; 文本","fullurl":"https://zh.wikipedia.org/wiki/含标记"}
                 ]}}
                 """;
-        List<MuseMaterial> items = new WikipediaMaterialProvider().parse(body, MuseCategory.LANDMARK);
+        List<MuseMaterial> items = new WikipediaMaterialProvider().parse(body, category("landmark", "名胜古迹"));
         assertEquals(2, items.size());
         assertEquals("紫禁城", items.get(0).getName());
         assertEquals("加粗 & 文本", items.get(1).getSummary());
@@ -40,7 +43,7 @@ class WikipediaMaterialProviderTest {
                     """);
             throw new AssertionError("unexpected url " + url);
         });
-        List<MuseMaterial> items = provider.search(MuseCategory.PLANT, "银杏", 1);
+        List<MuseMaterial> items = provider.search(category("plant", "植物"), "银杏", 1);
         assertEquals(1, items.size());
         assertTrue(items.get(0).getSummary().contains("完整导语"));
         assertFalse(items.get(0).getSummary().contains("搜索碎片"));
@@ -57,7 +60,7 @@ class WikipediaMaterialProviderTest {
                     """);
             throw new AssertionError("unexpected url " + url);
         });
-        List<MuseMaterial> items = provider.search(MuseCategory.PLANT, "银杏", 1);
+        List<MuseMaterial> items = provider.search(category("plant", "植物"), "银杏", 1);
         assertEquals(1, items.size());
         assertTrue(items.get(0).getSummary().contains("完整植物导语"));
     }
@@ -76,7 +79,7 @@ class WikipediaMaterialProviderTest {
                     """);
             throw new AssertionError("unexpected url " + url);
         });
-        List<MuseMaterial> items = provider.search(MuseCategory.PLANT, "银杏", 1);
+        List<MuseMaterial> items = provider.search(category("plant", "植物"), "银杏", 1);
         assertEquals(1, items.size());
         assertEquals(2, searchCalls.get());
     }

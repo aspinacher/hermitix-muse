@@ -9,7 +9,9 @@ public record MuseConfig(String host, int port, String jdbcUrl, String jdbcUser,
         String host = env.getOrDefault("MUSE_HOST", "127.0.0.1");
         int port = integer(env.get("MUSE_PORT"), 18765);
         if (port < 0 || port > 65535) throw new IllegalArgumentException("MUSE_PORT 必须在 0～65535 之间");
-        String jdbc = env.getOrDefault("MUSE_JDBC_URL", "jdbc:h2:file:./data/muse;MODE=MySQL;AUTO_SERVER=TRUE;DB_CLOSE_ON_EXIT=FALSE");
+        // H2 2.x 不支持 AUTO_SERVER=TRUE 与 DB_CLOSE_ON_EXIT=FALSE 组合（Feature not supported），
+        // 因此文件库默认 URL 只保留 AUTO_SERVER=TRUE 的多进程访问支持。
+        String jdbc = env.getOrDefault("MUSE_JDBC_URL", "jdbc:h2:file:./data/muse;MODE=MySQL;AUTO_SERVER=TRUE");
         String user = env.getOrDefault("MUSE_DB_USER", jdbc.startsWith("jdbc:h2:") ? "sa" : "muse");
         String password = env.getOrDefault("MUSE_DB_PASSWORD", "");
         String token = env.getOrDefault("MUSE_API_TOKEN", "muse-dev-token");

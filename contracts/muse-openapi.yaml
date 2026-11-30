@@ -14,6 +14,15 @@ paths:
       summary: 独立服务健康检查
       responses:
         "200": { description: 服务正常, content: { application/json: { schema: { $ref: "#/components/schemas/HealthEnvelope" } } } }
+  /api/muse/bootstrap:
+    get:
+      summary: 获取分类目录与业务上限配置
+      description: 客户端连接后首先调用；分类、素材池与业务上限均来自服务端数据库（muse_category / muse_setting），设置变更即时生效
+      responses:
+        "200": { $ref: "#/components/responses/Bootstrap" }
+        "401": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "500": { $ref: "#/components/responses/Error" }
   /api/muse/categories:
     get:
       summary: 查询素材分类及内置、联网缓存数量
@@ -25,9 +34,9 @@ paths:
     get:
       summary: 检索内置及缓存素材，不触发联网
       parameters:
-        - { name: category, in: query, schema: { type: string, default: character } }
-        - { name: q, in: query, schema: { type: string, maxLength: 80 } }
-        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: category, in: query, schema: { type: string, default: character }, description: 取值以 /api/muse/bootstrap 为准；省略或空表示全部分类 }
+        - { name: q, in: query, schema: { type: string }, description: 检索词，长度上限为设置 online.query.max.length }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, default: 50 }, description: 上限为设置 materials.search.limit.max（默认 200） }
       responses:
         "200": { $ref: "#/components/responses/Materials" }
         "401": { $ref: "#/components/responses/Error" }
@@ -102,7 +111,7 @@ paths:
     get:
       summary: 按时间倒序查询当前服务用户的抽卡历史
       parameters:
-        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, default: 20 }, description: 上限为设置 history.query.limit.max（默认 100） }
         - { name: favoriteOnly, in: query, schema: { type: boolean, default: false }, description: 为 true 时仅返回收藏历史 }
       responses:
         "200": { $ref: "#/components/responses/History" }
@@ -146,6 +155,15 @@ components:
   securitySchemes:
     bearerAuth: { type: http, scheme: bearer, description: 与 MUSE_API_TOKEN 相同的令牌 }
   responses:
+    Bootstrap:
+      description: 分类目录与业务上限配置
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Envelope"
+              - type: object
+                properties: { data: { $ref: "#/components/schemas/Bootstrap" } }
     Categories:
       description: 分类列表
       content:
@@ -229,7 +247,7 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Envelope" }
     PayloadTooLarge:
-      description: 请求体超过 2MB 上限，统一返回 code、message、traceId
+      description: 请求体超过 http.max.request.body 设置的上限（默认 2MB），统一返回 code、message、traceId
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Envelope" }
@@ -260,7 +278,16 @@ components:
         icon: { type: string }
         query: { type: string, description: 默认联网检索词 }
         cachedCount: { type: integer }
-        builtinCount: { type: integer, example: 12 }
+        builtinCount: { type: integer, example: 20 }
+    Bootstrap:
+      type: object
+      description: 分类目录与业务上限；分类来自 muse_category 表，设置来自 muse_setting 表
+      properties:
+        categories: { type: array, items: { $ref: "#/components/schemas/Category" } }
+        settings:
+          type: object
+          additionalProperties: { type: integer, format: int64 }
+          description: 业务配置键值对，例如 draw.count.max、draw.categories.max、online.query.max.length、materials.refresh.limit.max
     Material:
       type: object
       properties:
@@ -281,13 +308,13 @@ components:
         categories:
           type: array
           minItems: 1
-          maxItems: 8
           uniqueItems: true
-          items: { type: string, enum: [character, historical-figure, weapon, prop, plant, animal, clothing, attraction, landmark, world, faction, event] }
-        count: { type: integer, minimum: 1, maximum: 20, default: 1 }
+          description: 取值以 /api/muse/bootstrap 返回的分类为准；上限为设置 draw.categories.max（默认 8），未知或停用分类返回 400
+          items: { type: string }
+        count: { type: integer, minimum: 1, default: 1, description: 抽卡轮数；上限为设置 draw.count.max（默认 20），每个已选分类每轮各抽一张 }
         format: { type: string, enum: [markdown, json, text], default: markdown }
         online: { type: boolean, default: false }
-        query: { type: string, maxLength: 80, nullable: true }
+        query: { type: string, nullable: true, description: 联网关键词，长度上限为设置 online.query.max.length（默认 80） }
         seed: { type: integer, format: int64, nullable: true, description: 留空由服务端生成随机种子；填写后复现相同素材池下的抽卡 }
     DrawGroup:
       type: object
@@ -312,8 +339,8 @@ components:
       type: object
       properties:
         categories: { type: array, items: { type: string }, description: 省略或空数组表示全部分类 }
-        query: { type: string, maxLength: 80 }
-        limit: { type: integer, minimum: 1, maximum: 20, default: 20 }
+        query: { type: string, description: 检索词，长度上限为设置 online.query.max.length（默认 80） }
+        limit: { type: integer, minimum: 1, default: 20, description: 每个分类最多补全条数；上限为设置 materials.refresh.limit.max（默认 20） }
     RefreshCategory:
       type: object
       properties:
@@ -324,10 +351,10 @@ components:
       type: object
       required: [category, name, summary]
       properties:
-        category: { type: string, enum: [character, historical-figure, weapon, prop, plant, animal, clothing, attraction, landmark, world, faction, event] }
-        name: { type: string, minLength: 1, maxLength: 120 }
-        summary: { type: string, minLength: 20, maxLength: 2000 }
-        tags: { type: array, maxItems: 8, items: { type: string, minLength: 1, maxLength: 24 }, default: [], description: 标签内不能包含逗号或换行符；同名标签（忽略大小写）去重 }
+        category: { type: string, description: 取值以 /api/muse/bootstrap 返回的分类为准；未知分类返回 400。名称上限为设置 material.name.max.length（默认 120），描述上下限为 material.summary.min.length / material.summary.max.length（默认 20/2000），标签数量与长度上限为 material.tags.max.count / material.tag.max.length（默认 8/24） }
+        name: { type: string, minLength: 1 }
+        summary: { type: string, minLength: 20 }
+        tags: { type: array, items: { type: string, minLength: 1 }, default: [], description: 标签内不能包含逗号或换行符；同名标签（忽略大小写）去重 }
     HistoryPatch:
       type: object
       properties:

@@ -28,7 +28,7 @@ class MuseHttpServerTest {
         data.migrate();
         data.registerMappers(MuseMappers.all());
         service = new MuseService(data);
-        server = new MuseHttpServer("127.0.0.1", 0, service, "test-token");
+        server = new MuseHttpServer("127.0.0.1", 0, service, "test-token", 2_000_000);
         server.start();
     }
     @AfterEach void stop() { server.close(); service.close(); data.close(); }
@@ -52,6 +52,18 @@ class MuseHttpServerTest {
         JsonNode history = envelope(send("GET", "/api/muse/draws?limit=10", null, true));
         assertEquals(2, history.get("data").size());
         assertEquals(400, send("POST", "/api/muse/draws", "{\"categories\":[\"plant\"],\"format\":\"yaml\"}", true).statusCode());
+    }
+
+    @Test void bootstrapExposesDatabaseCategoriesAndSettings() throws Exception {
+        JsonNode bootstrap = envelope(send("GET", "/api/muse/bootstrap", null, true));
+        JsonNode categories = bootstrap.get("data").get("categories");
+        assertEquals(12, categories.size());
+        assertEquals("character", categories.get(0).get("id").asText());
+        JsonNode settings = bootstrap.get("data").get("settings");
+        assertEquals(20, settings.get("draw.count.max").asInt());
+        assertEquals(8, settings.get("draw.categories.max").asInt());
+        assertEquals(2000000, settings.get("http.max.request.body").asInt());
+        assertEquals(405, send("POST", "/api/muse/bootstrap", "{}", true).statusCode());
     }
 
     @Test void customMaterialAndHistoryManagementApis() throws Exception {

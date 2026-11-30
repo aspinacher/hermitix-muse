@@ -45,7 +45,7 @@ fn add_history_row(ui: &Ui, history_window: &gtk::Window, list: &gtk::Box, item:
     let row = gtk::Box::new(gtk::Orientation::Vertical, 6);
     set_margins(&row, 8);
     let categories = item.groups.first().map(|group| group.items.iter()
-        .map(|material| muse_core::category_label(&material.category)).collect::<Vec<_>>().join(" + "))
+        .map(|material| crate::ui::category_display(ui, &material.category)).collect::<Vec<_>>().join(" + "))
         .unwrap_or_else(|| "无分类".into());
     let favorite = if item.favorite { "★" } else { "☆" };
     let fingerprint = if item.catalog_fingerprint.is_empty() { "旧版无指纹".into() }

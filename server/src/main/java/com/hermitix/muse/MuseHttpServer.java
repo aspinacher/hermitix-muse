@@ -45,11 +45,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 public final class MuseHttpServer implements AutoCloseable {
-    /** 请求体上限（与 HttpObjectAggregator 保持一致）；超出即返回 413，不再透传业务层。 */
-    static final int MAX_REQUEST_BODY_BYTES = 2_000_000;
     private static final Logger LOG = LoggerFactory.getLogger(MuseHttpServer.class);
     private static final Map<String, Set<String>> EXACT_API_METHODS = Map.of(
             "/api/muse/categories", Set.of("GET"),
+            "/api/muse/bootstrap", Set.of("GET"),
             "/api/muse/materials", Set.of("GET", "POST"),
             "/api/muse/materials/refresh", Set.of("POST"),
             "/api/muse/draws", Set.of("GET", "POST"));
@@ -57,17 +56,20 @@ public final class MuseHttpServer implements AutoCloseable {
     private final int requestedPort;
     private final MuseService service;
     private final String apiToken;
+    /** 请求体上限（字节），启动时从 muse_setting 读取；修改后需重启进程生效。 */
+    private final int maxRequestBodyBytes;
     private final ObjectMapper json;
     private final ExecutorService apiExecutor = Executors.newVirtualThreadPerTaskExecutor();
     private NioEventLoopGroup boss;
     private NioEventLoopGroup workers;
     private Channel channel;
 
-    public MuseHttpServer(String host, int port, MuseService service, String apiToken) {
+    public MuseHttpServer(String host, int port, MuseService service, String apiToken, int maxRequestBodyBytes) {
         this.host = host;
         this.requestedPort = port;
         this.service = service;
         this.apiToken = apiToken;
+        this.maxRequestBodyBytes = maxRequestBodyBytes;
         this.json = new ObjectMapper().registerModule(new JavaTimeModule()).disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
     }
 
@@ -82,9 +84,9 @@ public final class MuseHttpServer implements AutoCloseable {
                     .childHandler(new ChannelInitializer<SocketChannel>() {
                         @Override protected void initChannel(SocketChannel ch) {
                             ch.pipeline().addLast(new HttpServerCodec());
-                            ch.pipeline().addLast(new OversizeGuard(MAX_REQUEST_BODY_BYTES,
+                            ch.pipeline().addLast(new OversizeGuard(maxRequestBodyBytes,
                                     (ctx, status, message) -> writeError(ctx, status, message)));
-                            ch.pipeline().addLast(new HttpObjectAggregator(MAX_REQUEST_BODY_BYTES));
+                            ch.pipeline().addLast(new HttpObjectAggregator(maxRequestBodyBytes));
                             ch.pipeline().addLast(new MuseHandler());
                         }
                     });
@@ -139,11 +141,11 @@ public final class MuseHttpServer implements AutoCloseable {
             ctx.fireChannelRead(msg);
         }
 
-        private void reject(ChannelHandlerContext ctx, Object msg) {
-            rejected = true;
-            io.netty.util.ReferenceCountUtil.release(msg);
-            writer.write(ctx, 413, "请求体过大，超出 2MB 限制");
-        }
+    private void reject(ChannelHandlerContext ctx, Object msg) {
+        rejected = true;
+        io.netty.util.ReferenceCountUtil.release(msg);
+        writer.write(ctx, 413, "请求体过大，超出 " + maxContentLength + " 字节限制");
+    }
     }
 
     private void writeError(ChannelHandlerContext ctx, int status, String message) {
@@ -198,6 +200,7 @@ public final class MuseHttpServer implements AutoCloseable {
                 throw new HttpError(405, "方法不允许: " + method + " " + path);
             }
             if ("GET".equals(method) && "/api/muse/categories".equals(path)) return success(service.categories("local"), traceId);
+            if ("GET".equals(method) && "/api/muse/bootstrap".equals(path)) return success(service.bootstrap("local"), traceId);
             if ("GET".equals(method) && "/api/muse/materials".equals(path)) {
                 String category = parameter(query, "category", "character");
                 String keyword = parameter(query, "q", "");
@@ -249,6 +252,10 @@ public final class MuseHttpServer implements AutoCloseable {
             return failure(error.status, error.getMessage(), traceId);
         } catch (IllegalArgumentException | com.fasterxml.jackson.core.JacksonException error) {
             return failure(400, error.getMessage(), traceId);
+        } catch (IllegalStateException error) {
+            // 运行时业务配置缺失/非法等状态错误：返回可读信息，方便直接修正数据库配置
+            LOG.error("Muse API 状态错误 traceId={}", traceId, error);
+            return failure(500, error.getMessage() == null ? "服务端状态错误" : error.getMessage(), traceId);
         } catch (Exception error) {
             LOG.error("Muse API 内部错误 traceId={}", traceId, error);
             return failure(500, "服务端内部错误", traceId);

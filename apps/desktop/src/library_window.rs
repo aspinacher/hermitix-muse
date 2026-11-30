@@ -1,7 +1,7 @@
 use crate::run_bg;
 use crate::ui::{client, Ui};
 use gtk::prelude::*;
-use muse_core::{Material, MaterialInput, CATEGORY_IDS};
+use muse_core::{Material, MaterialInput};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -25,7 +25,12 @@ pub(crate) fn show(root: &Ui) {
     let container = gtk::Box::new(gtk::Orientation::Vertical, 10);
     set_margins(&container, 12);
     let filters = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let labels: Vec<String> = CATEGORY_IDS.iter().map(|id| muse_core::category_label(id).to_string()).collect();
+    let catalog = root.catalog.borrow().clone();
+    let labels: Vec<String> = if catalog.is_empty() {
+        vec!["（等待连接服务）".to_string()]
+    } else {
+        catalog.iter().map(|c| format!("{} {}", c.icon, c.label)).collect()
+    };
     let category = gtk::DropDown::from_strings(&labels.iter().map(String::as_str).collect::<Vec<_>>());
     let search = gtk::Entry::new();
     search.set_placeholder_text(Some("搜索名称、描述或标签")); search.set_hexpand(true);
@@ -94,7 +99,7 @@ fn add_material_row(library: &LibraryUi, item: Material) {
     let row = gtk::Box::new(gtk::Orientation::Vertical, 4);
     set_margins(&row, 8);
     let title = gtk::Label::new(Some(&format!("{} · {} · {}",
-        muse_core::category_label(&item.category), item.name, item.source)));
+        crate::ui::category_display(&library.root, &item.category), item.name, item.source)));
     title.set_halign(gtk::Align::Start); title.add_css_class("heading");
     let summary = gtk::Label::new(Some(&item.summary));
     summary.set_halign(gtk::Align::Start); summary.set_wrap(true); summary.set_xalign(0.0);
@@ -183,11 +188,15 @@ fn clear_form(library: &LibraryUi) {
     library.name.set_text(""); library.summary.buffer().set_text(""); library.tags.set_text("");
     library.status.set_text("已清空表单，将创建新素材。");
 }
+/// 下拉框索引与 catalog 顺序一一对应；catalog 为空（未连接）时返回空串，由服务端返回全部素材。
 fn selected_category(library: &LibraryUi) -> String {
-    CATEGORY_IDS[library.category.selected() as usize].to_string()
+    let catalog = library.root.catalog.borrow();
+    catalog.get(library.category.selected() as usize)
+        .map(|category| category.id.clone())
+        .unwrap_or_default()
 }
 fn set_category(library: &LibraryUi, id: &str) {
-    if let Some(index) = CATEGORY_IDS.iter().position(|candidate| candidate == &id) {
+    if let Some(index) = library.root.catalog.borrow().iter().position(|category| category.id == id) {
         library.category.set_selected(index as u32);
     }
 }

@@ -40,4 +40,18 @@ public final class MuseMaterial {
     public void setCreatedAt(LocalDateTime value) { createdAt = value; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(LocalDateTime value) { updatedAt = value; }
+
+    /** 值语义相等：素材可能从数据库反复读取，两次读取是不同实例，但代表同一条记录。 */
+    @Override public boolean equals(Object other) {
+        if (this == other) return true;
+        if (!(other instanceof MuseMaterial material)) return false;
+        return java.util.Objects.equals(id, material.id) && java.util.Objects.equals(category, material.category)
+                && java.util.Objects.equals(name, material.name) && java.util.Objects.equals(summary, material.summary)
+                && java.util.Objects.equals(source, material.source) && java.util.Objects.equals(sourceUrl, material.sourceUrl)
+                && java.util.Objects.equals(tags, material.tags) && java.util.Objects.equals(ownerUserId, material.ownerUserId)
+                && java.util.Objects.equals(createdAt, material.createdAt) && java.util.Objects.equals(updatedAt, material.updatedAt);
+    }
+    @Override public int hashCode() {
+        return java.util.Objects.hash(id, category, name, summary, source, sourceUrl, tags, ownerUserId, createdAt, updatedAt);
+    }
 }

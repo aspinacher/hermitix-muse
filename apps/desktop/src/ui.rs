@@ -1,16 +1,33 @@
 use crate::run_bg;
 use gtk::prelude::*;
 use muse_client::MuseClient;
-use muse_core::{validate_draw, Category, DrawRequest, DrawResponse, HistoryPatch, OutputFormat, RefreshRequest, CATEGORY_IDS};
+use muse_core::{validate_draw, Bootstrap, Category, DrawRequest, DrawResponse, HistoryPatch, OutputFormat, RefreshRequest};
 use std::cell::RefCell;
 use std::rc::Rc;
+
+/// 来自 bootstrap 的业务上限；连接成功前使用与历史版本一致的保守默认值。
+#[derive(Clone, Copy)]
+pub(crate) struct Limits {
+    pub(crate) max_categories: u32,
+    pub(crate) max_count: u32,
+    pub(crate) refresh_limit: u32,
+    pub(crate) query_max_length: u32,
+}
+impl Default for Limits {
+    fn default() -> Self {
+        Self { max_categories: 8, max_count: 20, refresh_limit: 20, query_max_length: 80 }
+    }
+}
 
 #[derive(Clone)]
 pub(crate) struct Ui {
     pub(crate) window: gtk::ApplicationWindow,
     pub(crate) server: gtk::Entry,
     pub(crate) token: gtk::PasswordEntry,
+    pub(crate) category_flow: gtk::FlowBox,
     pub(crate) categories: Rc<RefCell<Vec<(String, gtk::CheckButton)>>>,
+    pub(crate) catalog: Rc<RefCell<Vec<Category>>>,
+    pub(crate) limits: Rc<RefCell<Limits>>,
     pub(crate) count: gtk::SpinButton,
     pub(crate) format: gtk::DropDown,
     pub(crate) online: gtk::CheckButton,
@@ -49,7 +66,7 @@ pub fn build(app: &gtk::Application) {
     connection.append(&server); connection.append(&token); connection.append(&connect);
     root.append(&connection);
 
-    let category_title = gtk::Label::new(Some("素材分类（最多选择 8 类）"));
+    let category_title = gtk::Label::new(Some("素材分类（数量上限以服务端配置为准）"));
     category_title.set_halign(gtk::Align::Start); category_title.add_css_class("heading");
     root.append(&category_title);
     let category_flow = gtk::FlowBox::new();
@@ -57,21 +74,18 @@ pub fn build(app: &gtk::Application) {
     category_flow.set_max_children_per_line(4);
     category_flow.set_column_spacing(8); category_flow.set_row_spacing(8);
     let categories = Rc::new(RefCell::new(Vec::new()));
-    for (index, id) in CATEGORY_IDS.iter().enumerate() {
-        let button = gtk::CheckButton::with_label(&format!("{} {}", category_icon(id), muse_core::category_label(id)));
-        button.set_active(index == 0 || *id == "weapon" || *id == "world");
-        category_flow.insert(&button, -1);
-        categories.borrow_mut().push(((*id).to_string(), button));
-    }
+    let catalog = Rc::new(RefCell::new(Vec::new()));
+    let limits = Rc::new(RefCell::new(Limits::default()));
     root.append(&category_flow);
 
     let options = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let count = gtk::SpinButton::with_range(1.0, 20.0, 1.0);
+    let count = gtk::SpinButton::with_range(1.0, limits.borrow().max_count as f64, 1.0);
     count.set_value(3.0); count.set_tooltip_text(Some("每个已选分类各抽一张，组成一轮；这里指定轮数"));
     let format = gtk::DropDown::from_strings(&["Markdown", "JSON", "纯文本"]);
     let online = gtk::CheckButton::with_label("联网补全");
     let query = gtk::Entry::new();
-    query.set_placeholder_text(Some("联网关键词（可选）")); query.set_max_length(80); query.set_hexpand(true);
+    query.set_placeholder_text(Some("联网关键词（可选）"));
+    query.set_max_length(limits.borrow().query_max_length as i32); query.set_hexpand(true);
     let seed = gtk::Entry::new();
     seed.set_placeholder_text(Some("种子：留空随机，整数可复现")); seed.set_hexpand(true);
     options.append(&labeled("组合轮数", &count));
@@ -91,7 +105,7 @@ pub fn build(app: &gtk::Application) {
     let export = gtk::Button::with_label("导出输出");
     for button in [&random, &draw, &favorite, &refresh, &library, &history, &copy, &export] { actions.append(button); }
     root.append(&actions);
-    let status = gtk::Label::new(Some("请先启动独立 Muse 服务；离线内置素材也可直接抽取。"));
+    let status = gtk::Label::new(Some("正在连接独立 Muse 服务；分类与素材池由服务端数据库提供。"));
     status.set_halign(gtk::Align::Start); status.set_wrap(true); status.add_css_class("dim-label");
     root.append(&status);
 
@@ -107,8 +121,8 @@ pub fn build(app: &gtk::Application) {
     window.set_child(Some(&root));
 
     let last_draw = Rc::new(RefCell::new(None));
-    let ui = Ui { window: window.clone(), server, token, categories, count, format, online,
-        query, seed, status, cards, output, last_draw, favorite: favorite.clone() };
+    let ui = Ui { window: window.clone(), server, token, category_flow, categories, catalog, limits,
+        count, format, online, query, seed, status, cards, output, last_draw, favorite: favorite.clone() };
     connect.connect_clicked({ let ui = ui.clone(); move |_| connect_service(&ui) });
     random.connect_clicked({ let ui = ui.clone(); move |_| draw_random(&ui) });
     draw.connect_clicked({ let ui = ui.clone(); move |_| draw_cards(&ui) });
@@ -144,20 +158,52 @@ pub(crate) fn client(ui: &Ui) -> Result<MuseClient, String> {
 fn selected_categories(ui: &Ui) -> Vec<String> {
     ui.categories.borrow().iter().filter(|(_, button)| button.is_active()).map(|(id, _)| id.clone()).collect()
 }
+/// 分类显示名：来自 bootstrap 的数据库分类；未知分类回退为 ID 本身。
+pub(crate) fn category_display(ui: &Ui, id: &str) -> String {
+    ui.catalog.borrow().iter().find(|category| category.id == id)
+        .map(|category| category.label.clone())
+        .unwrap_or_else(|| id.to_string())
+}
+pub(crate) fn category_icon(ui: &Ui, id: &str) -> String {
+    ui.catalog.borrow().iter().find(|category| category.id == id)
+        .map(|category| category.icon.clone())
+        .unwrap_or_else(|| "✦".to_string())
+}
+/// 用 bootstrap 数据重建分类复选框并应用业务上限。
+fn apply_bootstrap(ui: &Ui, bootstrap: &Bootstrap) {
+    *ui.catalog.borrow_mut() = bootstrap.categories.clone();
+    while let Some(child) = ui.category_flow.first_child() { ui.category_flow.remove(&child); }
+    ui.categories.borrow_mut().clear();
+    for (index, category) in bootstrap.categories.iter().enumerate() {
+        let button = gtk::CheckButton::with_label(&format!("{} {}", category.icon, category.label));
+        button.set_active(index < 3);
+        button.set_tooltip_text(Some(&format!("{}；内置 {}，联网缓存 {}",
+            category.description, category.builtin_count, category.cached_count)));
+        ui.category_flow.insert(&button, -1);
+        ui.categories.borrow_mut().push((category.id.clone(), button));
+    }
+    let max_count = bootstrap.settings.get("draw.count.max").copied().unwrap_or(20).max(1) as f64;
+    ui.count.set_range(1.0, max_count);
+    if ui.count.value() > max_count { ui.count.set_value(max_count); }
+    let query_max = bootstrap.settings.get("online.query.max.length").copied().unwrap_or(80).max(1) as i32;
+    ui.query.set_max_length(query_max);
+    *ui.limits.borrow_mut() = Limits {
+        max_categories: bootstrap.settings.get("draw.categories.max").copied().unwrap_or(8).max(1) as u32,
+        max_count: max_count as u32,
+        refresh_limit: bootstrap.settings.get("materials.refresh.limit.max").copied().unwrap_or(20).max(1) as u32,
+        query_max_length: query_max as u32,
+    };
+}
 fn connect_service(ui: &Ui) {
     let client = match client(ui) { Ok(value) => value, Err(error) => { ui.status.set_text(&error); return; } };
     ui.status.set_text("正在连接独立 Muse 服务…");
-    run_bg(move || client.categories(), {
+    run_bg(move || client.bootstrap(), {
         let ui = ui.clone();
-        move |result: Result<Vec<Category>, _>| match result {
-            Ok(list) => {
-                for (id, button) in ui.categories.borrow().iter() {
-                    if let Some(category) = list.iter().find(|item| &item.id == id) {
-                        button.set_tooltip_text(Some(&format!("{}；内置 {}，联网缓存 {}",
-                            category.description, category.builtin_count, category.cached_count)));
-                    }
-                }
-                ui.status.set_text(&format!("连接成功：{} 个素材分类。可随机抽卡，也可输入同一种子复现。", list.len()));
+        move |result: Result<Bootstrap, _>| match result {
+            Ok(bootstrap) => {
+                let count = bootstrap.categories.len();
+                apply_bootstrap(&ui, &bootstrap);
+                ui.status.set_text(&format!("连接成功：{} 个素材分类，上限与素材池均来自服务端数据库。", count));
             }
             Err(error) => ui.status.set_text(&format!("连接失败：{error}")),
         }
@@ -171,7 +217,8 @@ fn draw_random(ui: &Ui) {
 }
 fn draw_cards_with_seed(ui: &Ui, replay: Option<DrawResponse>, force_random: bool) {
     let categories = selected_categories(ui);
-    if let Err(error) = validate_draw(&categories, ui.count.value() as u32) {
+    let limits = *ui.limits.borrow();
+    if let Err(error) = validate_draw(&categories, ui.count.value() as u32, limits.max_categories, limits.max_count) {
         ui.status.set_text(&error.to_string()); return;
     }
     let seed = if force_random {
@@ -214,7 +261,7 @@ fn refresh_materials(ui: &Ui) {
         ui.status.set_text("请先选择至少一个素材分类，再执行联网补全。");
         return;
     }
-    let request = RefreshRequest { categories, query: nonempty(ui.query.text().as_str()), limit: 20 };
+    let request = RefreshRequest { categories, query: nonempty(ui.query.text().as_str()), limit: ui.limits.borrow().refresh_limit };
     let client = match client(ui) { Ok(value) => value, Err(error) => { ui.status.set_text(&error); return; } };
     ui.status.set_text("正在通过 Wikipedia 补全素材；失败不会影响本地素材…");
     run_bg(move || client.refresh(&request), {
@@ -239,7 +286,7 @@ pub(crate) fn render_response(ui: &Ui, response: &DrawResponse) {
         materials.set_margin_start(12); materials.set_margin_end(12);
         for item in &group.items {
             let name = gtk::Label::new(Some(&format!("{} · {} · {}",
-                category_icon(&item.category), muse_core::category_label(&item.category), item.name)));
+                category_icon(ui, &item.category), category_display(ui, &item.category), item.name)));
             name.set_halign(gtk::Align::Start); name.add_css_class("heading");
             let summary = gtk::Label::new(Some(&item.summary));
             summary.set_halign(gtk::Align::Start); summary.set_wrap(true); summary.set_xalign(0.0);
@@ -345,10 +392,3 @@ fn parse_seed(value: &str) -> SeedValue {
 }
 fn nonempty(value: &str) -> Option<String> { let value = value.trim(); (!value.is_empty()).then(|| value.to_string()) }
 fn clear(container: &gtk::Box) { while let Some(child) = container.first_child() { container.remove(&child); } }
-fn category_icon(id: &str) -> &'static str {
-    match id {
-        "character" => "🎭", "historical-figure" => "📜", "weapon" => "⚔", "prop" => "🧭",
-        "plant" => "🌿", "animal" => "🐉", "clothing" => "👘", "attraction" => "🏝",
-        "landmark" => "🏛", "world" => "🌌", "faction" => "🏰", "event" => "⚡", _ => "✦",
-    }
-}

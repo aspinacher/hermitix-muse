@@ -1,10 +1,15 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::collections::HashSet;
 
-pub const CATEGORY_IDS: &[&str] = &[
-    "character", "historical-figure", "weapon", "prop", "plant", "animal",
-    "clothing", "attraction", "landmark", "world", "faction", "event",
-];
+/// 分类与业务配置全部来自服务端 /api/muse/bootstrap（数据库 muse_category / muse_setting），
+/// 客户端不再持有固定分类常量、标签映射和业务上限。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Bootstrap {
+    pub categories: Vec<Category>,
+    pub settings: HashMap<String, i64>,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -140,42 +145,27 @@ pub enum MuseError {
     Serialize(#[from] serde_json::Error),
 }
 
-pub fn validate_draw(categories: &[String], count: u32) -> Result<(), MuseError> {
-    if categories.is_empty() || categories.len() > 8 {
-        return Err(MuseError::Validation("请选择 1～8 个素材分类".into()));
+/// 上限来自 bootstrap 的数据库配置；分类合法性由服务端校验。
+pub fn validate_draw(categories: &[String], count: u32, max_categories: u32, max_count: u32) -> Result<(), MuseError> {
+    if categories.is_empty() || categories.len() > max_categories as usize {
+        return Err(MuseError::Validation(format!("请选择 1～{max_categories} 个素材分类")));
     }
-    if !(1..=20).contains(&count) {
-        return Err(MuseError::Validation("组合数量必须在 1～20 之间".into()));
+    if count < 1 || count > max_count {
+        return Err(MuseError::Validation(format!("组合数量必须在 1～{max_count} 之间")));
     }
     let unique: HashSet<_> = categories.iter().collect();
     if unique.len() != categories.len() {
         return Err(MuseError::Validation("同一分类不能重复选择".into()));
     }
-    if let Some(invalid) = categories.iter().find(|id| !CATEGORY_IDS.contains(&id.as_str())) {
-        return Err(MuseError::Validation(format!("未知素材分类：{invalid}")));
-    }
     Ok(())
 }
 
-pub fn category_label(id: &str) -> &str {
-    match id {
-        "character" => "虚构人物",
-        "historical-figure" => "历史名人",
-        "weapon" => "武器",
-        "prop" => "道具",
-        "plant" => "植物",
-        "animal" => "动物",
-        "clothing" => "服装",
-        "attraction" => "旅游景点",
-        "landmark" => "名胜古迹",
-        "world" => "虚构世界",
-        "faction" => "势力组织",
-        "event" => "情节事件",
-        _ => "素材",
-    }
+/// 分类显示名：labels 缺失该分类时回退为 ID 本身（兼容旧历史记录）。
+fn label_of<'a>(labels: &'a HashMap<String, String>, id: &'a str) -> &'a str {
+    labels.get(id).map(String::as_str).unwrap_or(id)
 }
 
-pub fn render(groups: &[DrawGroup], format: OutputFormat) -> Result<String, MuseError> {
+pub fn render(groups: &[DrawGroup], format: OutputFormat, labels: &HashMap<String, String>) -> Result<String, MuseError> {
     match format {
         OutputFormat::Json => Ok(serde_json::to_string_pretty(&serde_json::json!({ "groups": groups }))?),
         OutputFormat::Markdown => {
@@ -183,7 +173,7 @@ pub fn render(groups: &[DrawGroup], format: OutputFormat) -> Result<String, Muse
             for group in groups {
                 out.push_str(&format!("# 灵感组合 {}\n\n", group.index));
                 for item in &group.items {
-                    out.push_str(&format!("## {}\n**{}**\n\n{}\n\n", category_label(&item.category), item.name, item.summary));
+                    out.push_str(&format!("## {}\n**{}**\n\n{}\n\n", label_of(labels, &item.category), item.name, item.summary));
                     if !item.tags.is_empty() { out.push_str(&format!("- 标签：{}\n", item.tags.join("、"))); }
                     if let Some(url) = &item.source_url { out.push_str(&format!("- 来源：[{}]({})\n", item.source, url)); }
                     out.push('\n');
@@ -196,7 +186,7 @@ pub fn render(groups: &[DrawGroup], format: OutputFormat) -> Result<String, Muse
             for group in groups {
                 out.push_str(&format!("灵感组合 {}\n", group.index));
                 for item in &group.items {
-                    out.push_str(&format!("[{}] {}\n{}\n", category_label(&item.category), item.name, item.summary));
+                    out.push_str(&format!("[{}] {}\n{}\n", label_of(labels, &item.category), item.name, item.summary));
                     if !item.tags.is_empty() { out.push_str(&format!("标签：{}\n", item.tags.join("、"))); }
                     if let Some(url) = &item.source_url { out.push_str(&format!("来源：{} {}\n", item.source, url)); }
                     out.push('\n');

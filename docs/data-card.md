@@ -2,10 +2,10 @@
 
 ## 内置素材
 
-- 来源：本项目编写的创作素材，位于 `server/src/main/resources/muse-seeds.txt`。
-- 版本：0.1.0，12 个分类，每类 12 条，合计 144 条。
+- 来源：本项目编写的创作素材，初始化于 Flyway 迁移 `server/src/main/resources/db/migration/V3__muse_runtime_catalog.sql`（144 条沿用 0.1.0 种子内容，每类新增 8 条补足）。
+- 版本：0.2.0（V3 迁移），12 个分类，每类 20 条，合计 240 条；运行时从数据库 `muse_material`（`source='builtin'`）读取，原 `muse-seeds.txt` 已删除。
 - 用途：离线灵感参考，不作为历史、科学或法律事实的权威来源。
-- 检查：分类标题、字段数、名称非空、摘要非空；每类数量在验收时单独核对。
+- 检查：分类标题、字段数、名称非空、摘要非空；每类数量由 Java 测试守护（每类 20 条）。
 
 ## Wikimedia 素材
 

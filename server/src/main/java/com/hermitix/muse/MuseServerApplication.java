@@ -1,6 +1,7 @@
 package com.hermitix.muse;
 
 import com.hermitix.muse.service.MuseDataAccess;
+import com.hermitix.muse.service.MuseRuntimeCatalog;
 import com.hermitix.muse.service.MuseService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,14 +17,18 @@ public final class MuseServerApplication {
         MuseConfig config = MuseConfig.load();
         MuseDataAccess data = new MuseDataAccess(config);
         data.migrate();
+        MuseRuntimeCatalog catalog = new MuseRuntimeCatalog(data);
+        // 请求体上限在 pipeline 创建前确定，只能启动时读取一次；修改后需重启进程。
+        int maxRequestBodyBytes = catalog.settingInt("http.max.request.body");
         MuseService service = new MuseService(data);
-        MuseHttpServer server = new MuseHttpServer(config.host(), config.port(), service, config.apiToken()).start();
+        MuseHttpServer server = new MuseHttpServer(config.host(), config.port(), service, config.apiToken(), maxRequestBodyBytes).start();
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             server.close();
             service.close();
             data.close();
         }, "muse-shutdown"));
-        LOG.info("Hermitix Muse 独立服务已启动：http://{}:{}/health", config.host(), server.port());
+        LOG.info("Hermitix Muse 独立服务已启动：http://{}:{}/health（请求体上限 {} 字节，来自 muse_setting）",
+                config.host(), server.port(), maxRequestBodyBytes);
         new CountDownLatch(1).await();
     }
 }

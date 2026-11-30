@@ -50,30 +50,37 @@ class MuseManagementTest {
     }
 
     @Test void duplicateNameOnWriteReturnsClientErrorInsteadOfInternalError() {
-        // 预置对当前用户不可见的同名自定义素材，复现同名校验与唯一键之间的竞态窗口（或跨用户同名）
-        MuseMaterial hidden = hiddenCustom("character", "霓虹锻剑师", "另一条同名但归属他人的自定义素材描述。");
+        // 唯一键已含 owner_user_id：同所有者同名必须被拒；跨所有者同名按隔离语义允许。
+        MuseMaterial sameOwnerRace = hiddenCustom("character", "霓虹锻剑师", "local",
+                "同所有者下已存在的同名素材，复现同名校验与唯一键之间的竞态窗口。");
         assertThrows(IllegalArgumentException.class, () -> service.createMaterial(new MuseMaterialInput("character", "霓虹锻剑师",
-                "撞上他人已占用的名称，应得到客户端错误而非内部错误。", List.of()), "local"),
-                "并发/跨用户同名写入不应暴露为 500");
+                "撞上自己已占用的名称，应得到客户端错误而非内部错误。", List.of()), "local"),
+                "同所有者同名写入不应暴露为 500");
+
+        MuseMaterial crossOwner = hiddenCustom("character", "雾港引灯人", "someone-else",
+                "属于他人的素材名称，跨所有者同名在新唯一键下允许共存。");
+        MuseMaterial created = service.createMaterial(new MuseMaterialInput("character", "雾港引灯人",
+                "跨所有者同名是所有者隔离语义的一部分，应当创建成功。", List.of()), "local");
+        assertEquals("custom", created.getSource());
 
         MuseMaterial own = service.createMaterial(new MuseMaterialInput("character", "雾港守夜人",
                 "他在港口整夜巡视，只为确认每一艘进港的船都不再改变航道。", List.of("港口")), "local");
-        MuseMaterial otherName = hiddenCustom("character", "雾港引灯人", "属于他人的素材名称，用于复现更新撞键路径。");
-        assertThrows(IllegalArgumentException.class, () -> service.updateMaterial(own.getId(), new MuseMaterialInput("character", "雾港引灯人",
-                "把自定义素材改成他人已占用的名称，同样应当被唯一键拒绝为客户端错误。", List.of()), "local"));
+        assertThrows(IllegalArgumentException.class, () -> service.updateMaterial(own.getId(), new MuseMaterialInput("character", "霓虹锻剑师",
+                "把自定义素材改成同所有者已占用的名称，同样应当被唯一键拒绝为客户端错误。", List.of()), "local"));
 
-        data.mapper(MuseMaterialMapper.class).deleteCustom(hidden.getId(), hidden.getOwnerUserId());
-        data.mapper(MuseMaterialMapper.class).deleteCustom(otherName.getId(), otherName.getOwnerUserId());
+        data.mapper(MuseMaterialMapper.class).deleteCustom(created.getId(), created.getOwnerUserId());
+        data.mapper(MuseMaterialMapper.class).deleteCustom(sameOwnerRace.getId(), sameOwnerRace.getOwnerUserId());
+        data.mapper(MuseMaterialMapper.class).deleteCustom(crossOwner.getId(), crossOwner.getOwnerUserId());
     }
 
-    private MuseMaterial hiddenCustom(String category, String name, String summary) {
+    private MuseMaterial hiddenCustom(String category, String name, String owner, String summary) {
         MuseMaterial material = new MuseMaterial();
         material.setId(java.util.UUID.randomUUID().toString());
         material.setCategory(category);
         material.setName(name);
         material.setSummary(summary);
         material.setSource("custom");
-        material.setOwnerUserId("someone-else");
+        material.setOwnerUserId(owner);
         material.setCreatedAt(java.time.LocalDateTime.now());
         material.setUpdatedAt(material.getCreatedAt());
         data.mapper(MuseMaterialMapper.class).insert(material);

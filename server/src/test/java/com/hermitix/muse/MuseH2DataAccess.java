@@ -47,6 +47,14 @@ public final class MuseH2DataAccess implements MuseRepository {
                 .baselineOnMigrate(true).baselineVersion(MigrationVersion.fromVersion("0"))
                 .table("flyway_schema_history_muse_test").load().migrate();
     }
+    /** 测试专用：直接执行 SQL，用于模拟「绕过服务层直接修改数据库」的场景。 */
+    public void executeStatement(String sql) {
+        try (Connection connection = dataSource.getConnection(); java.sql.Statement statement = connection.createStatement()) {
+            statement.execute(sql);
+        } catch (Exception failure) {
+            throw new IllegalStateException("测试 SQL 执行失败: " + sql, failure);
+        }
+    }
     public void registerMappers(Collection<Class<?>> classes) { classes.forEach(factory.getConfiguration()::addMapper); }
     @Override @SuppressWarnings("unchecked") public <T> T mapper(Class<T> type) {
         return (T) Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, (proxy, method, args) -> {
