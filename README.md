@@ -2,7 +2,7 @@
 
 Hermitix Muse 是用于文章、小说、剧本和游戏剧情创作的独立灵感抽卡软件。项目自带客户端与服务端，只借鉴其他 Hermitix 项目的技术设计，**不是 `hermitix-htpc-server` 插件，也与 `hermitix-docs` 文档项目无关**。
 
-> 接手开发、验证或发布前，请先阅读 [HANDOFF.md](HANDOFF.md)。
+> 接手开发、验证或发布前，请先阅读 [开发交接.md](开发交接.md)。
 
 ## 功能
 
