@@ -450,7 +450,7 @@ dependencies = [
 
 [[package]]
 name = "muse-client"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "muse-core",
  "reqwest",
@@ -461,7 +461,7 @@ dependencies = [
 
 [[package]]
 name = "muse-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
