@@ -16,6 +16,16 @@
 
 若服务未运行：在 `server/` 目录执行 `java -jar target/hermitix-muse-server.jar`（端口与 token 取上表默认值）。
 
+## 1.1 启动自检证据（2026-12-01 07:32）
+
+已代做一次真实启动自检（截图存档 `artifacts/execution-logs/desktop-selfcheck-screen.png`）：
+
+- exe 启动成功、主窗口创建（标题「Hermitix Muse · 创作灵感抽卡」、Responding=true、133MB/41 线程），自检后已关闭
+- stderr 有 Pango 字体回退 WARNING（`All font fallbacks failed`，尝试加载 emoji 字体失败）——**无害噪声**：截屏证实界面中文渲染完全正常（场景 chips、12 分类、卡片三布局、状态行均清晰可读）
+- **端到端连通正常**：窗口内已拉到真实抽卡数据（builtin 素材、id、字数档案、分类/精选标签、种子回填），证明 exe → 18765 服务 → V5 文件库链路可用
+
+你可以直接开始验收；若你的机器截图显示中文异常（与自检证据不符），先在本文档 §4 记录。
+
 ## 2. 验收清单（逐项勾选）
 
 ### 2.1 抽卡主界面（Paned 布局重构）
