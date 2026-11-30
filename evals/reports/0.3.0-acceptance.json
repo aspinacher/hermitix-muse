@@ -40,6 +40,21 @@
     "status": "not_run",
     "note": "0.2.0 阶段网络探测连接超时；0.3.0 按用户决策移除桌面端联网入口（服务端 /refresh 与联网缓存保留），在线完整模式本报告未复跑"
   },
+  "realMySQL": {
+    "status": "passed",
+    "version": "8.4.13 (Docker mysql:8.4, utf8mb4)",
+    "migrations": "V1-V5 applied successfully to schema muse",
+    "materials": 240,
+    "categories": 12,
+    "settings": 15,
+    "reproducibleDraw": true,
+    "catalogFingerprint": "18cfac8c993920ee",
+    "crudClosedLoop": "create 200 / duplicate 400 / update 200 / delete 200",
+    "chineseUtf8mb4": "stored correctly",
+    "uniqueKey": "(category, name, source, owner_user_id) present; empty-string owner semantics correct",
+    "serverErrors": 0,
+    "evidence": "docs/mysql-verification.md, artifacts/execution-logs/mysql-verify.stdout.log, artifacts/mysql-crud-test.py"
+  },
   "securityAndPressure": {
     "staticAudit": "passed_5_items",
     "negativeCases": "20/20 passed, idempotent across 3 consecutive runs",
@@ -86,10 +101,12 @@
     "rustTests": "artifacts/execution-logs/rust-tests.log",
     "security": "artifacts/loadtest/security-cases.json",
     "pressure": "artifacts/loadtest/summary-round1.json, artifacts/loadtest/summary-round2.json",
-    "report": "docs/security-pressure.md"
+    "mysql": "artifacts/execution-logs/mysql-verify.stdout.log, artifacts/execution-logs/mysql-verify.stderr.log",
+    "mysqlCrud": "artifacts/mysql-crud-test.py",
+    "report": "docs/security-pressure.md",
+    "mysqlReport": "docs/mysql-verification.md"
   },
   "notVerified": [
-    "real MySQL (no local MySQL Server; 3306 not listening)",
     "online E2E full mode (network timeouts since 0.2.0; rerun when network available)",
     "production load and soak test",
     "non-Windows runtime",
