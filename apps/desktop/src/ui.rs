@@ -28,10 +28,13 @@ window { background-color: #F6F8FD; }
 .module-card:hover { background: #F6F8FD; }
 .module-card--draw { border-left: 4px solid #4C5FD7; }
 .module-card--manage { border-left: 4px solid #0E9E9E; }
+.module-card--projects { border-left: 4px solid #B45309; }
 .module-card--active { border-color: #C9D2F2; background: linear-gradient(90deg, #EEF1FD, #FFFFFF 70%); }
 .module-card--active .module-title { color: #33409E; }
 .module-card--manage.module-card--active { border-color: #BEE3E3; background: linear-gradient(90deg, #E9F6F6, #FFFFFF 70%); }
 .module-card--manage.module-card--active .module-title { color: #0B6464; }
+.module-card--projects.module-card--active { border-color: #F0D9BC; background: linear-gradient(90deg, #FDF3E7, #FFFFFF 70%); }
+.module-card--projects.module-card--active .module-title { color: #8A4B06; }
 .module-icon { font-size: 18px; }
 .module-title { font-size: 15px; font-weight: 700; color: #1F2536; }
 .module-sub { font-size: 11px; color: #4E5872; }
@@ -53,6 +56,15 @@ window { background-color: #F6F8FD; }
 .purpose-group.dim-group { background: #F4F5F8; border-style: dashed; }
 .purpose-group-title { font-size: 11px; font-weight: 700; color: #4E5872; }
 .purpose-chips { padding: 2px 0; }
+/* 项目一级页：整卡可选中的项目卡（ToggleButton），选中描边加粗；归档卡虚线置灰。 */
+.project-card { background: #ffffff; border: 1px solid #E2E7F3; border-radius: 12px; padding: 10px 14px; }
+.project-card:hover { border-color: #A9B6EA; }
+.project-card:checked { border: 2px solid #4C5FD7; background: #F5F7FF; }
+.project-card.dim-group { background: #F4F5F8; border-style: dashed; }
+.project-card-title { font-size: 14px; font-weight: 700; color: #1F2536; }
+.project-card-meta { font-size: 11px; color: #5A6480; }
+.project-badge { font-size: 10px; font-weight: 700; color: #0B6464; background: #E6F4F1; border-radius: 999px; padding: 2px 8px; }
+.project-badge.badge-archived { color: #6B7280; background: #E5E7EB; }
 
 /* 按钮层次：主操作实底靛蓝、次操作用白底靛蓝描边。 */
 .btn-primary { background: #4C5FD7; color: #ffffff; border: none; border-radius: 10px; padding: 8px 18px; font-weight: 700; }
@@ -232,6 +244,17 @@ pub(crate) struct Ui {
     pub(crate) history_fav_only: Rc<std::cell::Cell<bool>>,
     pub(crate) manage_slot: gtk::Box,
     pub(crate) manage_built: Rc<std::cell::Cell<bool>>,
+    /// 项目一级页：项目是抽卡目的的唯一归属（Project 1..* Purpose），有独立管理入口，不藏在目的表单里。
+    pub(crate) nav_projects: gtk::Button,
+    pub(crate) projects_slot: gtk::Box,
+    pub(crate) projects_built: Rc<std::cell::Cell<bool>>,
+    pub(crate) projects_list: gtk::Box,
+    pub(crate) project_page_name: gtk::Entry,
+    pub(crate) project_rename_name: gtk::Entry,
+    pub(crate) project_page_archive: gtk::Button,
+    pub(crate) project_page_status: gtk::Label,
+    pub(crate) projects_cache: Rc<RefCell<Vec<muse_core::Project>>>,
+    pub(crate) project_page_selected: Rc<RefCell<Option<String>>>,
     /// 底部状态栏：左侧常驻摘要（连接态/当前页/最近操作），右侧日志折叠小按钮。
     pub(crate) bar_status: gtk::Label,
     pub(crate) log_toggle: gtk::Button,
@@ -291,14 +314,15 @@ pub fn build(app: &gtk::Application) {
     root.append(&conn_revealer);
     conn_toggle.connect_toggled(move |button| conn_revealer.set_reveal_child(button.is_active()));
 
-    // 页面导航：两大一级模块各自成页；导航卡整卡即按钮（点击切换页面），色条区分模块身份。
+    // 页面导航：三大一级模块各自成页；导航卡整卡即按钮（点击切换页面），色条区分模块身份。
     let module_bar = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     module_bar.add_css_class("module-bar");
     module_bar.set_hexpand(true);
 
     let (nav_draw, draw_sub) = nav_card("✨", "灵感抽卡", "选分类 → 随机抽卡 → 结果与历史", "module-card--draw");
     let (nav_manage, manage_sub) = nav_card("📚", "词条管理", "词条、分类与标签维护", "module-card--manage");
-    module_bar.append(&nav_draw); module_bar.append(&nav_manage);
+    let (nav_projects, projects_sub) = nav_card("🗂", "项目", "抽卡目的的归属：新建、归档与盘点", "module-card--projects");
+    module_bar.append(&nav_draw); module_bar.append(&nav_manage); module_bar.append(&nav_projects);
     root.append(&module_bar);
 
     // 主页面栈：抽卡页（立即构建）+ 词条管理页（首次进入时惰性装配）。
@@ -676,6 +700,11 @@ pub fn build(app: &gtk::Application) {
     manage_slot.set_hexpand(true); manage_slot.set_vexpand(true);
     stack.add_named(&manage_slot, Some("manage"));
 
+    // 项目一级页占位：同款惰性装配；项目是抽卡目的的唯一归属，有独立管理页（不藏在目的表单下拉里）。
+    let projects_slot = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    projects_slot.set_hexpand(true); projects_slot.set_vexpand(true);
+    stack.add_named(&projects_slot, Some("projects"));
+
     window.set_child(Some(&root));
 
     let last_draw = Rc::new(RefCell::new(None));
@@ -690,12 +719,18 @@ pub fn build(app: &gtk::Application) {
         project_ids: Rc::new(RefCell::new(Vec::new())), project_pending_select: Rc::new(RefCell::new(None)), purpose_project_name, purpose_name, purpose_terms, purpose_status,
         stack: stack.clone(), nav_draw: nav_draw.clone(), nav_manage: nav_manage.clone(), view_stack: view_stack.clone(),
         history_list: history_list.clone(), history_fav_only: Rc::new(std::cell::Cell::new(false)), manage_slot: manage_slot.clone(), manage_built: Rc::new(std::cell::Cell::new(false)),
+        nav_projects: nav_projects.clone(), projects_slot: projects_slot.clone(), projects_built: Rc::new(std::cell::Cell::new(false)),
+        projects_list: gtk::Box::new(gtk::Orientation::Vertical, 8),
+        project_page_name: gtk::Entry::new(), project_rename_name: gtk::Entry::new(),
+        project_page_archive: gtk::Button::with_label("归档/恢复"),
+        project_page_status: gtk::Label::new(None),
+        projects_cache: Rc::new(RefCell::new(Vec::new())), project_page_selected: Rc::new(RefCell::new(None)),
         bar_status, log_toggle: log_toggle.clone(), log_panel, log_view, log_count, log_revealer, logs, log_open, log_height,
         responsive: Responsive::start(&window) });
     nav_draw.add_css_class("module-card--active");
     // 响应式：按窗口宽度切换 Paned 主轴并隐藏导航副标题——宽屏左右分栏，窄屏（移动端尺寸）纵向堆叠。
     ui.responsive.register_paned(&paned, 880, 352, 430);
-    for sub in [&draw_sub, &manage_sub] { ui.responsive.register_nav_sub(sub); }
+    for sub in [&draw_sub, &manage_sub, &projects_sub] { ui.responsive.register_nav_sub(sub); }
     connect.connect_clicked({ let ui = ui.clone(); move |_| connect_service(&ui) });
     log_toggle.connect_clicked({ let ui = ui.clone(); move |_| toggle_log_panel(&ui, None) });
     log_clear.connect_clicked({ let ui = ui.clone(); move |_| {
@@ -762,6 +797,7 @@ pub fn build(app: &gtk::Application) {
     }
     nav_draw.connect_clicked({ let ui = ui.clone(); move |_| show_page(&ui, "draw") });
     nav_manage.connect_clicked({ let ui = ui.clone(); move |_| show_page(&ui, "manage") });
+    nav_projects.connect_clicked({ let ui = ui.clone(); move |_| show_page(&ui, "projects") });
     copy.connect_clicked({ let ui = ui.clone(); move |_| {
         let text = ui.output.buffer().text(&ui.output.buffer().start_iter(), &ui.output.buffer().end_iter(), false);
         if text.trim().is_empty() {
@@ -811,13 +847,15 @@ fn nav_card(icon: &str, title: &str, sub: &str, identity: &str) -> (gtk::Button,
     card.set_child(Some(&row));
     (card, sub_label)
 }
-/// 页面切换：导航卡激活态跟随；词条管理页首次进入时惰性构建，每次进入刷新分类下拉并重载列表。
+/// 页面切换：导航卡激活态跟随；词条管理页 / 项目页首次进入时惰性构建，每次进入刷新数据。
 pub(crate) fn show_page(ui: &Ui, name: &str) {
     ui.stack.set_visible_child_name(name);
     set_nav_active(&ui.nav_draw, name == "draw");
     set_nav_active(&ui.nav_manage, name == "manage");
+    set_nav_active(&ui.nav_projects, name == "projects");
     set_bar_status(ui, match name {
         "manage" => "词条管理 · 维护词条、筛选与批量状态",
+        "projects" => "项目 · 抽卡目的的归属管理：新建、重命名、归档与盘点",
         _ => "灵感抽卡 · 选分类与目的，随机组合抽取灵感",
     });
     if name == "manage" {
@@ -826,6 +864,14 @@ pub(crate) fn show_page(ui: &Ui, name: &str) {
             ui.manage_built.set(true);
         }
         crate::library_window::refresh_page();
+    }
+    if name == "projects" {
+        let ui = Rc::new(ui.clone());
+        if !ui.projects_built.get() {
+            build_projects_page(&ui);
+            ui.projects_built.set(true);
+        }
+        load_projects_page(&ui);
     }
 }
 fn set_nav_active(card: &gtk::Button, active: bool) {
@@ -1037,6 +1083,7 @@ fn create_project(ui: &Rc<Ui>) {
                 *ui.project_pending_select.borrow_mut() = Some(project.id.clone());
                 load_projects(&ui);
                 load_purposes(&ui);
+                if ui.projects_built.get() { load_projects_page(&ui); }
             }
             Err(error) => ui.purpose_status.set_text(&format!("项目创建失败：{error}")),
         }
@@ -1061,8 +1108,243 @@ fn toggle_project_status(ui: &Rc<Ui>) {
                     if project.status == "ARCHIVED" { "冻结" } else { "解冻" }));
                 load_projects(&ui);
                 load_purposes(&ui);
+                if ui.projects_built.get() { load_projects_page(&ui); }
             }
             Err(error) => ui.purpose_status.set_text(&format!("项目操作失败：{error}")),
+        }
+    });
+}
+
+// ===== 项目一级页：项目是抽卡目的的唯一归属（Project 1..* Purpose），有独立管理入口，不藏在目的表单里 =====
+
+/// 构建项目页骨架：管理操作卡（新建 / 重命名 / 归档恢复 / 刷新）+ 项目卡列表；仅首次进入时装配一次。
+fn build_projects_page(ui: &Rc<Ui>) {
+    let page = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    let header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let title = gtk::Label::new(Some("项目"));
+    title.add_css_class("section-title"); title.set_halign(gtk::Align::Start);
+    let sub = gtk::Label::new(Some("项目是抽卡目的的唯一归属：一个项目下可有多个目的；归档项目后名下目的冻结不可抽卡"));
+    sub.add_css_class("dim-label"); sub.set_valign(gtk::Align::Center);
+    sub.set_hexpand(true); sub.set_wrap(true); sub.set_halign(gtk::Align::Start);
+    header.append(&title); header.append(&sub);
+    page.append(&header);
+
+    // 管理操作卡：行 1 = 新建项目；行 2 = 重命名 / 归档恢复（作用于选中的项目卡）。
+    let actions = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    actions.add_css_class("panel-card");
+    let create_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let create_label = gtk::Label::new(Some("新建项目"));
+    create_label.set_halign(gtk::Align::Start);
+    ui.project_page_name.set_placeholder_text(Some("新项目名称"));
+    ui.project_page_name.set_hexpand(true);
+    let create_btn = gtk::Button::with_label("＋ 新建项目");
+    create_btn.add_css_class("btn-primary");
+    let refresh_btn = gtk::Button::with_label("刷新");
+    refresh_btn.add_css_class("tool-btn");
+    create_row.append(&create_label); create_row.append(&ui.project_page_name);
+    create_row.append(&create_btn); create_row.append(&refresh_btn);
+    let manage_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let rename_label = gtk::Label::new(Some("重命名选中项目"));
+    rename_label.set_halign(gtk::Align::Start);
+    ui.project_rename_name.set_placeholder_text(Some("新名称（留空则不修改）"));
+    ui.project_rename_name.set_hexpand(true);
+    let rename_btn = gtk::Button::with_label("重命名");
+    rename_btn.add_css_class("btn-soft");
+    ui.project_page_archive.add_css_class("btn-soft");
+    manage_row.append(&rename_label); manage_row.append(&ui.project_rename_name);
+    manage_row.append(&rename_btn); manage_row.append(&ui.project_page_archive);
+    ui.project_page_status.add_css_class("dim-label");
+    ui.project_page_status.set_halign(gtk::Align::Start);
+    ui.project_page_status.set_wrap(true);
+    actions.append(&create_row); actions.append(&manage_row); actions.append(&ui.project_page_status);
+    page.append(&actions);
+
+    // 项目卡列表：滚动区域承载，ACTIVE 项目在前、ARCHIVED 在后。
+    let scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .vscrollbar_policy(gtk::PolicyType::Automatic)
+        .hexpand(true).vexpand(true).child(&ui.projects_list).build();
+    page.append(&scroll);
+    ui.projects_slot.append(&page);
+
+    create_btn.connect_clicked({ let ui = ui.clone(); move |_| create_project_page(&ui) });
+    refresh_btn.connect_clicked({ let ui = ui.clone(); move |_| load_projects_page(&ui) });
+    rename_btn.connect_clicked({ let ui = ui.clone(); move |_| rename_project_page(&ui) });
+    ui.project_page_archive.connect_clicked({ let ui = ui.clone(); move |_| toggle_project_status_page(&ui) });
+}
+
+/// 项目页数据装载：拉取项目全量（purpose_count 由服务端下发），重建项目卡列表。
+fn load_projects_page(ui: &Rc<Ui>) {
+    let client = match client(ui) { Ok(value) => value, Err(error) => { ui.project_page_status.set_text(&error); return; } };
+    run_bg(move || client.projects(), {
+        let ui = ui.clone();
+        move |result: Result<Vec<muse_core::Project>, _>| match result {
+            Ok(projects) => {
+                *ui.projects_cache.borrow_mut() = projects.clone();
+                render_project_cards(&ui, &projects);
+            }
+            Err(error) => ui.project_page_status.set_text(&format!("项目加载失败：{error}")),
+        }
+    });
+}
+
+/// 项目卡渲染：整卡可选（同组互斥），选中卡供重命名 / 归档恢复操作定位；
+/// 归档项目卡虚线置灰，徽标区分「进行中 / 已归档」。
+fn render_project_cards(ui: &Ui, projects: &[muse_core::Project]) {
+    while let Some(child) = ui.projects_list.first_child() { ui.projects_list.remove(&child); }
+    let mut sorted: Vec<&muse_core::Project> = projects.iter().collect();
+    sorted.sort_by(|a, b| (a.status == "ARCHIVED").cmp(&(b.status == "ARCHIVED")).then(a.name.cmp(&b.name)));
+    // 重建后选中项目若已不存在（他端删除），清空选中态避免操作打到失效 id。
+    let previous = ui.project_page_selected.borrow().clone();
+    let still_there = previous.as_deref()
+        .map(|id| sorted.iter().any(|project| project.id == id))
+        .unwrap_or(false);
+    if !still_there { *ui.project_page_selected.borrow_mut() = None; }
+    let mut group: Option<gtk::ToggleButton> = None;
+    for project_ref in sorted {
+        let project = project_ref.clone();
+        let archived = project.status == "ARCHIVED";
+        let card = gtk::ToggleButton::new();
+        card.add_css_class("project-card");
+        if archived { card.add_css_class("dim-group"); }
+        if let Some(first) = group.as_ref() { card.set_group(Some(first)); } else { group = Some(card.clone()); }
+        let body = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        let title_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let name_label = gtk::Label::new(Some(&project.name));
+        name_label.add_css_class("project-card-title"); name_label.set_halign(gtk::Align::Start);
+        name_label.set_hexpand(true); name_label.set_ellipsize(pango::EllipsizeMode::End);
+        let badge = gtk::Label::new(Some(if archived { "已归档" } else { "进行中" }));
+        badge.add_css_class("project-badge");
+        if archived { badge.add_css_class("badge-archived"); }
+        badge.set_valign(gtk::Align::Center);
+        title_row.append(&name_label); title_row.append(&badge);
+        body.append(&title_row);
+        let created = project.created_at.as_deref().map(|stamp| stamp.get(..10).unwrap_or(stamp)).unwrap_or("—");
+        let meta = gtk::Label::new(Some(&format!("{} 个抽卡目的 · 创建于 {}", project.purpose_count, created)));
+        meta.add_css_class("project-card-meta"); meta.set_halign(gtk::Align::Start);
+        if archived { meta.add_css_class("dim-label"); }
+        body.append(&meta);
+        if let Some(desc) = project.description.as_deref() {
+            if !desc.trim().is_empty() {
+                let desc_label = gtk::Label::new(Some(desc));
+                desc_label.add_css_class("project-card-meta"); desc_label.set_halign(gtk::Align::Start);
+                desc_label.set_wrap(true); desc_label.set_ellipsize(pango::EllipsizeMode::End);
+                body.append(&desc_label);
+            }
+        }
+        card.set_child(Some(&body));
+        if previous.as_deref() == Some(project.id.as_str()) && still_there { card.set_active(true); }
+        card.connect_toggled({ let ui = ui.clone(); let id = project.id.clone(); move |button| {
+            if button.is_active() {
+                *ui.project_page_selected.borrow_mut() = Some(id.clone());
+                sync_project_archive_button(&ui);
+                ui.project_page_status.set_text(&format!("已选中项目「{}」；重命名与归档/恢复将作用于该项目。", project.name));
+            }
+        }});
+        ui.projects_list.append(&card);
+    }
+    if projects.is_empty() {
+        let hint = gtk::Label::new(Some("暂无项目；在上方输入名称点「＋ 新建项目」创建，再到灵感抽卡页为项目定义抽卡目的。"));
+        hint.add_css_class("dim-label"); hint.set_wrap(true);
+        ui.projects_list.append(&hint);
+    }
+    sync_project_archive_button(ui);
+}
+
+/// 归档/恢复按钮随选中项目状态切换文案：无选中则置灰提示先选卡。
+fn sync_project_archive_button(ui: &Ui) {
+    let selected = ui.project_page_selected.borrow().clone();
+    let project = selected.as_deref()
+        .and_then(|id| ui.projects_cache.borrow().iter().find(|project| project.id == id).cloned());
+    match project {
+        Some(project) => {
+            ui.project_page_archive.set_sensitive(true);
+            ui.project_page_archive.set_label(if project.status == "ARCHIVED" { "恢复项目（解冻名下目的）" } else { "归档项目（冻结名下目的）" });
+        }
+        None => {
+            ui.project_page_archive.set_sensitive(false);
+            ui.project_page_archive.set_label("归档/恢复（先点选下方项目卡）");
+        }
+    }
+}
+
+/// 项目页新建项目：成功后同步刷新项目页、目的表单项目下拉与抽卡页目的分组。
+fn create_project_page(ui: &Rc<Ui>) {
+    let name = ui.project_page_name.text().trim().to_string();
+    if name.is_empty() { ui.project_page_status.set_text("项目名称不能为空。"); return; }
+    let client = match client(ui) { Ok(value) => value, Err(error) => { ui.project_page_status.set_text(&error); return; } };
+    let input = muse_core::ProjectInput { name: name.clone(), description: None };
+    run_bg(move || client.create_project(&input), {
+        let ui = ui.clone();
+        move |result: Result<muse_core::Project, _>| match result {
+            Ok(project) => {
+                ui.project_page_name.set_text("");
+                ui.project_page_status.set_text(&format!("项目「{}」已创建；到灵感抽卡页「＋ 定义目的」为它配置词条组合。", project.name));
+                append_log(&ui, LogLevel::Success, &format!("项目「{}」已创建", project.name));
+                load_projects_page(&ui);
+                load_projects(&ui);
+                load_purposes(&ui);
+            }
+            Err(error) => {
+                ui.project_page_status.set_text(&format!("项目创建失败：{error}"));
+                append_log(&ui, LogLevel::Error, &format!("项目创建失败：{error}"));
+            }
+        }
+    });
+}
+
+/// 项目页重命名：作用于选中的项目卡；PUT 全量更新需携带原 description，避免清空。
+fn rename_project_page(ui: &Rc<Ui>) {
+    let id = ui.project_page_selected.borrow().clone();
+    let Some(id) = id else { ui.project_page_status.set_text("请先点选一个项目卡。"); return; };
+    let name = ui.project_rename_name.text().trim().to_string();
+    if name.is_empty() { ui.project_page_status.set_text("新名称不能为空。"); return; }
+    let description = ui.projects_cache.borrow().iter().find(|project| project.id == id)
+        .and_then(|project| project.description.clone());
+    let client = match client(ui) { Ok(value) => value, Err(error) => { ui.project_page_status.set_text(&error); return; } };
+    let input = muse_core::ProjectInput { name, description };
+    run_bg(move || client.update_project(&id, &input), {
+        let ui = ui.clone();
+        move |result: Result<muse_core::Project, _>| match result {
+            Ok(project) => {
+                ui.project_rename_name.set_text("");
+                ui.project_page_status.set_text(&format!("项目已重命名为「{}」。", project.name));
+                append_log(&ui, LogLevel::Success, &format!("项目已重命名为「{}」", project.name));
+                load_projects_page(&ui);
+                load_projects(&ui);
+                load_purposes(&ui);
+            }
+            Err(error) => {
+                ui.project_page_status.set_text(&format!("重命名失败：{error}"));
+                append_log(&ui, LogLevel::Error, &format!("项目重命名失败：{error}"));
+            }
+        }
+    });
+}
+
+/// 项目页归档/恢复：作用于选中的项目卡；归档后名下目的冻结不可抽卡，恢复即解冻。
+fn toggle_project_status_page(ui: &Rc<Ui>) {
+    let id = ui.project_page_selected.borrow().clone();
+    let Some(id) = id else { ui.project_page_status.set_text("请先点选一个项目卡。"); return; };
+    let is_archived = ui.projects_cache.borrow().iter().find(|project| project.id == id)
+        .map(|project| project.status == "ARCHIVED").unwrap_or(false);
+    let client = match client(ui) { Ok(value) => value, Err(error) => { ui.project_page_status.set_text(&error); return; } };
+    run_bg(move || if is_archived { client.restore_project(&id) } else { client.archive_project(&id) }, {
+        let ui = ui.clone();
+        move |result: Result<muse_core::Project, _>| match result {
+            Ok(project) => {
+                let action = if project.status == "ARCHIVED" { "归档" } else { "恢复" };
+                ui.project_page_status.set_text(&format!("项目「{}」已{}；名下目的同步{}。", project.name, action,
+                    if project.status == "ARCHIVED" { "冻结" } else { "解冻" }));
+                append_log(&ui, LogLevel::Success, &format!("项目「{}」已{}", project.name, action));
+                load_projects_page(&ui);
+                load_projects(&ui);
+                load_purposes(&ui);
+            }
+            Err(error) => {
+                ui.project_page_status.set_text(&format!("项目操作失败：{error}"));
+                append_log(&ui, LogLevel::Error, &format!("项目归档/恢复失败：{error}"));
+            }
         }
     });
 }
@@ -1540,6 +1822,7 @@ fn connect_service(ui: &Rc<Ui>) {
                 load_projects(&ui);
                 load_purposes(&ui);
                 load_preferences(&ui);
+                if ui.projects_built.get() { load_projects_page(&ui); }
                 ui.status.set_text(&format!("连接成功：{} 个素材分类就绪；在左侧选目的或定义新目的，点左下「随机抽卡」开始。", count));
                 set_bar_status(&ui, &format!("已连接 {} · 灵感抽卡", ui.server.text()));
                 append_log(&ui, LogLevel::Success, &format!("连接成功：{} 个素材分类就绪（设置键与档案字段定义已下发）", count));
