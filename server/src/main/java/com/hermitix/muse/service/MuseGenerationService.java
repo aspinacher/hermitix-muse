@@ -37,10 +37,17 @@ public final class MuseGenerationService {
 
     private final MuseRepository repository;
     private final MuseRuntimeCatalog catalog;
+    /** 素材落库后的标签同步回调（V11）：生成素材与手写素材过同一套标签结构，由 MuseService 提供实现。 */
+    private final java.util.function.Consumer<MuseMaterial> tagSync;
 
     public MuseGenerationService(MuseRepository repository) {
+        this(repository, material -> { });
+    }
+
+    public MuseGenerationService(MuseRepository repository, java.util.function.Consumer<MuseMaterial> tagSync) {
         this.repository = repository;
         this.catalog = new MuseRuntimeCatalog(repository);
+        this.tagSync = tagSync;
     }
 
     /**
@@ -87,6 +94,7 @@ public final class MuseGenerationService {
             } catch (RuntimeException failure) {
                 continue;                                            // 并发撞键：换一组词重试（attempts 兜底）
             }
+            tagSync.accept(material);
             pool.add(material);
         }
     }

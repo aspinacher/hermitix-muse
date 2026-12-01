@@ -80,38 +80,39 @@ window { background-color: #F6F8FD; }
 .card-copy:hover { background: #EEF1FD; border-color: #4C5FD7; }
 ";
 
-/// 档案标题按 contentKind 分流：虚构分类用人设六档案，真实分类用写实六档案；数组顺序即展示重要度。
-/// 档案标题按分类 ID 分流：每个分类一套符合自身身份的六档案标题（修正早期全部套用人物六档案的问题）。
-/// 分类 ID 来自数据库 muse_category；新增分类无映射时按 contentKind 回退默认标题，不影响功能。
-const DEFAULT_FICTION_ARCHIVE_TITLES: [&str; 6] = ["外貌", "性格", "背景经历", "能力技能", "习惯偏好", "人际关系"];
-const DEFAULT_REAL_ARCHIVE_TITLES: [&str; 6] = ["形态样貌", "气质特征", "历史沿革", "用途看点", "时节习性", "文化关联"];
-const CATEGORY_ARCHIVE_TITLES: &[(&str, [&str; 6])] = &[
-    ("character", ["外貌", "性格", "背景经历", "能力技能", "习惯偏好", "人际关系"]),
-    ("weapon", ["形制外观", "属性倾向", "铸造来历", "实战威能", "养护讲究", "传承脉络"]),
-    ("prop", ["外观形制", "灵力秉性", "来历流转", "异能效用", "启用讲究", "与主因缘"]),
-    ("clothing", ["款式外观", "气质风度", "裁制来历", "功用机能", "洗护讲究", "穿着场合"]),
-    ("world", ["地貌景观", "天地脾性", "沿革变迁", "法则奇观", "节律物候", "势力格局"]),
-    ("faction", ["旗印装束", "行事风格", "创立沿革", "势力权能", "内部规矩", "外交盟约"]),
-    ("event", ["场面景象", "氛围底色", "起因源流", "波及后果", "固定节律", "民间传说"]),
-    ("historical-figure", ["形貌", "风范气度", "生平沿革", "功业看点", "遗风时评", "人际关联"]),
-    ("plant", ["形态样貌", "生长习性", "培育沿革", "效用价值", "栽培养护", "人文关联"]),
-    ("animal", ["形态样貌", "脾性气质", "物种沿革", "能力用途", "驯养习性", "文化关联"]),
-    ("attraction", ["形貌格局", "气质风貌", "历史沿革", "游览看点", "时节天候", "文化关联"]),
-    ("landmark", ["形态构造", "环境气质", "建造沿革", "功能用途", "维护节律", "人文关联"]),
-];
-/// 档案七·当前状态：两类分类共用标题；未提供（库内为空）时显式标记，不与「漏渲染」混淆。
-const CURRENT_STATUS_TITLE: &str = "当前状态";
+/// 档案标题数据化（V11）：不再持有本地常量，标题全部来自服务端 muse_category_field
+/// 经 bootstrap 下发（category_fields）；新增分类或改标题只改库，三端零发版可见。
 const UNPROVIDED_NOTE: &str = "未提供（可在素材库补充，系统不会代填）";
 
-/// 按分类 ID 取该分类的六档案标题；未知分类（数据库新增）按 contentKind 回退默认标题。
-pub(crate) fn archive_titles(ui: &Ui, id: &str) -> &'static [&'static str; 6] {
-    if let Some((_, titles)) = CATEGORY_ARCHIVE_TITLES.iter().find(|(category, _)| *category == id) {
-        titles
-    } else if category_kind(ui, id) == "fiction" {
-        &DEFAULT_FICTION_ARCHIVE_TITLES
-    } else {
-        &DEFAULT_REAL_ARCHIVE_TITLES
-    }
+/// 取分类的档案字段定义（(field_key, label) 列表，按 sort_order）：
+/// 先查分类专属行，无则按 contentKind 回退到服务端下发的哨行（fiction-default / real-default）；
+/// 两者皆无（未连接或服务端未下发）返回空，调用方按空定义降级渲染。
+pub(crate) fn archive_fields(ui: &Ui, category_id: &str) -> Vec<(String, String)> {
+    let pick = |rows: &[muse_core::CategoryField], cid: &str| -> Vec<(String, String)> {
+        let mut matched: Vec<&muse_core::CategoryField> = rows.iter().filter(|field| field.category_id == cid).collect();
+        matched.sort_by_key(|field| field.sort_order);
+        matched.into_iter().map(|field| (field.field_key.clone(), field.label.clone())).collect()
+    };
+    let rows = ui.category_fields.borrow();
+    let direct = pick(&rows, category_id);
+    if !direct.is_empty() { return direct; }
+    let sentinel = if category_kind(ui, category_id) == "fiction" { "fiction-default" } else { "real-default" };
+    pick(&rows, sentinel)
+}
+
+/// field_key → 素材档案列取值：与 muse_material 物理列一一对应（schema 映射，非业务字典）。
+fn archive_value<'a>(item: &'a muse_core::Material, key: &str) -> Option<&'a str> {
+    let value = match key {
+        "appearance" => item.appearance.as_ref(),
+        "personality" => item.personality.as_ref(),
+        "background" => item.background.as_ref(),
+        "abilities" => item.abilities.as_ref(),
+        "habits" => item.habits.as_ref(),
+        "relations" => item.relations.as_ref(),
+        "current_status" => item.current_status.as_ref(),
+        _ => None,
+    };
+    value.map(String::as_str)
 }
 
 /// 来自 bootstrap 的业务上限；连接成功前使用与历史版本一致的保守默认值。
@@ -119,10 +120,12 @@ pub(crate) fn archive_titles(ui: &Ui, id: &str) -> &'static [&'static str; 6] {
 pub(crate) struct Limits {
     pub(crate) max_categories: u32,
     pub(crate) max_count: u32,
+    /// 标签筛选数上限（V11，来自 draw.tags.max.count；0 = 服务端禁用标签筛选）。
+    pub(crate) max_tags: u32,
 }
 impl Default for Limits {
     fn default() -> Self {
-        Self { max_categories: 8, max_count: 20 }
+        Self { max_categories: 8, max_count: 20, max_tags: 8 }
     }
 }
 
@@ -138,6 +141,10 @@ pub(crate) struct Ui {
     pub(crate) count: gtk::SpinButton,
     pub(crate) format: gtk::DropDown,
     pub(crate) seed: gtk::Entry,
+    /// 标签筛选输入（V11）：逗号/顿号分隔多标签 AND 筛选；服务端 draw.tags.max.count=0 时禁用。
+    pub(crate) tag_filter: gtk::Entry,
+    /// 档案字段定义（V11）：服务端 muse_category_field 下发，驱动档案标题渲染。
+    pub(crate) category_fields: Rc<RefCell<Vec<muse_core::CategoryField>>>,
     pub(crate) status: gtk::Label,
     pub(crate) cards: gtk::Box,
     pub(crate) cards_grid: gtk::Grid,
@@ -416,7 +423,9 @@ pub fn build(app: &gtk::Application) {
     let format = gtk::DropDown::from_strings(&["Markdown", "JSON", "纯文本"]);
     let seed = gtk::Entry::new();
     seed.set_placeholder_text(Some("种子：留空随机，整数可复现")); seed.set_hexpand(true);
-    for row in [labeled("组合轮数", &count), labeled("输出格式", &format), labeled("种子", &seed)] {
+    let tag_filter = gtk::Entry::new();
+    tag_filter.set_placeholder_text(Some("标签筛选：逗号或顿号分隔，多标签取交集")); tag_filter.set_hexpand(true);
+    for row in [labeled("组合轮数", &count), labeled("输出格式", &format), labeled("种子", &seed), labeled("标签筛选", &tag_filter)] {
         row.set_spacing(8);
         config_body.append(&row);
     }
@@ -542,7 +551,7 @@ pub fn build(app: &gtk::Application) {
     let last_draw = Rc::new(RefCell::new(None));
     let scenes = Rc::new(RefCell::new(Vec::new()));
     let ui = Rc::new(Ui { window: window.clone(), server, token, category_flow, categories, catalog, limits,
-        count, format, seed, status, cards, cards_grid, cards_compact, card_area, layout: layout.clone(), output, last_draw, favorite: favorite.clone(), scenes, scene_flow,
+        count, format, seed, tag_filter, category_fields: Rc::new(RefCell::new(Vec::new())), status, cards, cards_grid, cards_compact, card_area, layout: layout.clone(), output, last_draw, favorite: favorite.clone(), scenes, scene_flow,
         active_purpose_id: Rc::new(RefCell::new(None)), purpose_revealer, purpose_project,
         pref_revealer, pref_purpose, pref_purpose_ids: Rc::new(RefCell::new(Vec::new())),
         pref_scope: pref_scope.clone(), pref_category: pref_category.clone(), pref_category_ids: Rc::new(RefCell::new(Vec::new())), pref_mode: pref_mode.clone(),
@@ -724,6 +733,14 @@ pub(crate) fn client(ui: &Ui) -> Result<MuseClient, String> {
 fn selected_categories(ui: &Ui) -> Vec<String> {
     ui.categories.borrow().iter().filter(|(_, button)| button.is_active()).map(|(id, _)| id.clone()).collect()
 }
+/// 标签筛选输入解析（V11）：逗号/顿号分隔，trim 去空；去重保序（同标签重复输入只生效一次）。
+fn parse_tag_filter(ui: &Ui) -> Vec<String> {
+    let mut tags: Vec<String> = Vec::new();
+    for tag in ui.tag_filter.text().split([',', '，', '、']).map(str::trim).filter(|tag| !tag.is_empty()) {
+        if !tags.iter().any(|existing| existing == tag) { tags.push(tag.to_string()); }
+    }
+    tags
+}
 /// 分类显示名：来自 bootstrap 的数据库分类；未知分类回退为 ID 本身。
 pub(crate) fn category_display(ui: &Ui, id: &str) -> String {
     ui.catalog.borrow().iter().find(|category| category.id == id)
@@ -741,27 +758,33 @@ pub(crate) fn category_kind(ui: &Ui, id: &str) -> String {
         .map(|category| if category.content_kind.is_empty() { "real".to_string() } else { category.content_kind.clone() })
         .unwrap_or_else(|| "real".to_string())
 }
-/// 档案分层展示：左边框轻量分组，逐行「标题 + 内容」；六档案按 contentKind 分流标题，
-/// 第七项「当前状态」未提供时显式标记（不与漏渲染混淆），无任何档案内容时不渲染整块。
+/// 档案分层展示：左边框轻量分组，逐行「标题 + 内容」；标题与顺序由服务端 category_fields 下发，
+/// 「当前状态」未提供时显式标记（不与漏渲染混淆），无任何档案内容时不渲染整块。
 fn append_archives(ui: &Ui, container: &gtk::Box, item: &muse_core::Material) {
-    let titles = archive_titles(ui, &item.category);
-    let values: [&Option<String>; 6] = [&item.appearance, &item.personality, &item.background, &item.abilities, &item.habits, &item.relations];
-    let mut pairs: Vec<(&str, &str, bool)> = titles.iter().copied().zip(values)
-        .filter_map(|(title, value)| value.as_deref().map(|text| (title, text, false)))
+    let fields = archive_fields(ui, &item.category);
+    let pairs: Vec<(String, String, bool)> = fields.iter()
+        .filter(|(key, _)| key.as_str() != "current_status")
+        .filter_map(|(key, label)| {
+            archive_value(item, key).map(str::trim).filter(|text| !text.is_empty())
+                .map(|text| (label.clone(), text.to_string(), false))
+        })
         .collect();
-    if pairs.is_empty() && item.current_status.as_deref().map(str::trim).filter(|text| !text.is_empty()).is_none() {
+    let status_row: Option<(String, String, bool)> = fields.iter().find(|(key, _)| key.as_str() == "current_status")
+        .map(|(_, label)| {
+            let provided = archive_value(item, "current_status").map(str::trim).filter(|text| !text.is_empty());
+            (label.clone(), provided.unwrap_or(UNPROVIDED_NOTE).to_string(), provided.is_none())
+        });
+    if pairs.is_empty() && status_row.is_none() {
         return;
     }
-    let status_text = item.current_status.as_deref().map(str::trim).filter(|text| !text.is_empty());
-    pairs.push((CURRENT_STATUS_TITLE, status_text.unwrap_or(UNPROVIDED_NOTE), status_text.is_none()));
     let archive_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
     archive_box.add_css_class("archive-block");
-    for (title, text, unprovided) in pairs {
+    for (title, text, unprovided) in pairs.into_iter().chain(status_row) {
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        let key = gtk::Label::new(Some(title));
+        let key = gtk::Label::new(Some(title.as_str()));
         key.add_css_class("archive-key"); key.set_width_chars(6); key.set_halign(gtk::Align::Start);
         key.set_valign(gtk::Align::Start);
-        let value = gtk::Label::new(Some(text));
+        let value = gtk::Label::new(Some(text.as_str()));
         if unprovided { value.add_css_class("dim-label"); }
         value.add_css_class("archive-value");
         value.set_wrap(true); value.set_xalign(0.0); value.set_hexpand(true); value.set_halign(gtk::Align::Start);
@@ -1167,6 +1190,7 @@ fn save_preference(ui: &Rc<Ui>) {
 /// 用 bootstrap 数据重建分类 chips 并应用业务上限。
 fn apply_bootstrap(ui: &Ui, bootstrap: &Bootstrap) {
     *ui.catalog.borrow_mut() = bootstrap.categories.clone();
+    *ui.category_fields.borrow_mut() = bootstrap.category_fields.clone();
     while let Some(child) = ui.category_flow.first_child() { ui.category_flow.remove(&child); }
     ui.categories.borrow_mut().clear();
     for (index, category) in bootstrap.categories.iter().enumerate() {
@@ -1191,9 +1215,19 @@ fn apply_bootstrap(ui: &Ui, bootstrap: &Bootstrap) {
     let max_count = bootstrap.settings.get("draw.count.max").copied().unwrap_or(20).max(1) as f64;
     ui.count.set_range(1.0, max_count);
     if ui.count.value() > max_count { ui.count.set_value(max_count); }
+    // 标签筛选（V11）：上限来自服务端 draw.tags.max.count；0 = 服务端禁用，输入框置灰并说明原因。
+    let max_tags = bootstrap.settings.get("draw.tags.max.count").copied().unwrap_or(0).max(0) as u32;
+    let tag_tooltip = if max_tags > 0 {
+        format!("多标签筛选取交集（同时具有全部标签）；最多 {max_tags} 个，逗号或顿号分隔。与抽卡目的互斥。")
+    } else {
+        "标签筛选已被服务端禁用（draw.tags.max.count = 0）。".to_string()
+    };
+    ui.tag_filter.set_sensitive(max_tags > 0);
+    ui.tag_filter.set_tooltip_text(Some(tag_tooltip.as_str()));
     *ui.limits.borrow_mut() = Limits {
         max_categories: bootstrap.settings.get("draw.categories.max").copied().unwrap_or(8).max(1) as u32,
         max_count: max_count as u32,
+        max_tags,
     };
 }
 fn connect_service(ui: &Rc<Ui>) {
@@ -1226,6 +1260,18 @@ fn draw_cards_with_seed(ui: &Ui, replay: Option<DrawResponse>, force_random: boo
     if let Err(error) = validate_draw(&categories, ui.count.value() as u32, limits.max_categories, limits.max_count) {
         ui.status.set_text(&error.to_string()); return;
     }
+    // 标签筛选（V11）：与抽卡目的互斥（目的词条组合已定池），超上限提前反馈（服务端同样校验）。
+    let tags = parse_tag_filter(ui);
+    if !tags.is_empty() {
+        if ui.active_purpose_id.borrow().is_some() {
+            ui.status.set_text("标签筛选与抽卡目的不能同时使用：请先清除所选目的，或清空标签筛选输入。");
+            return;
+        }
+        if tags.len() as u32 > limits.max_tags {
+            ui.status.set_text(&format!("标签筛选超出上限：最多 {} 个，当前 {} 个。", limits.max_tags, tags.len()));
+            return;
+        }
+    }
     let seed = if force_random {
         None
     } else if let Some(previous) = &replay {
@@ -1242,7 +1288,10 @@ fn draw_cards_with_seed(ui: &Ui, replay: Option<DrawResponse>, force_random: boo
         }
     };
     let request = DrawRequest {
-        categories, count: ui.count.value() as u32,
+        categories,
+        // 标签筛选（V11）：来自抽卡页输入，逗号/顿号分隔多标签 AND；与 purpose_id 互斥已在入口校验。
+        tags,
+        count: ui.count.value() as u32,
         format: replay.as_ref().map(|r| r.format).unwrap_or_else(|| selected_format(ui)),
         // 联网补全已从桌面端移除（用户 2026-12-01 决策）：请求恒为本地素材池，query 恒空。
         online: false,
@@ -1400,14 +1449,11 @@ fn item_text(ui: &Ui, item: &muse_core::Material) -> String {
     if !item.tags.is_empty() { text.push_str(&format!("\n  标签：{}", item.tags.join("、"))); }
     text.push_str(&format!("\n  来源：{}", item.source));
     if let Some(url) = &item.source_url { text.push_str(&format!("（{url}）")); }
-    let titles = archive_titles(ui, &item.category);
-    let values: [&Option<String>; 6] = [&item.appearance, &item.personality, &item.background, &item.abilities, &item.habits, &item.relations];
-    for (title, value) in titles.iter().copied().zip(values) {
-        let shown = value.as_deref().map(str::trim).filter(|text| !text.is_empty()).unwrap_or("未提供");
-        text.push_str(&format!("\n  {title}：{shown}"));
+    let titles = archive_fields(ui, &item.category);
+    for (key, label) in &titles {
+        let shown = archive_value(item, key).map(str::trim).filter(|text| !text.is_empty()).unwrap_or("未提供");
+        text.push_str(&format!("\n  {label}：{shown}"));
     }
-    let shown = item.current_status.as_deref().map(str::trim).filter(|text| !text.is_empty()).unwrap_or("未提供");
-    text.push_str(&format!("\n  {CURRENT_STATUS_TITLE}：{shown}"));
     text
 }
 fn group_text(ui: &Ui, group: &DrawGroup) -> String {

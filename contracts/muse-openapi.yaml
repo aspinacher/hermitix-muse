@@ -186,6 +186,41 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/muse/tags:
+    get:
+      summary: 列出全部结构化标签（跨所有者的结构定义；含 MERGED/DISABLED 行，读时归一由筛选逻辑处理）
+      responses:
+        "200": { $ref: "#/components/responses/Tags" }
+        "401": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    post:
+      summary: 新建标签（名称全局唯一，长度上限为设置 material.tag.max.length）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TagInput" }
+      responses:
+        "200": { $ref: "#/components/responses/TagItem" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/muse/tags/{id}:
+    post:
+      summary: 标签管理操作（query 参数 action = rename|merge|disable|restore；仅 ACTIVE 标签可执行）
+      description: >-
+        rename 需 query 参数 name；merge 需 query 参数 targetId（目标必须 ACTIVE，沿链防环；旧标签置 MERGED 并指向目标，
+        历史词条关联读时归一）；disable 置 DISABLED（不参与新筛选，历史响应保留原始标签文本）；restore 恢复 ACTIVE。
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: action, in: query, required: true, schema: { type: string, enum: [rename, merge, disable, restore] } }
+        - { name: name, in: query, required: false, schema: { type: string }, description: action=rename 时必填 }
+        - { name: targetId, in: query, required: false, schema: { type: string }, description: action=merge 时必填 }
+      responses:
+        "200": { $ref: "#/components/responses/TagItem" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/muse/materials/{id}:
     put:
       summary: 更新当前用户拥有的自定义素材，内置与联网素材不可修改
@@ -368,6 +403,24 @@ components:
               - $ref: "#/components/schemas/Envelope"
               - type: object
                 properties: { data: { type: array, items: { $ref: "#/components/schemas/Preference" } } }
+    TagItem:
+      description: 单个标签
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Envelope"
+              - type: object
+                properties: { data: { $ref: "#/components/schemas/Tag" } }
+    Tags:
+      description: 标签列表
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Envelope"
+              - type: object
+                properties: { data: { type: array, items: { $ref: "#/components/schemas/Tag" } } }
     Delete:
       description: 删除结果
       content:
@@ -468,9 +521,13 @@ components:
         contentKind: { type: string, enum: [real, fiction], example: fiction, description: "real=真实类（预埋/联网为主）；fiction=虚构类（预埋为主、素材池不足时可由本地词库回退生成）" }
     Bootstrap:
       type: object
-      description: 分类目录与业务上限；分类来自 muse_category 表，设置来自 muse_setting 表
+      description: 分类目录与业务上限；分类来自 muse_category 表，设置来自 muse_setting 表，档案字段定义来自 muse_category_field 表
       properties:
         categories: { type: array, items: { $ref: "#/components/schemas/Category" } }
+        categoryFields:
+          type: array
+          description: 分类档案字段定义（V11）：展示标题数据化，客户端按下发定义渲染，不再内置字段清单
+          items: { $ref: "#/components/schemas/CategoryField" }
         settings:
           type: object
           additionalProperties: { type: integer, format: int64 }
@@ -499,7 +556,7 @@ components:
     DrawRequest:
       type: object
       required: [count]
-      description: categories 与 purposeId 二选一；同时提供返回 400
+      description: categories 与 purposeId 二选一；同时提供返回 400。tags 仅可用于 categories 通道（与 purposeId 同时提供返回 400）
       properties:
         purposeId: { type: string, nullable: true, description: 抽卡目的 ID；提供后从该目的的词条组合抽取，分类由组合推导 }
         categories:
@@ -507,6 +564,11 @@ components:
           minItems: 1
           uniqueItems: true
           description: 取值以 /api/muse/bootstrap 返回的分类为准；上限为设置 draw.categories.max（默认 8），未知或停用分类返回 400
+        tags:
+          type: array
+          maxItems: 8
+          uniqueItems: true
+          description: 标签筛选（V11）：多标签为 AND 语义（素材需同时具有全部给定标签）；MERGED 标签读时归一到合并目标，DISABLED/未知标签返回 400；筛选后池为空返回 400，不静默回全池；数量上限为设置 draw.tags.max.count（默认 8，0=禁用标签筛选）
           items: { type: string }
         count: { type: integer, minimum: 1, default: 1, description: 抽卡轮数；上限为设置 draw.count.max（默认 20），每个已选分类每轮各抽一张 }
         format: { type: string, enum: [markdown, json, text], default: markdown }
@@ -628,6 +690,30 @@ components:
         boost: { type: number, minimum: 1.0, description: 仅 weight；命中词条倍率，默认 1.0，上限为设置 preference.weight.max（默认 10.0） }
         decay: { type: number, description: 仅 weight；未命中词条倍率，默认 1.0，下限为设置 preference.weight.min（默认 0.1） }
         cap: { type: number, description: 仅 weight；叠乘后单词条权重钳制上限，默认为设置 preference.cap.max（默认 100.0） }
+    Tag:
+      type: object
+      description: 结构化标签（V11）：跨所有者的结构定义；MERGED 行 mergedInto 指向存活标签，筛选时读时归一
+      properties:
+        id: { type: string }
+        name: { type: string }
+        status: { type: string, enum: [ACTIVE, MERGED, DISABLED] }
+        mergedInto: { type: string, nullable: true, description: 仅 MERGED 状态有值 }
+        createdAt: { type: string, format: date-time }
+    TagInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, description: 名称全局唯一（跨所有者）；长度上限为设置 material.tag.max.length（默认 24） }
+    CategoryField:
+      type: object
+      description: 分类档案字段定义（V11）：客户端按 (categoryId, fieldKey) 下发定义渲染档案标题
+      properties:
+        categoryId: { type: string, description: 分类 ID；fiction-default / real-default 为未知分类的回退哨行 }
+        fieldKey: { type: string, description: 对应素材档案列（appearance/personality/background/abilities/habits/relations/current_status） }
+        label: { type: string, description: 展示标题 }
+        fieldType: { type: string, enum: [text, longtext, date] }
+        sortOrder: { type: integer, description: 展示顺序（1 起） }
+        required: { type: boolean, description: 素材表单是否必填提示 }
     Preference:
       type: object
       properties:

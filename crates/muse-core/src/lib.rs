@@ -2,13 +2,47 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::collections::HashSet;
 
-/// 分类与业务配置全部来自服务端 /api/muse/bootstrap（数据库 muse_category / muse_setting），
-/// 客户端不再持有固定分类常量、标签映射和业务上限。
+/// 分类与业务配置全部来自服务端 /api/muse/bootstrap（数据库 muse_category / muse_setting /
+/// muse_category_field），客户端不再持有固定分类常量、标签映射、档案字段清单和业务上限。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Bootstrap {
     pub categories: Vec<Category>,
+    /// 分类档案字段定义（V11）：展示标题数据化，客户端按下发定义渲染。
+    #[serde(default)]
+    pub category_fields: Vec<CategoryField>,
     pub settings: HashMap<String, i64>,
+}
+
+/// 分类档案字段定义行：categoryId 为 fiction-default / real-default 时是未知分类的回退哨行。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CategoryField {
+    pub category_id: String,
+    pub field_key: String,
+    pub label: String,
+    pub field_type: String,
+    pub sort_order: u32,
+    #[serde(default)]
+    pub required: bool,
+}
+
+/// 结构化标签（V11）：跨所有者的结构定义；MERGED 时 merged_into 指向存活标签，筛选读时归一。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tag {
+    pub id: String,
+    pub name: String,
+    pub status: String,
+    pub merged_into: Option<String>,
+    #[serde(default)]
+    pub created_at: Option<String>,
+}
+
+/// 标签创建/改名入参（V11）。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TagInput {
+    pub name: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -87,6 +121,9 @@ pub struct DrawGroup {
 pub struct DrawRequest {
     #[serde(default)]
     pub categories: Vec<String>,
+    /// 标签筛选（V11）：多标签 AND 语义；空/缺省 = 不筛选；与 purpose_id 互斥。
+    #[serde(default)]
+    pub tags: Vec<String>,
     pub count: u32,
     pub format: OutputFormat,
     pub online: bool,

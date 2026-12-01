@@ -1,4 +1,4 @@
-use muse_core::{Bootstrap, Category, DeleteResponse, DrawRequest, DrawResponse, HistoryPatch, Material, MaterialInput, Preference, PreferenceInput, Project, ProjectInput, Purpose, PurposeInput, RefreshRequest, RefreshResponse};
+use muse_core::{Bootstrap, Category, DeleteResponse, DrawRequest, DrawResponse, HistoryPatch, Material, MaterialInput, Preference, PreferenceInput, Project, ProjectInput, Purpose, PurposeInput, RefreshRequest, RefreshResponse, Tag, TagInput};
 use reqwest::blocking::{Client, RequestBuilder};
 use reqwest::{Method, StatusCode};
 use serde::de::DeserializeOwned;
@@ -90,6 +90,18 @@ impl MuseClient {
     pub fn delete_preference(&self, id: &str) -> Result<DeleteResponse, MuseClientError> {
         self.delete(&format!("/api/muse/preferences/{id}"))
     }
+    /// 全部结构化标签（含 MERGED/DISABLED 行；读时归一由服务端筛选逻辑处理）。
+    pub fn tags(&self) -> Result<Vec<Tag>, MuseClientError> { self.get("/api/muse/tags") }
+    pub fn create_tag(&self, input: &TagInput) -> Result<Tag, MuseClientError> {
+        self.post("/api/muse/tags", input)
+    }
+    /// 标签管理操作：action = rename|merge|disable|restore（rename 需 name，merge 需 target_id）。
+    pub fn tag_action(&self, id: &str, action: &str, name: Option<&str>, target_id: Option<&str>) -> Result<Tag, MuseClientError> {
+        let mut url = format!("/api/muse/tags/{id}?action={}", url_component(action));
+        if let Some(value) = name { url.push_str(&format!("&name={}", url_component(value))); }
+        if let Some(value) = target_id { url.push_str(&format!("&targetId={}", url_component(value))); }
+        self.post_empty(&url)
+    }
     pub fn refresh(&self, request: &RefreshRequest) -> Result<RefreshResponse, MuseClientError> {
         self.post("/api/muse/materials/refresh", request)
     }
@@ -120,6 +132,9 @@ impl MuseClient {
     }
     fn post<T: DeserializeOwned, B: Serialize>(&self, path: &str, body: &B) -> Result<T, MuseClientError> {
         self.send(self.http.request(Method::POST, self.url(path)), Some(body))
+    }
+    fn post_empty<T: DeserializeOwned>(&self, path: &str) -> Result<T, MuseClientError> {
+        self.send(self.http.request(Method::POST, self.url(path)), None::<&()>)
     }
     fn put<T: DeserializeOwned, B: Serialize>(&self, path: &str, body: &B) -> Result<T, MuseClientError> {
         self.send(self.http.request(Method::PUT, self.url(path)), Some(body))
@@ -200,7 +215,7 @@ mod tests {
         });
         let client = MuseClient::new(format!("http://127.0.0.1:{port}/"), "token").unwrap();
         let response = client.draw(&DrawRequest {
-            categories: vec!["character".into()], count: 1, format: OutputFormat::Json,
+            categories: vec!["character".into()], tags: Vec::new(), count: 1, format: OutputFormat::Json,
             online: false, query: None, seed: Some(42), purpose_id: None, preference_ids: None,
         }).unwrap();
         assert_eq!(response.seed, 42);

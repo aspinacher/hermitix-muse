@@ -57,6 +57,7 @@ public final class MuseHttpServer implements AutoCloseable {
             "/api/muse/draws", Set.of("GET", "POST"),
             "/api/muse/purposes", Set.of("GET", "POST"),
             "/api/muse/preferences", Set.of("GET", "POST"),
+            "/api/muse/tags", Set.of("GET", "POST"),
             "/api/muse/projects", Set.of("GET", "POST"));
     private final String host;
     private final int requestedPort;
@@ -283,6 +284,26 @@ public final class MuseHttpServer implements AutoCloseable {
                 service.deletePreference(id, "local");
                 return success(Map.of("id", id, "deleted", true), traceId);
             }
+            if ("GET".equals(method) && "/api/muse/tags".equals(path)) {
+                return success(service.tags("local"), traceId);
+            }
+            if ("POST".equals(method) && "/api/muse/tags".equals(path)) {
+                Map<String, Object> payload = json.readValue(body(request), new TypeReference<Map<String, Object>>() { });
+                return success(service.createTag((String) payload.get("name"), "local"), traceId);
+            }
+            if ("POST".equals(method) && path.startsWith("/api/muse/tags/")) {
+                String id = singlePathSegment(path, "/api/muse/tags/", "标签不存在");
+                String action = parameter(query, "action", "");
+                if ("rename".equals(action)) {
+                    return success(service.renameTag(id, parameter(query, "name", null), "local"), traceId);
+                }
+                if ("merge".equals(action)) {
+                    return success(service.mergeTag(id, parameter(query, "targetId", null), "local"), traceId);
+                }
+                if ("disable".equals(action)) { return success(service.disableTag(id, "local"), traceId); }
+                if ("restore".equals(action)) { return success(service.restoreTag(id, "local"), traceId); }
+                throw new IllegalArgumentException("不支持的标签操作: " + action);
+            }
             if ("POST".equals(method) && "/api/muse/draws".equals(path)) {
                 MuseDrawRequest payload = json.readValue(body(request), MuseDrawRequest.class);
                 return success(service.draw(payload, "local"), traceId);
@@ -335,6 +356,7 @@ public final class MuseHttpServer implements AutoCloseable {
         if (path.startsWith("/api/muse/draws/")) return Set.of("GET", "PATCH", "DELETE");
         if (path.startsWith("/api/muse/purposes/")) return Set.of("PUT", "DELETE");
         if (path.startsWith("/api/muse/preferences/")) return Set.of("PUT", "DELETE");
+        if (path.startsWith("/api/muse/tags/")) return Set.of("POST");
         if (path.startsWith("/api/muse/projects/")) return Set.of("PUT", "POST");
         return null;
     }

@@ -130,7 +130,7 @@ class PreferenceTest {
     @Test void whitelistRestrictsPoolAndRejectsInsufficientStrictly() {
         List<String> two = termIds("character", 2);
         String id = String.valueOf(createWhitelist(two).get("id"));
-        MuseDrawResult result = service.draw(new MuseDrawRequest(null, 2, "json", false, null, 1L, purposeId, null), "local");
+        MuseDrawResult result = service.draw(new MuseDrawRequest(null, null, 2, "json", false, null, 1L, purposeId, null), "local");
         Set<String> allowed = new HashSet<>(two);
         for (var group : result.groups()) {
             for (var item : group.items()) assertTrue(allowed.contains(item.getId()),
@@ -145,7 +145,7 @@ class PreferenceTest {
                 "whitelist", entries(List.of(two.get(0))),
                 new MusePreferenceInput.Params(true, null, null, null, null), true, 0, null), "local");
         IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
-                () -> service.draw(new MuseDrawRequest(null, 2, "json", false, null, 1L, purposeId, null), "local"));
+                () -> service.draw(new MuseDrawRequest(null, null, 2, "json", false, null, 1L, purposeId, null), "local"));
         assertTrue(failure.getMessage().contains("反派白名单") && failure.getMessage().contains("不足"), failure.getMessage());
     }
 
@@ -154,7 +154,7 @@ class PreferenceTest {
         service.createPreference(new MusePreferenceInput(purposeId, "宽松白名单", "category", "character",
                 "whitelist", entries(List.of(id)), new MusePreferenceInput.Params(false, null, null, null, null),
                 true, 0, null), "local");
-        MuseDrawResult result = service.draw(new MuseDrawRequest(null, 3, "json", false, null, 5L, purposeId, null), "local");
+        MuseDrawResult result = service.draw(new MuseDrawRequest(null, null, 3, "json", false, null, 5L, purposeId, null), "local");
         assertEquals(3, result.groups().size());
         assertEquals("ignored", result.appliedPreferences().get(0).get("effect"));
         assertTrue(result.warnings().stream().anyMatch(warning -> warning.contains("宽松白名单")), result.warnings().toString());
@@ -164,7 +164,7 @@ class PreferenceTest {
         List<String> excluded = termIds("character", 3);
         service.createPreference(new MusePreferenceInput("*", "排除卡组", "global", null, "exclude",
                 entries(excluded), new MusePreferenceInput.Params(true, null, null, null, null), true, 0, null), "local");
-        MuseDrawResult result = service.draw(new MuseDrawRequest(List.of("character"), 5, "json", false, null, 7L, null, null), "local");
+        MuseDrawResult result = service.draw(new MuseDrawRequest(List.of("character"), null, 5, "json", false, null, 7L, null, null), "local");
         Set<String> banned = new HashSet<>(excluded);
         for (var group : result.groups()) {
             for (var item : group.items()) assertFalse(banned.contains(item.getId()),
@@ -178,7 +178,7 @@ class PreferenceTest {
         service.createPreference(new MusePreferenceInput("*", "主角加权", "global", null, "weight",
                 entries(List.of(boosted)), new MusePreferenceInput.Params(null, null, 5.0, 0.2, null), true, 0, null), "local");
         // 同种子可复现
-        MuseDrawRequest request = new MuseDrawRequest(List.of("character"), 1, "json", false, null, 9L, null, null);
+        MuseDrawRequest request = new MuseDrawRequest(List.of("character"), null, 1, "json", false, null, 9L, null, null);
         MuseDrawResult first = service.draw(request, "local");
         MuseDrawResult second = service.draw(request, "local");
         assertEquals(first.groups(), second.groups());
@@ -187,7 +187,7 @@ class PreferenceTest {
         // 加权分布：固定熵源连抽 300 次，boosted 词条出现次数显著高于均匀基线（约 300/池大小）
         int appearances = 0;
         for (int index = 0; index < 300; index++) {
-            MuseDrawResult draw = service.draw(new MuseDrawRequest(List.of("character"), 1, "json", false, null, null, null, null), "local");
+            MuseDrawResult draw = service.draw(new MuseDrawRequest(List.of("character"), null, 1, "json", false, null, null, null, null), "local");
             if (boosted.equals(draw.groups().get(0).items().get(0).getId())) appearances++;
         }
         int poolSize = service.allMaterials("character", "local").size();
@@ -200,7 +200,7 @@ class PreferenceTest {
         String id = termIds("character", 1).get(0);
         service.createPreference(new MusePreferenceInput("*", "无效权重", "global", null, "weight",
                 entries(List.of(id)), new MusePreferenceInput.Params(null, null, 1.0, 1.0, null), true, 0, null), "local");
-        MuseDrawResult withPref = service.draw(new MuseDrawRequest(List.of("character"), 2, "json", false, null, 11L, null, null), "local");
+        MuseDrawResult withPref = service.draw(new MuseDrawRequest(List.of("character"), null, 2, "json", false, null, 11L, null, null), "local");
         assertEquals(MuseService.DRAW_ALGORITHM, withPref.algorithm(), "全倍率=1 应回落均匀快路径");
         assertEquals("no-op", withPref.appliedPreferences().get(0).get("effect"));
         assertEquals(List.of(), withPref.warnings());
@@ -215,18 +215,18 @@ class PreferenceTest {
                 entries(termIds("weapon", 1)), new MusePreferenceInput.Params(true, null, null, null, null),
                 true, 0, null), "local");
         // 显式只生效加权A：排除B 不出现于 appliedPreferences
-        MuseDrawResult narrowed = service.draw(new MuseDrawRequest(List.of("character"), 1, "json", false, null, 13L,
+        MuseDrawResult narrowed = service.draw(new MuseDrawRequest(List.of("character"), null, 1, "json", false, null, 13L,
                 null, List.of(String.valueOf(keep.get("id")))), "local");
         assertEquals(1, narrowed.appliedPreferences().size());
         assertEquals("加权A", narrowed.appliedPreferences().get(0).get("name"));
         // 空列表 = 显式不带任何偏好
-        MuseDrawResult none = service.draw(new MuseDrawRequest(List.of("character"), 1, "json", false, null, 13L,
+        MuseDrawResult none = service.draw(new MuseDrawRequest(List.of("character"), null, 1, "json", false, null, 13L,
                 null, List.of()), "local");
         assertEquals(MuseService.DRAW_ALGORITHM, none.algorithm());
         assertTrue(none.appliedPreferences().isEmpty());
         // 不存在/不适用 → 400 反枚举
         assertThrows(IllegalArgumentException.class, () -> service.draw(new MuseDrawRequest(
-                List.of("character"), 1, "json", false, null, 13L, null, List.of("missing-pref")), "local"));
+                List.of("character"), null, 1, "json", false, null, 13L, null, List.of("missing-pref")), "local"));
     }
 
     @Test void updateAndDeletePreferenceRoundTrip() {
@@ -244,13 +244,13 @@ class PreferenceTest {
 
     @Test void prefSnapshotRecordedInHistory() {
         createWhitelist(termIds("character", 2));
-        MuseDrawResult result = service.draw(new MuseDrawRequest(null, 2, "json", false, null, 15L, purposeId, null), "local");
+        MuseDrawResult result = service.draw(new MuseDrawRequest(null, null, 2, "json", false, null, 15L, purposeId, null), "local");
         Map<String, Object> history = service.historyItem(result.id(), "local");
         @SuppressWarnings("unchecked") Map<String, Object> snapshot = (Map<String, Object>) history.get("prefSnapshot");
         assertNotNull(snapshot, "生效偏好必须写入快照");
         assertEquals(1, ((List<?>) snapshot.get("preferences")).size());
         // 无偏好路径不留快照
-        MuseDrawResult plain = service.draw(new MuseDrawRequest(List.of("plant"), 1, "json", false, null, 15L, null, null), "local");
+        MuseDrawResult plain = service.draw(new MuseDrawRequest(List.of("plant"), null, 1, "json", false, null, 15L, null, null), "local");
         assertNull(service.historyItem(plain.id(), "local").get("prefSnapshot"));
     }
 }

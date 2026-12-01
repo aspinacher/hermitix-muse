@@ -14,17 +14,15 @@ struct LibraryUi {
     name: gtk::Entry,
     summary: gtk::TextView,
     tags: gtk::Entry,
-    /// 档案输入行（六档案 + 当前状态共 7 行）：标题随所选分类变化，切换分类时整组重建。
+    /// 档案输入行（field_key, label, Entry)：标题与顺序随所选分类、来自服务端 category_fields 下发，
+    /// 切换分类时整组重建；读写按 field_key 索引，不依赖行位置。
     archive_box: gtk::Box,
-    archives: Rc<RefCell<Vec<(String, gtk::Entry)>>>,
+    archives: Rc<RefCell<Vec<(String, String, gtk::Entry)>>>,
     selected: Rc<RefCell<Option<String>>>,
     /// 已应用过的分类下拉标签：与 catalog 一致时跳过重建，避免 set_model 触发多余的选中通知。
     catalog_labels: Rc<RefCell<Vec<String>>>,
     status: gtk::Label,
 }
-
-/// 第七档案「当前状态」为用户自填字段：留空即「未提供」，系统不会代填。
-const CURRENT_STATUS_FIELD: (&str, &str) = ("当前状态", "当前状态 / 现状（留空即未提供）");
 
 thread_local! {
     /// 词条管理页实例：页面常驻主页面栈，进入页面时刷新（重建分类下拉 + 重载列表）。
@@ -187,13 +185,13 @@ fn add_material_row(library: &LibraryUi, item: Material) {
                 library.name.set_text(&item.name);
                 library.summary.buffer().set_text(&item.summary);
                 library.tags.set_text(&item.tags.join(","));
-                set_archive_text(&library, 0, &item.appearance);
-                set_archive_text(&library, 1, &item.personality);
-                set_archive_text(&library, 2, &item.background);
-                set_archive_text(&library, 3, &item.abilities);
-                set_archive_text(&library, 4, &item.habits);
-                set_archive_text(&library, 5, &item.relations);
-                set_archive_text(&library, 6, &item.current_status);
+                set_archive_text(&library, "appearance", &item.appearance);
+                set_archive_text(&library, "personality", &item.personality);
+                set_archive_text(&library, "background", &item.background);
+                set_archive_text(&library, "abilities", &item.abilities);
+                set_archive_text(&library, "habits", &item.habits);
+                set_archive_text(&library, "relations", &item.relations);
+                set_archive_text(&library, "current_status", &item.current_status);
                 library.status.set_text("正在编辑自定义素材；保存将更新原记录。");
             }
         });
@@ -231,26 +229,26 @@ fn input_from(library: &LibraryUi) -> MaterialInput {
         name: library.name.text().trim().to_string(),
         summary: summary.text(&summary.start_iter(), &summary.end_iter(), false).trim().to_string(),
         tags: tags.split(',').map(str::trim).filter(|tag| !tag.is_empty()).map(str::to_string).collect(),
-        appearance: archive_text(&library, 0),
-        personality: archive_text(&library, 1),
-        background: archive_text(&library, 2),
-        abilities: archive_text(&library, 3),
-        habits: archive_text(&library, 4),
-        relations: archive_text(&library, 5),
-        current_status: archive_text(&library, 6),
+        appearance: archive_text(&library, "appearance"),
+        personality: archive_text(&library, "personality"),
+        background: archive_text(&library, "background"),
+        abilities: archive_text(&library, "abilities"),
+        habits: archive_text(&library, "habits"),
+        relations: archive_text(&library, "relations"),
+        current_status: archive_text(&library, "current_status"),
     }
 }
-/// 按当前所选分类重建档案输入行（六档案标题来自 ui::archive_titles + 第七项「当前状态」）。
+/// 按当前所选分类重建档案输入行：标题与顺序来自服务端 category_fields（ui::archive_fields），
+/// 「当前状态」hint 为用户自填说明（留空即未提供，系统不会代填）。
 /// 切换分类、打开页面时调用；重建会清空已填内容（分类语义已变，旧内容不可移植）。
 fn rebuild_archive_rows(library: &LibraryUi) {
     while let Some(child) = library.archive_box.first_child() { library.archive_box.remove(&child); }
-    let mut rows: Vec<(String, gtk::Entry)> = Vec::with_capacity(7);
+    let mut rows: Vec<(String, String, gtk::Entry)> = Vec::new();
     let category_id = selected_category(library);
-    for title in crate::ui::archive_titles(&library.root, &category_id).iter().copied() {
-        rows.push((title.to_string(), archive_entry_row(library, title, title)));
+    for (field_key, label) in crate::ui::archive_fields(&library.root, &category_id) {
+        let hint = if field_key == "current_status" { "当前状态 / 现状（留空即未提供）" } else { label.as_str() };
+        rows.push((field_key, label.clone(), archive_entry_row(library, &label, hint)));
     }
-    let (status_title, status_hint) = CURRENT_STATUS_FIELD;
-    rows.push((status_title.to_string(), archive_entry_row(library, status_title, status_hint)));
     *library.archives.borrow_mut() = rows;
 }
 fn archive_entry_row(library: &LibraryUi, title: &str, hint: &str) -> gtk::Entry {
@@ -262,20 +260,21 @@ fn archive_entry_row(library: &LibraryUi, title: &str, hint: &str) -> gtk::Entry
     library.archive_box.append(&row);
     entry
 }
-/// 档案输入框按固定顺序返回（六档案 + 当前状态）；空串归一为 None（服务端视为不更新）。
-fn archive_text(library: &LibraryUi, index: usize) -> Option<String> {
-    let text = library.archives.borrow().get(index)?.1.text().trim().to_string();
+/// 档案输入框按 field_key 返回；空串归一为 None（服务端视为不更新）。
+fn archive_text(library: &LibraryUi, field_key: &str) -> Option<String> {
+    let text = library.archives.borrow().iter().find(|(key, _, _)| key == field_key)
+        .map(|(_, _, entry)| entry.text().trim().to_string())?;
     (!text.is_empty()).then_some(text)
 }
-fn set_archive_text(library: &LibraryUi, index: usize, value: &Option<String>) {
-    if let Some((_, entry)) = library.archives.borrow().get(index) {
+fn set_archive_text(library: &LibraryUi, field_key: &str, value: &Option<String>) {
+    if let Some((_, _, entry)) = library.archives.borrow().iter().find(|(key, _, _)| key == field_key) {
         entry.set_text(value.as_deref().unwrap_or(""));
     }
 }
 fn clear_form(library: &LibraryUi) {
     *library.selected.borrow_mut() = None;
     library.name.set_text(""); library.summary.buffer().set_text(""); library.tags.set_text("");
-    for (_, entry) in library.archives.borrow().iter() { entry.set_text(""); }
+    for (_, _, entry) in library.archives.borrow().iter() { entry.set_text(""); }
     library.status.set_text("已清空表单，将创建新素材。");
 }
 /// 分类下拉与 catalog 顺序一一对应；catalog 为空（未连接）时下拉保持占位，由服务端返回全部素材。

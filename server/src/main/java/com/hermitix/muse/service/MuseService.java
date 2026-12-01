@@ -5,11 +5,15 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.hermitix.muse.mapper.MuseDrawMapper;
+import com.hermitix.muse.mapper.MuseCategoryFieldMapper;
 import com.hermitix.muse.mapper.MuseMaterialMapper;
+import com.hermitix.muse.mapper.MuseMaterialTagMapper;
 import com.hermitix.muse.mapper.MusePreferenceMapper;
 import com.hermitix.muse.mapper.MusePurposeMapper;
 import com.hermitix.muse.mapper.MuseProjectMapper;
+import com.hermitix.muse.mapper.MuseTagMapper;
 import com.hermitix.muse.model.MuseCategory;
+import com.hermitix.muse.model.MuseCategoryField;
 import com.hermitix.muse.model.MuseDraw;
 import com.hermitix.muse.model.MuseDrawGroup;
 import com.hermitix.muse.model.MuseDrawRequest;
@@ -22,6 +26,7 @@ import com.hermitix.muse.model.MusePurpose;
 import com.hermitix.muse.model.MusePurposeInput;
 import com.hermitix.muse.model.MuseProject;
 import com.hermitix.muse.model.MuseProjectInput;
+import com.hermitix.muse.model.MuseTag;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -81,7 +86,8 @@ public final class MuseService implements AutoCloseable {
         this.online = online;
         this.entropy = entropy;
         this.json = json;
-        this.generation = new MuseGenerationService(repository);
+        this.generation = new MuseGenerationService(repository,
+                material -> syncMaterialTags(material.getId(), material.getTags()));
         this.executor = Executors.newVirtualThreadPerTaskExecutor();
     }
 
@@ -104,12 +110,24 @@ public final class MuseService implements AutoCloseable {
         return result;
     }
 
-    /** 桌面端启动元数据：数据库分类列表 + 全部业务配置（键 → 当前值）。 */
+    /** 桌面端启动元数据：数据库分类列表 + 全部业务配置（键 → 当前值）+ 分类档案字段定义（V11）。 */
     public Map<String, Object> bootstrap(String userId) {
         normalizeUser(userId);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("categories", categories(userId));
         result.put("settings", catalog.settings());
+        List<Map<String, Object>> fields = new ArrayList<>();
+        for (MuseCategoryField field : repository.mapper(MuseCategoryFieldMapper.class).listAll()) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("categoryId", field.getCategoryId());
+            item.put("fieldKey", field.getFieldKey());
+            item.put("label", field.getLabel());
+            item.put("fieldType", field.getFieldType());
+            item.put("sortOrder", field.getSortOrder());
+            item.put("required", field.isRequired());
+            fields.add(item);
+        }
+        result.put("categoryFields", fields);
         return result;
     }
 
@@ -142,6 +160,7 @@ public final class MuseService implements AutoCloseable {
             if (isDuplicateKey(failure)) throw new IllegalArgumentException("同一分类已存在同名素材: " + material.getName());
             throw failure;
         }
+        syncMaterialTags(material.getId(), material.getTags());
         return material;
     }
 
@@ -162,6 +181,7 @@ public final class MuseService implements AutoCloseable {
             throw failure;
         }
         if (affected != 1) throw new IllegalArgumentException("自定义素材不存在或无权修改: " + id);
+        syncMaterialTags(updated.getId(), updated.getTags());
         return updated;
     }
 
@@ -542,6 +562,218 @@ public final class MuseService implements AutoCloseable {
         }
     }
 
+    // ---- 标签管理（V11）：结构化标签列表/创建/改名/合并/停用 + 素材写入同步 + 抽卡筛选解析 ----
+
+    /** 标签列表：标签是结构定义（跨所有者共享），无 owner 维度；数量上限来自 muse_setting。 */
+    public List<MuseTag> tags(String userId) {
+        normalizeUser(userId);
+        return repository.mapper(MuseTagMapper.class).list(setting("tag.list.limit.max"));
+    }
+
+    public MuseTag createTag(String name, String userId) {
+        normalizeUser(userId);
+        String clean = validatedTagName(name);
+        MuseTagMapper mapper = repository.mapper(MuseTagMapper.class);
+        if (mapper.findByName(clean) != null) throw new IllegalArgumentException("已存在同名标签: " + clean);
+        MuseTag tag = new MuseTag();
+        tag.setId(UUID.randomUUID().toString());
+        tag.setName(clean);
+        tag.setStatus(MuseTagMapper.STATUS_ACTIVE);
+        tag.setCreatedAt(LocalDateTime.now());
+        try {
+            mapper.insert(tag);
+        } catch (RuntimeException failure) {
+            if (isDuplicateKey(failure)) throw new IllegalArgumentException("已存在同名标签: " + clean);
+            throw failure;
+        }
+        return tag;
+    }
+
+    public MuseTag renameTag(String id, String name, String userId) {
+        normalizeUser(userId);
+        requireLiveTag(id);
+        String clean = validatedTagName(name);
+        MuseTagMapper mapper = repository.mapper(MuseTagMapper.class);
+        try {
+            if (mapper.updateName(id.trim(), clean) != 1) throw new IllegalArgumentException("标签不存在: " + id);
+        } catch (RuntimeException failure) {
+            if (isDuplicateKey(failure)) throw new IllegalArgumentException("已存在同名标签: " + clean);
+            throw failure;
+        }
+        return mapper.findById(id.trim());
+    }
+
+    /** 合并：A 并入 B（A 置 MERGED 指向 B；B 必须 ACTIVE；沿链防环）。历史关联不物理迁移，读时归一。 */
+    public MuseTag mergeTag(String id, String targetId, String userId) {
+        normalizeUser(userId);
+        MuseTag source = requireLiveTag(id);
+        if (targetId == null || targetId.isBlank()) throw new IllegalArgumentException("合并目标标签 ID 不能为空");
+        MuseTagMapper mapper = repository.mapper(MuseTagMapper.class);
+        MuseTag target = mapper.findById(targetId.trim());
+        if (target == null) throw new IllegalArgumentException("合并目标标签不存在: " + targetId);
+        if (source.getId().equals(target.getId())) throw new IllegalArgumentException("标签不能合并到自身");
+        if (!MuseTagMapper.STATUS_ACTIVE.equals(target.getStatus())) {
+            throw new IllegalArgumentException("合并目标标签必须处于启用状态");
+        }
+        MuseTag cursor = target;
+        int hops = 0;
+        while (MuseTagMapper.STATUS_MERGED.equals(cursor.getStatus())) {
+            if (++hops > 8 || cursor.getMergedInto() == null) throw new IllegalArgumentException("合并目标标签链异常");
+            if (cursor.getMergedInto().equals(source.getId())) throw new IllegalArgumentException("合并会形成环路");
+            cursor = mapper.findById(cursor.getMergedInto());
+            if (cursor == null) throw new IllegalArgumentException("合并目标标签链缺失");
+        }
+        mapper.updateStatus(source.getId(), MuseTagMapper.STATUS_MERGED, target.getId());
+        return mapper.findById(source.getId());
+    }
+
+    public MuseTag disableTag(String id, String userId) {
+        normalizeUser(userId);
+        requireLiveTag(id);
+        repository.mapper(MuseTagMapper.class).updateStatus(id.trim(), MuseTagMapper.STATUS_DISABLED, null);
+        return repository.mapper(MuseTagMapper.class).findById(id.trim());
+    }
+
+    public MuseTag restoreTag(String id, String userId) {
+        normalizeUser(userId);
+        requireTag(id);
+        repository.mapper(MuseTagMapper.class).updateStatus(id.trim(), MuseTagMapper.STATUS_ACTIVE, null);
+        return repository.mapper(MuseTagMapper.class).findById(id.trim());
+    }
+
+    private MuseTag requireTag(String id) {
+        if (id == null || id.isBlank()) throw new IllegalArgumentException("标签 ID 不能为空");
+        MuseTag tag = repository.mapper(MuseTagMapper.class).findById(id.trim());
+        if (tag == null) throw new IllegalArgumentException("标签不存在: " + id);
+        return tag;
+    }
+
+    /** 仅 ACTIVE 标签可改名/合并/停用：MERGED 行是历史归一指针，DISABLED 行已退出新语义。 */
+    private MuseTag requireLiveTag(String id) {
+        MuseTag tag = requireTag(id);
+        if (!MuseTagMapper.STATUS_ACTIVE.equals(tag.getStatus())) {
+            throw new IllegalArgumentException("仅启用状态的标签可执行该操作: " + tag.getName());
+        }
+        return tag;
+    }
+
+    private String validatedTagName(String raw) {
+        int max = setting("material.tag.max.length");
+        String name = raw == null ? "" : raw.trim();
+        if (name.isEmpty() || name.length() > max) {
+            throw new IllegalArgumentException("标签名必须为 1～" + max + " 个字符");
+        }
+        return name;
+    }
+
+    /**
+     * 素材写入后的标签同步（V11）：冗余 tags 逗号串保持投影不变，同时落 muse_tag + muse_material_tag。
+     * 三条写入路径统一走此方法（自定义素材/联网缓存/回退生成）；超长或空标签跳过，不阻断素材写入。
+     */
+    private void syncMaterialTags(String materialId, String tagsCsv) {
+        if (materialId == null || materialId.isBlank()) return;
+        MuseMaterialTagMapper linkMapper = repository.mapper(MuseMaterialTagMapper.class);
+        linkMapper.deleteByMaterialId(materialId);
+        if (tagsCsv == null || tagsCsv.isBlank()) return;
+        int maxLen = setting("material.tag.max.length");
+        Set<String> seen = new HashSet<>();
+        for (String raw : tagsCsv.split(",")) {
+            String tag = raw == null ? "" : raw.trim();
+            if (tag.isEmpty() || tag.length() > maxLen || !seen.add(tag.toLowerCase(Locale.ROOT))) continue;
+            linkMapper.insert(materialId, ensureTagRowId(tag));
+        }
+    }
+
+    /** 按名称取标签 id，不存在则注册（系统写入路径复用任何状态的现行，写入不被标签状态阻断）。 */
+    private String ensureTagRowId(String name) {
+        MuseTagMapper mapper = repository.mapper(MuseTagMapper.class);
+        MuseTag existing = mapper.findByName(name);
+        if (existing != null) return existing.getId();
+        MuseTag tag = new MuseTag();
+        tag.setId(UUID.randomUUID().toString());
+        tag.setName(name);
+        tag.setStatus(MuseTagMapper.STATUS_ACTIVE);
+        tag.setCreatedAt(LocalDateTime.now());
+        try {
+            mapper.insert(tag);
+        } catch (RuntimeException failure) {
+            if (isDuplicateKey(failure)) {
+                MuseTag raced = mapper.findByName(name);
+                if (raced != null) return raced.getId();
+            }
+            throw failure;
+        }
+        return tag.getId();
+    }
+
+    /**
+     * 抽卡标签筛选解析：每个筛选名 → 归一 id 组（存活标签 + 沿链归入它的全部历史 id）。
+     * 关联行不物理迁移（默认口径）：筛选新名必须命中已合并旧名的存量素材，
+     * 因此按「整组 id」查关联取并集，组间再取交集（AND）。缺失/DISABLED 明确拒绝，不静默全池。
+     */
+    private List<Set<String>> resolveTagFilterGroups(List<String> names) {
+        if (names == null || names.isEmpty()) return List.of();
+        int max = setting("draw.tags.max.count");
+        if (max <= 0) throw new IllegalArgumentException("标签筛选未启用");
+        if (names.size() > max) throw new IllegalArgumentException("标签筛选最多 " + max + " 个");
+        MuseTagMapper mapper = repository.mapper(MuseTagMapper.class);
+        List<MuseTag> all = mapper.list(setting("tag.list.limit.max"));
+        List<Set<String>> groups = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (String raw : names) {
+            String name = raw == null ? "" : raw.trim();
+            if (name.isEmpty() || !seen.add(name.toLowerCase(Locale.ROOT))) continue;
+            MuseTag tag = all.stream().filter(item -> item.getName().equals(name)).findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException("标签不存在: " + name));
+            int hops = 0;
+            while (MuseTagMapper.STATUS_MERGED.equals(tag.getStatus())) {
+                if (++hops > 8 || tag.getMergedInto() == null) throw new IllegalArgumentException("标签合并链异常: " + name);
+                MuseTag target = mapper.findById(tag.getMergedInto());
+                if (target == null) throw new IllegalArgumentException("标签合并目标缺失: " + name);
+                tag = target;
+            }
+            if (MuseTagMapper.STATUS_DISABLED.equals(tag.getStatus())) {
+                throw new IllegalArgumentException("标签已停用: " + name);
+            }
+            // 归一 id 组 = 存活标签 + 全部沿链最终指向它的历史 id（含多级合并链；环路由跳数上限截断后自然不匹配）。
+            Set<String> alias = new LinkedHashSet<>();
+            alias.add(tag.getId());
+            for (MuseTag candidate : all) {
+                if (candidate.getId().equals(tag.getId())) continue;
+                MuseTag cursor = candidate;
+                int chain = 0;
+                while (cursor != null && MuseTagMapper.STATUS_MERGED.equals(cursor.getStatus()) && chain <= 8) {
+                    final String next = cursor.getMergedInto();
+                    cursor = next == null ? null
+                            : all.stream().filter(item -> item.getId().equals(next)).findFirst().orElse(null);
+                    chain++;
+                }
+                if (cursor != null && tag.getId().equals(cursor.getId())) alias.add(candidate.getId());
+            }
+            groups.add(alias);
+        }
+        return groups;
+    }
+
+    /**
+     * 多标签为 AND 语义：组内（一个筛选名的归一 id 组）并集、组间交集；
+     * 空交集明确拒绝（MOD-02），不静默回全池。
+     */
+    private void applyTagFilter(List<MuseMaterial> pool, List<Set<String>> tagFilterGroups, MuseCategory category) {
+        MuseMaterialTagMapper linkMapper = repository.mapper(MuseMaterialTagMapper.class);
+        Set<String> linked = null;
+        for (Set<String> group : tagFilterGroups) {
+            List<String> ids = linkMapper.listMaterialIdsByTagIds(new ArrayList<>(group));
+            if (linked == null) { linked = new HashSet<>(ids); } else { linked.retainAll(new HashSet<>(ids)); }
+            if (linked.isEmpty()) break;
+        }
+        if (linked == null || linked.isEmpty()) {
+            throw new IllegalArgumentException("分类「" + category.label() + "」与标签组合没有交集");
+        }
+        Set<String> keep = linked;
+        pool.removeIf(item -> !keep.contains(item.getId()));
+    }
+
     /** 偏好校验链：名称/目的/范围/模式/选择器/参数/备注逐项显式失败，阈值全部来自 muse_setting。 */
     private MusePreference validatedPreference(MusePreferenceInput input, String owner) {
         if (input == null) throw new IllegalArgumentException("偏好请求不能为空");
@@ -834,6 +1066,10 @@ public final class MuseService implements AutoCloseable {
         if (purposeId != null && directCategories) {
             throw new IllegalArgumentException("抽卡目的与分类选择不能同时使用：请二选一");
         }
+        boolean tagFiltered = request.tags() != null && !request.tags().isEmpty();
+        if (purposeId != null && tagFiltered) {
+            throw new IllegalArgumentException("标签筛选与抽卡目的不能同时使用：目的词条组合已定池");
+        }
         if (purposeId == null && !directCategories) {
             throw new IllegalArgumentException("请选择抽卡分类或指定抽卡目的");
         }
@@ -882,6 +1118,8 @@ public final class MuseService implements AutoCloseable {
 
         long seed = request.seed() == null ? entropy.nextLong() : request.seed();
         RandomGenerator random = new Random(seed);
+        // 标签筛选解析（V11）：装载不消耗随机数，复现语义不受影响；空集合 = 不筛选。
+        List<Set<String>> tagFilterGroups = resolveTagFilterGroups(request.tags());
         // 偏好装载（V9）：null = 全部启用偏好；空列表 = 显式不带；非空 = 收窄。装载不消耗随机数，复现语义不受影响。
         List<MusePreferenceResolver.Loaded> loadedPrefs = loadPreferences(owner, purposeId, request.preferenceIds(), warnings);
         Map<String, List<MuseMaterial>> pools = new LinkedHashMap<>();
@@ -895,6 +1133,10 @@ public final class MuseService implements AutoCloseable {
             List<MuseMaterial> pool = purposePool.containsKey(category.id())
                     ? new ArrayList<>(purposePool.get(category.id()))
                     : new ArrayList<>(allMaterials(category.id(), owner));
+            // 标签筛选（V11）：仅 legacy 通道（目的词条组合已定池且与标签互斥）。
+            if (purposePool.isEmpty() && !tagFilterGroups.isEmpty()) {
+                applyTagFilter(pool, tagFilterGroups, category);
+            }
             pool.sort(Comparator.comparing(MuseMaterial::getId));
             List<MusePreferenceResolver.Loaded> chain = chainFor(loadedPrefs, category.id());
             List<MuseMaterial> effective = pool;
@@ -1168,6 +1410,7 @@ public final class MuseService implements AutoCloseable {
                 if (repository.mapper(MuseMaterialMapper.class)
                         .findByCategoryAndName(category.id(), item.getName(), "") == null) {
                     stored += repository.mapper(MuseMaterialMapper.class).insert(item);
+                    syncMaterialTags(item.getId(), item.getTags());
                 }
             } catch (RuntimeException failure) {
                 if (isDuplicateKey(failure)) continue;

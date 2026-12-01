@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hermitix.muse.mapper.MuseTagMapper">
+  <insert id="insert">
+    INSERT INTO muse_tag (id, name, status, merged_into, created_at)
+    VALUES (#{id}, #{name}, #{status}, #{mergedInto}, #{createdAt})
+  </insert>
+  <select id="findById" resultType="com.hermitix.muse.model.MuseTag">
+    SELECT * FROM muse_tag WHERE id = #{id} LIMIT 1
+  </select>
+  <select id="findByName" resultType="com.hermitix.muse.model.MuseTag">
+    SELECT * FROM muse_tag WHERE name = #{name} LIMIT 1
+  </select>
+  <select id="list" resultType="com.hermitix.muse.model.MuseTag">
+    SELECT * FROM muse_tag ORDER BY name ASC LIMIT #{limit}
+  </select>
+  <update id="updateName">
+    UPDATE muse_tag SET name = #{name} WHERE id = #{id}
+  </update>
+  <update id="updateStatus">
+    UPDATE muse_tag SET status = #{status}, merged_into = #{mergedInto} WHERE id = #{id}
+  </update>
+</mapper>

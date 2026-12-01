@@ -214,6 +214,42 @@ try {
     } catch { $unknownPrefRejected = $true }
     if (-not $unknownPrefRejected) { throw 'Unknown preferenceId must be rejected' }
 
+    # 标签与档案字段通道（V11）：categoryFields 下发 -> 标签 CRUD -> 素材带标签 -> 筛选交集 -> 合并归一 -> 停用拒绝。
+    $fieldCount = @($bootstrap.data.categoryFields).Count
+    if ($fieldCount -ne 98) { throw "Bootstrap categoryFields expected 98 rows, got $fieldCount" }
+    $fictionSentinel = @($bootstrap.data.categoryFields | Where-Object { $_.categoryId -eq 'fiction-default' })
+    if ($fictionSentinel.Count -ne 7) { throw 'Fiction-default sentinel rows missing' }
+    $tagA = Invoke-Api -Method POST -Path '/api/muse/tags' -Body '{"name":"e2e-tag-a"}'
+    if ([string]::IsNullOrEmpty($tagA.data.id)) { throw 'Tag create failed' }
+    $tagDuplicateRejected = $false
+    try { Invoke-Api -Method POST -Path '/api/muse/tags' -Body '{"name":"e2e-tag-a"}' | Out-Null } catch { $tagDuplicateRejected = $true }
+    if (-not $tagDuplicateRejected) { throw 'Duplicate tag name must be rejected' }
+    $tagB = Invoke-Api -Method POST -Path '/api/muse/tags' -Body '{"name":"e2e-tag-b"}'
+    $taggedMaterial = Invoke-Api -Method POST -Path '/api/muse/materials' -Body '{"category":"character","name":"e2e-tagged-material","summary":"用于标签筛选通道验收的自定义素材描述文本，长度满足服务端校验要求。","tags":["e2e-tag-a"]}'
+    if ([string]::IsNullOrEmpty($taggedMaterial.data.id)) { throw 'Tagged material create failed' }
+    $filterBody = @{ categories = @('character'); tags = @('e2e-tag-a'); count = 1; format = 'json'; seed = 99 } | ConvertTo-Json -Compress
+    $filterDraw = Invoke-Api -Method POST -Path '/api/muse/draws' -Body $filterBody
+    if (-not ($filterDraw.data.groups.items | Where-Object { $_.id -eq $taggedMaterial.data.id })) { throw 'Tag filter must hit tagged material' }
+    Invoke-Api -Method POST -Path "/api/muse/tags/$($tagA.data.id)?action=merge&targetId=$($tagB.data.id)" -Body '{}' | Out-Null
+    $mergedTag = Invoke-Api -Path '/api/muse/tags'
+    $mergedRow = @($mergedTag.data | Where-Object { $_.id -eq $tagA.data.id })[0]
+    if ($mergedRow.status -ne 'MERGED' -or $mergedRow.mergedInto -ne $tagB.data.id) { throw 'Tag merge must leave MERGED pointer' }
+    $filterNewBody = @{ categories = @('character'); tags = @('e2e-tag-b'); count = 1; format = 'json'; seed = 99 } | ConvertTo-Json -Compress
+    $filterNewDraw = Invoke-Api -Method POST -Path '/api/muse/draws' -Body $filterNewBody
+    if (-not ($filterNewDraw.data.groups.items | Where-Object { $_.id -eq $taggedMaterial.data.id })) { throw 'Filtering new name must normalize old-name material' }
+    Invoke-Api -Method POST -Path "/api/muse/tags/$($tagB.data.id)?action=disable" -Body '{}' | Out-Null
+    $disabledRejected = $false
+    try { Invoke-Api -Method POST -Path '/api/muse/draws' -Body $filterNewBody | Out-Null } catch { $disabledRejected = $true }
+    if (-not $disabledRejected) { throw 'Disabled tag filter must be rejected' }
+    $restored = Invoke-Api -Method POST -Path "/api/muse/tags/$($tagB.data.id)?action=restore" -Body '{}'
+    if ($restored.data.status -ne 'ACTIVE') { throw 'Tag restore failed' }
+    $purposeTagExclusiveRejected = $false
+    try {
+        $exclusiveBody = @{ purposeId = $purpose.data.id; tags = @('e2e-tag-b'); count = 1; format = 'json' } | ConvertTo-Json -Compress
+        Invoke-Api -Method POST -Path '/api/muse/draws' -Body $exclusiveBody | Out-Null
+    } catch { $purposeTagExclusiveRejected = $true }
+    if (-not $purposeTagExclusiveRejected) { throw 'Tag filter and purpose must be exclusive' }
+
     $report = [ordered]@{
         status = 'passed'
         scope = $scope
@@ -222,6 +258,7 @@ try {
         categories = $categories.data.Count
         bootstrapCategories = $bootstrap.data.categories.Count
         bootstrapSettings = ($bootstrap.data.settings.PSObject.Properties.Name.Count)
+        categoryFields = $fieldCount
         seededGroups = $first.data.groups.Count
         replayIdentical = ($left -eq $right)
         fictionCategories = $fictionCategories.Count
@@ -241,6 +278,7 @@ try {
         purposeChannel = 'passed'
         preferenceChannel = 'passed'
         projectChannel = 'passed'
+        tagChannel = 'passed'
         favoriteFilter = $true
         originalReadWithoutDuplicate = $true
         startedAt = $startedAt.ToString('o')

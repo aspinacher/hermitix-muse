@@ -63,7 +63,32 @@ class MuseHttpServerTest {
         assertEquals(20, settings.get("draw.count.max").asInt());
         assertEquals(8, settings.get("draw.categories.max").asInt());
         assertEquals(2000000, settings.get("http.max.request.body").asInt());
+        assertEquals(98, bootstrap.get("data").get("categoryFields").size(), "V11 档案字段定义：12 分类 + 2 哨行，各 7 字段");
         assertEquals(405, send("POST", "/api/muse/bootstrap", "{}", true).statusCode());
+    }
+
+    @Test void tagManagementEndpointsSupportCrudAndActionDispatch() throws Exception {
+        // 标签列表（含种子标签）+ 创建 + 重复名拒绝。
+        JsonNode listBefore = envelope(send("GET", "/api/muse/tags", null, true));
+        assertTrue(listBefore.get("data").size() >= 12, "种子标签应随迁移灌入");
+        JsonNode created = envelope(send("POST", "/api/muse/tags", "{\"name\":\"http-tag\"}", true));
+        String tagId = created.get("data").get("id").asText();
+        assertEquals("ACTIVE", created.get("data").get("status").asText());
+        assertEquals(400, send("POST", "/api/muse/tags", "{\"name\":\"http-tag\"}", true).statusCode());
+        // 改名（action=rename，name 为 query 参数）+ 合并（action=merge，targetId 为 query 参数）。
+        JsonNode renamed = envelope(send("POST", "/api/muse/tags/" + tagId + "?action=rename&name=http-tag-new", "{}", true));
+        assertEquals("http-tag-new", renamed.get("data").get("name").asText());
+        JsonNode target = envelope(send("POST", "/api/muse/tags", "{\"name\":\"http-tag-target\"}", true));
+        JsonNode merged = envelope(send("POST", "/api/muse/tags/" + tagId + "?action=merge&targetId=" + target.get("data").get("id").asText(), "{}", true));
+        assertEquals("MERGED", merged.get("data").get("status").asText());
+        // 停用 + 恢复（对仍 ACTIVE 的目标标签）；未知 action 明确拒绝；源标签合并后不可再操作。
+        assertEquals(400, send("POST", "/api/muse/tags/" + tagId + "?action=disable", "{}", true).statusCode());
+        String targetId = target.get("data").get("id").asText();
+        assertEquals("DISABLED", envelope(send("POST", "/api/muse/tags/" + targetId + "?action=disable", "{}", true))
+                .get("data").get("status").asText());
+        assertEquals("ACTIVE", envelope(send("POST", "/api/muse/tags/" + targetId + "?action=restore", "{}", true))
+                .get("data").get("status").asText());
+        assertEquals(400, send("POST", "/api/muse/tags/" + targetId + "?action=unknown", "{}", true).statusCode());
     }
 
     @Test void customMaterialAndHistoryManagementApis() throws Exception {
