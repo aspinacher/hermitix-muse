@@ -1,4 +1,4 @@
-use muse_core::{Bootstrap, Category, DeleteResponse, DrawRequest, DrawResponse, HistoryPatch, Material, MaterialInput, MaterialPage, Preference, PreferenceInput, Project, ProjectInput, Purpose, PurposeInput, RefreshRequest, RefreshResponse, Tag, TagInput};
+use muse_core::{Bootstrap, Category, Combo, ComboInput, DeleteResponse, DrawRequest, DrawResponse, HistoryPatch, Material, MaterialInput, MaterialPage, Preference, PreferenceInput, Project, ProjectInput, Purpose, PurposeInput, RefreshRequest, RefreshResponse, Tag, TagInput};
 use reqwest::blocking::{Client, RequestBuilder};
 use reqwest::{Method, StatusCode};
 use serde::de::DeserializeOwned;
@@ -85,6 +85,24 @@ pub fn set_material_status(&self, id: &str, enable: bool) -> Result<Material, Mu
     }
     pub fn delete_purpose(&self, id: &str) -> Result<DeleteResponse, MuseClientError> {
         self.delete(&format!("/api/muse/purposes/{id}"))
+    }
+    /// 组合模板（V13）：槽位序列即配方；组合抽卡通道随 P2 引擎落地。
+    pub fn combos(&self) -> Result<Vec<Combo>, MuseClientError> { self.get("/api/muse/combos") }
+    /// 单查组合（含槽位明细）；不存在或无权访问返回资源级错误。
+    pub fn combo(&self, id: &str) -> Result<Combo, MuseClientError> { self.get(&format!("/api/muse/combos/{id}")) }
+    pub fn create_combo(&self, input: &ComboInput) -> Result<Combo, MuseClientError> {
+        self.post("/api/muse/combos", input)
+    }
+    pub fn update_combo(&self, id: &str, input: &ComboInput) -> Result<Combo, MuseClientError> {
+        self.put(&format!("/api/muse/combos/{id}"), input)
+    }
+    pub fn delete_combo(&self, id: &str) -> Result<DeleteResponse, MuseClientError> {
+        self.delete(&format!("/api/muse/combos/{id}"))
+    }
+    /// 组合停用/启用：DISABLED 组合不可抽卡。
+    pub fn set_combo_status(&self, id: &str, enable: bool) -> Result<Combo, MuseClientError> {
+        let action = if enable { "enable" } else { "disable" };
+        self.post(&format!("/api/muse/combos/{id}?action={action}"), &serde_json::json!({}))
     }
     /// 当前用户的抽卡偏好（purposeId 查询参数可选过滤；传 "*" 仅列全局偏好）。
     pub fn preferences(&self, purpose_id: Option<&str>) -> Result<Vec<Preference>, MuseClientError> {

@@ -20,4 +20,9 @@
   <update id="updateStatus">
     UPDATE muse_tag SET status = #{status}, merged_into = #{mergedInto} WHERE id = #{id}
   </update>
+  <select id="countDimensions" resultType="com.hermitix.muse.mapper.MuseTagMapper$DimensionCount">
+    SELECT dimension AS dimension, COUNT(*) AS tags FROM muse_tag
+    WHERE status = 'ACTIVE' AND dimension IS NOT NULL AND dimension &lt;&gt; ''
+    GROUP BY dimension ORDER BY dimension ASC
+  </select>
 </mapper>

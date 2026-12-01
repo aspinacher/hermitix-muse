@@ -56,7 +56,7 @@ try {
     if ($bootstrap.data.categories.Count -ne 12) { throw 'Bootstrap expected 12 categories' }
     if ($bootstrap.data.settings.'draw.count.max' -ne 20) { throw 'Bootstrap draw.count.max expected 20' }
     if ($bootstrap.data.settings.'draw.categories.max' -ne 8) { throw 'Bootstrap draw.categories.max expected 8' }
-    if ($bootstrap.data.settings.PSObject.Properties.Name.Count -ne 35) { throw "Bootstrap settings expected 35 keys (V12 分页 2 键), got $($bootstrap.data.settings.PSObject.Properties.Name.Count)" }
+    if ($bootstrap.data.settings.PSObject.Properties.Name.Count -ne 40) { throw "Bootstrap settings expected 40 keys (V13 组合 5 键), got $($bootstrap.data.settings.PSObject.Properties.Name.Count)" }
     $shortBuiltins = @($bootstrap.data.categories | Where-Object { $_.builtinCount -lt 20 })
     if ($shortBuiltins.Count -gt 0) { throw "Categories with fewer than 20 builtin materials: $($shortBuiltins.id -join ',')" }
     $fictionCategories = @($bootstrap.data.categories | Where-Object { $_.contentKind -eq 'fiction' })
@@ -287,6 +287,55 @@ try {
     if (-not ($restoredDraw.data.groups.items | Where-Object { $_.id -eq $statusEntry.data.id })) { throw 'Re-enabled material must return to the draw pool' }
     Invoke-Api -Method DELETE -Path "/api/muse/materials/$($statusEntry.data.id)" | Out-Null
 
+    # 组合通道（V13 P1）：维度字典下发 -> 组合 CRUD -> 槽位回显 -> 停用禁改 -> 启用 -> 删除。
+    $comboDims = @($bootstrap.data.tagDimensions.PSObject.Properties.Name)
+    if ($comboDims.Count -ne 12) { throw "Bootstrap tagDimensions expected 12 dimensions, got $($comboDims.Count)" }
+    foreach ($requiredDim in @('命名', '主题')) {
+        if ($comboDims -notcontains $requiredDim) { throw "Bootstrap tagDimensions missing '$requiredDim'" }
+    }
+    $comboEntryId = $purposeTermIds[0]
+    $comboSlots = @(
+        @{ name = 'e2e-slot-character'; categoryId = 'character'; count = 1 },
+        @{ name = 'e2e-slot-entries'; entryIds = @($comboEntryId); count = 1 }
+    )
+    $comboPayload = @{ name = 'e2e-combo'; description = 'e2e'; slots = $comboSlots } | ConvertTo-Json -Depth 6 -Compress
+    $combo = Invoke-Api -Method POST -Path '/api/muse/combos' -Body $comboPayload
+    if ([string]::IsNullOrEmpty($combo.data.id)) { throw 'Combo create failed' }
+    if ($combo.data.status -ne 'ENABLED') { throw 'Combo must default to ENABLED' }
+    if (@($combo.data.slots).Count -ne 2) { throw 'Combo slot count mismatch' }
+    if ($combo.data.slots[0].categoryId -ne 'character') { throw 'Combo category slot not echoed' }
+    if (@($combo.data.slots[1].entryIds) -notcontains $comboEntryId) { throw 'Combo entryIds slot not echoed' }
+    $comboList = Invoke-Api -Path '/api/muse/combos'
+    if (@($comboList.data | Where-Object { $_.id -eq $combo.data.id }).Count -ne 1) { throw 'Combo list missing created row' }
+    $comboDetail = Invoke-Api -Path "/api/muse/combos/$($combo.data.id)"
+    if (@($comboDetail.data.slots).Count -ne 2) { throw 'Combo detail slot roundtrip failed' }
+    $comboEmptySlotsRejected = $false
+    try {
+        Invoke-Api -Method POST -Path '/api/muse/combos' -Body '{"name":"e2e-combo-empty","slots":[]}' | Out-Null
+    } catch { $comboEmptySlotsRejected = $true }
+    if (-not $comboEmptySlotsRejected) { throw 'Combo without slots must be rejected' }
+    $comboOversizeRejected = $false
+    try {
+        $comboOversizeSlots = @(@{ name = 'e2e-slot-over'; categoryId = 'character'; count = 99 })
+        Invoke-Api -Method POST -Path '/api/muse/combos' -Body (@{ name = 'e2e-combo-over'; slots = $comboOversizeSlots } | ConvertTo-Json -Depth 6 -Compress) | Out-Null
+    } catch { $comboOversizeRejected = $true }
+    if (-not $comboOversizeRejected) { throw 'Combo slot count over maximum must be rejected' }
+    $comboUpdateSlots = @(@{ name = 'e2e-slot-single'; categoryId = 'world'; count = 2 })
+    $comboUpdated = Invoke-Api -Method PUT -Path "/api/muse/combos/$($combo.data.id)" -Body (@{ name = 'e2e-combo-renamed'; slots = $comboUpdateSlots } | ConvertTo-Json -Depth 6 -Compress)
+    if ($comboUpdated.data.name -ne 'e2e-combo-renamed') { throw 'Combo update failed' }
+    if (@($comboUpdated.data.slots).Count -ne 1 -or $comboUpdated.data.slots[0].categoryId -ne 'world') { throw 'Combo slot replacement failed' }
+    $comboDisabled = Invoke-Api -Method POST -Path "/api/muse/combos/$($combo.data.id)?action=disable" -Body '{}'
+    if ($comboDisabled.data.status -ne 'DISABLED') { throw 'Combo disable failed' }
+    $comboUpdateWhileDisabledRejected = $false
+    try {
+        Invoke-Api -Method PUT -Path "/api/muse/combos/$($combo.data.id)" -Body (@{ name = 'e2e-combo-while-disabled'; slots = $comboUpdateSlots } | ConvertTo-Json -Depth 6 -Compress) | Out-Null
+    } catch { $comboUpdateWhileDisabledRejected = $true }
+    if (-not $comboUpdateWhileDisabledRejected) { throw 'Disabled combo must reject updates' }
+    $comboEnabled = Invoke-Api -Method POST -Path "/api/muse/combos/$($combo.data.id)?action=enable" -Body '{}'
+    if ($comboEnabled.data.status -ne 'ENABLED') { throw 'Combo enable failed' }
+    $comboDeleted = Invoke-Api -Method DELETE -Path "/api/muse/combos/$($combo.data.id)"
+    if (-not $comboDeleted.data.deleted) { throw 'Combo delete failed' }
+
     $report = [ordered]@{
         status = 'passed'
         scope = $scope
@@ -317,6 +366,8 @@ try {
         projectChannel = 'passed'
         tagChannel = 'passed'
         entryChannel = 'passed'
+        comboChannel = 'passed'
+        bootstrapTagDimensions = ($bootstrap.data.tagDimensions.PSObject.Properties.Name.Count)
         favoriteFilter = $true
         originalReadWithoutDuplicate = $true
         startedAt = $startedAt.ToString('o')

@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.hermitix.muse.mapper.MuseDrawMapper;
 import com.hermitix.muse.mapper.MuseCategoryFieldMapper;
+import com.hermitix.muse.mapper.MuseComboMapper;
 import com.hermitix.muse.mapper.MuseMaterialMapper;
 import com.hermitix.muse.mapper.MuseMaterialTagMapper;
 import com.hermitix.muse.mapper.MusePreferenceMapper;
@@ -14,6 +15,9 @@ import com.hermitix.muse.mapper.MuseProjectMapper;
 import com.hermitix.muse.mapper.MuseTagMapper;
 import com.hermitix.muse.model.MuseCategory;
 import com.hermitix.muse.model.MuseCategoryField;
+import com.hermitix.muse.model.MuseCombo;
+import com.hermitix.muse.model.MuseComboInput;
+import com.hermitix.muse.model.MuseComboSlot;
 import com.hermitix.muse.model.MuseDraw;
 import com.hermitix.muse.model.MuseDrawGroup;
 import com.hermitix.muse.model.MuseDrawRequest;
@@ -130,6 +134,12 @@ public final class MuseService implements AutoCloseable {
             fields.add(item);
         }
         result.put("categoryFields", fields);
+        // 标签维度字典（V13）：维度名 → ACTIVE 标签数；组合槽位维度约束与桌面分组提示的字典来源。
+        Map<String, Object> tagDimensions = new LinkedHashMap<>();
+        for (MuseTagMapper.DimensionCount row : repository.mapper(MuseTagMapper.class).countDimensions()) {
+            tagDimensions.put(row.getDimension(), row.getTags());
+        }
+        result.put("tagDimensions", tagDimensions);
         return result;
     }
 
@@ -379,6 +389,242 @@ public final class MuseService implements AutoCloseable {
 
     private int countPurposes(String projectId) {
         return repository.mapper(MusePurposeMapper.class).countByProject(projectId);
+    }
+
+    // ---- 组合模板（V13 / 组合化重设计 P1）：槽位序列即配方；CRUD 先行，组合抽卡通道随 P2 引擎落地 ----
+
+    /** 组合状态口径常量（数据访问层唯一定义）。 */
+    public static final String COMBO_ENABLED = "ENABLED";
+    public static final String COMBO_DISABLED = "DISABLED";
+
+    /** 列出当前用户组合（含槽位全量），供桌面端与抽卡通道消费。 */
+    public List<Map<String, Object>> combos(String userId) {
+        String owner = normalizeUser(userId);
+        List<Map<String, Object>> result = new ArrayList<>();
+        int limit = setting("combo.max.per.owner");
+        for (MuseCombo combo : repository.mapper(MuseComboMapper.class).listByOwner(owner, limit)) {
+            result.add(comboApi(combo));
+        }
+        return result;
+    }
+
+    /** 单查当前用户组合（含槽位明细）；不存在或无权访问按资源级语义拒绝。 */
+    public Map<String, Object> combo(String userId, String id) {
+        String owner = normalizeUser(userId);
+        return comboApi(requireCombo(id, owner));
+    }
+
+    public Map<String, Object> createCombo(MuseComboInput input, String userId) {
+        String owner = normalizeUser(userId);
+        List<MuseComboSlot> slots = validatedSlots(input, owner);
+        String clean = comboName(input);
+        MuseComboMapper mapper = repository.mapper(MuseComboMapper.class);
+        if (mapper.countByOwner(owner) >= setting("combo.max.per.owner")) {
+            throw new IllegalArgumentException("组合数量已达上限 " + setting("combo.max.per.owner"));
+        }
+        if (mapper.findByName(clean, owner) != null) throw new IllegalArgumentException("已存在同名组合: " + clean);
+        MuseCombo combo = new MuseCombo();
+        combo.setId(UUID.randomUUID().toString());
+        combo.setOwnerUserId(owner);
+        combo.setName(clean);
+        combo.setDescription(comboDescription(input));
+        combo.setStatus(COMBO_ENABLED);
+        combo.setCreatedAt(LocalDateTime.now());
+        combo.setUpdatedAt(combo.getCreatedAt());
+        mapper.insert(combo);
+        saveSlots(mapper, combo.getId(), slots);
+        return comboApi(mapper.findById(combo.getId(), owner));
+    }
+
+    /** PUT 全量更新：名称/说明 + 槽位整体替换（按数组顺序重建 slot_index）；DISABLED 组合禁止修改。 */
+    public Map<String, Object> updateCombo(String id, MuseComboInput input, String userId) {
+        String owner = normalizeUser(userId);
+        MuseCombo existing = requireCombo(id, owner);
+        if (COMBO_DISABLED.equals(existing.getStatus())) {
+            throw new IllegalArgumentException("组合已停用，请先启用再修改");
+        }
+        List<MuseComboSlot> slots = validatedSlots(input, owner);
+        String clean = comboName(input);
+        MuseComboMapper mapper = repository.mapper(MuseComboMapper.class);
+        MuseCombo clash = mapper.findByName(clean, owner);
+        if (clash != null && !clash.getId().equals(existing.getId())) {
+            throw new IllegalArgumentException("已存在同名组合: " + clean);
+        }
+        existing.setName(clean);
+        existing.setDescription(comboDescription(input));
+        existing.setUpdatedAt(LocalDateTime.now());
+        mapper.update(existing);
+        mapper.deleteSlots(existing.getId());
+        saveSlots(mapper, existing.getId(), slots);
+        return comboApi(mapper.findById(existing.getId(), owner));
+    }
+
+    /** 删除：仅自定义组合（内置 owner='' 只读，沿用 builtin 语义）；历史快照不失效。 */
+    public Map<String, Object> deleteCombo(String id, String userId) {
+        String owner = normalizeUser(userId);
+        requireCombo(id, owner);
+        if (owner.isEmpty()) throw new IllegalArgumentException("内置组合不可删除");
+        MuseComboMapper mapper = repository.mapper(MuseComboMapper.class);
+        mapper.deleteSlots(id.trim());
+        mapper.deleteById(id.trim(), owner);
+        return Map.of("id", id.trim(), "deleted", true);
+    }
+
+    /** 停用/启用：DISABLED 组合不可抽卡（P2 引擎落地校验）。 */
+    public Map<String, Object> setComboStatus(String id, boolean enable, String userId) {
+        String owner = normalizeUser(userId);
+        requireCombo(id, owner);
+        MuseComboMapper mapper = repository.mapper(MuseComboMapper.class);
+        mapper.updateStatus(id.trim(), owner, enable ? COMBO_ENABLED : COMBO_DISABLED, LocalDateTime.now());
+        return comboApi(mapper.findById(id.trim(), owner));
+    }
+
+    private MuseCombo requireCombo(String id, String owner) {
+        if (id == null || id.isBlank()) throw new IllegalArgumentException("组合 ID 不能为空");
+        MuseCombo combo = repository.mapper(MuseComboMapper.class).findById(id.trim(), owner);
+        if (combo == null) throw new IllegalArgumentException("组合不存在或无权访问: " + id);
+        return combo;
+    }
+
+    /** 槽位校验（D7）：至少一槽；名称/数量阈值来自 muse_setting；候选来源至少一种非空；词条存在且可访问。 */
+    private List<MuseComboSlot> validatedSlots(MuseComboInput input, String owner) {
+        if (input == null || input.slots().isEmpty()) throw new IllegalArgumentException("组合至少要有一个槽位");
+        int slotsMax = setting("combo.slots.max");
+        if (input.slots().size() > slotsMax) throw new IllegalArgumentException("单个组合最多 " + slotsMax + " 个槽位");
+        int nameMax = setting("combo.slot.name.max.length");
+        int countMax = setting("combo.slot.count.max");
+        List<MuseComboSlot> slots = new ArrayList<>();
+        Set<String> seenNames = new LinkedHashSet<>();
+        int index = 0;
+        for (MuseComboInput.ComboSlotSpec spec : input.slots()) {
+            if (spec == null) throw new IllegalArgumentException("槽位定义不能为空");
+            if (spec.name() == null || spec.name().isBlank()) throw new IllegalArgumentException("槽位名称不能为空");
+            String name = spec.name().trim();
+            if (name.length() > nameMax) throw new IllegalArgumentException("槽位名称最多 " + nameMax + " 个字符");
+            if (!seenNames.add(name)) throw new IllegalArgumentException("槽位名称不能重复: " + name);
+            List<String> entryIds = new ArrayList<>();
+            if (spec.entryIds() != null) {
+                Set<String> unique = new LinkedHashSet<>();
+                for (String entryId : spec.entryIds()) {
+                    if (entryId == null || entryId.isBlank()) throw new IllegalArgumentException("词条 ID 不能为空");
+                    if (!unique.add(entryId.trim())) throw new IllegalArgumentException("词条不能重复选择: " + entryId);
+                }
+                entryIds.addAll(unique);
+            }
+            boolean hasEntry = !entryIds.isEmpty();
+            boolean hasCategory = spec.categoryId() != null && !spec.categoryId().isBlank();
+            boolean hasFilter = spec.tagFilter() != null
+                    && ((spec.tagFilter().include() != null && !spec.tagFilter().include().isEmpty())
+                        || (spec.tagFilter().exclude() != null && !spec.tagFilter().exclude().isEmpty()));
+            if (!hasEntry && !hasCategory && !hasFilter) {
+                throw new IllegalArgumentException("槽位「" + name + "」至少需要一种候选来源（词条/分类/维度约束）");
+            }
+            if (hasCategory) {
+                catalog.category(spec.categoryId().trim());
+            }
+            if (hasFilter) {
+                for (String tagId : spec.tagFilter().include()) requireTag(tagId);
+                for (String tagId : spec.tagFilter().exclude()) requireTag(tagId);
+            }
+            if (hasEntry) {
+                for (String entryId : entryIds) requireAccessibleMaterial(entryId, owner);
+            }
+            int count = spec.count() == null ? 1 : spec.count();
+            if (count < 1 || count > countMax) {
+                throw new IllegalArgumentException("槽位「" + name + "」每槽张数须在 1~" + countMax + " 之间");
+            }
+            MuseComboSlot slot = new MuseComboSlot();
+            slot.setSlotIndex(index++);
+            slot.setName(name);
+            slot.setCategoryId(hasCategory ? spec.categoryId().trim() : null);
+            slot.setTagFilterJson(hasFilter ? tagFilterJson(spec.tagFilter()) : null);
+            slot.setEntryIdsJson(hasEntry ? entryIdsJson(entryIds) : null);
+            slot.setCount(count);
+            slots.add(slot);
+        }
+        return slots;
+    }
+
+    /** tagFilter 序列化：与偏好 tagRule 同构 {"include":[], "exclude":[]}；空侧省略。 */
+    private String tagFilterJson(MuseComboInput.TagFilter filter) {
+        Map<String, List<String>> payload = new LinkedHashMap<>();
+        if (filter.include() != null && !filter.include().isEmpty()) payload.put("include", filter.include());
+        if (filter.exclude() != null && !filter.exclude().isEmpty()) payload.put("exclude", filter.exclude());
+        try {
+            return new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(payload);
+        } catch (com.fasterxml.jackson.core.JacksonException error) {
+            throw new IllegalArgumentException("维度约束序列化失败");
+        }
+    }
+
+    private String entryIdsJson(List<String> entryIds) {
+        try {
+            return new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(entryIds);
+        } catch (com.fasterxml.jackson.core.JacksonException error) {
+            throw new IllegalArgumentException("槽位词条清单序列化失败");
+        }
+    }
+
+    private void saveSlots(MuseComboMapper mapper, String comboId, List<MuseComboSlot> slots) {
+        for (MuseComboSlot slot : slots) {
+            slot.setComboId(comboId);
+            mapper.insertSlot(slot);
+        }
+    }
+
+    private String comboName(MuseComboInput input) {
+        if (input == null || input.name() == null || input.name().isBlank()) {
+            throw new IllegalArgumentException("组合名称不能为空");
+        }
+        String clean = input.name().trim();
+        int max = setting("combo.name.max.length");
+        if (clean.length() > max) throw new IllegalArgumentException("组合名称最多 " + max + " 个字符");
+        return clean;
+    }
+
+    private String comboDescription(MuseComboInput input) {
+        if (input == null || input.description() == null || input.description().isBlank()) return null;
+        int max = setting("project.description.max.length");
+        String clean = input.description().trim();
+        if (clean.length() > max) throw new IllegalArgumentException("组合说明最多 " + max + " 个字符");
+        return clean;
+    }
+
+    private Map<String, Object> comboApi(MuseCombo combo) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("id", combo.getId());
+        item.put("name", combo.getName());
+        item.put("description", combo.getDescription());
+        item.put("status", combo.getStatus());
+        List<Map<String, Object>> slotItems = new ArrayList<>();
+        for (MuseComboSlot slot : repository.mapper(MuseComboMapper.class).listSlots(combo.getId())) {
+            Map<String, Object> slotItem = new LinkedHashMap<>();
+            slotItem.put("slotIndex", slot.getSlotIndex());
+            slotItem.put("name", slot.getName());
+            slotItem.put("categoryId", slot.getCategoryId());
+            if (slot.getTagFilterJson() != null) {
+                try {
+                    slotItem.put("tagFilter", new com.fasterxml.jackson.databind.ObjectMapper()
+                            .readValue(slot.getTagFilterJson(), new com.fasterxml.jackson.core.type.TypeReference<Map<String, List<String>>>() { }));
+                } catch (com.fasterxml.jackson.core.JacksonException error) {
+                    slotItem.put("tagFilter", Map.of());
+                }
+            }
+            if (slot.getEntryIdsJson() != null) {
+                try {
+                    slotItem.put("entryIds", new com.fasterxml.jackson.databind.ObjectMapper()
+                            .readValue(slot.getEntryIdsJson(), new com.fasterxml.jackson.core.type.TypeReference<List<String>>() { }));
+                } catch (com.fasterxml.jackson.core.JacksonException error) {
+                    slotItem.put("entryIds", List.of());
+                }
+            }
+            slotItem.put("count", slot.getCount());
+            slotItems.add(slotItem);
+        }
+        item.put("slots", slotItems);
+        item.put("createdAt", combo.getCreatedAt());
+        item.put("updatedAt", combo.getUpdatedAt());
+        return item;
     }
 
     // ---- 抽卡目的与词条组合配置 ----

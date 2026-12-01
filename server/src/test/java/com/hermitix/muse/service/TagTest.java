@@ -160,6 +160,11 @@ class TagTest {
         @SuppressWarnings("unchecked")
         Map<String, Object> settings = (Map<String, Object>) bootstrap.get("settings");
         assertEquals(8, ((Number) settings.get("draw.tags.max.count")).intValue());
-        assertEquals(35, settings.size(), "V12 词条管理分页 2 键后设置键总数 33 → 35");
+        assertEquals(40, settings.size(), "V13 组合 5 键后设置键总数 35 → 40");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> tagDimensions = (Map<String, Object>) bootstrap.get("tagDimensions");
+        assertEquals(12, tagDimensions.size(), "11 档案维度 + 主题（元维度「标签」），各 1 个 ACTIVE 标签");
+        assertTrue(tagDimensions.containsKey("命名") && tagDimensions.containsKey("主题"),
+                "档案维度与交叉维度均入字典");
     }
 }

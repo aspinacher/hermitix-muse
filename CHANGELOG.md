@@ -2,6 +2,12 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 和语义化版本。
 
+## [未发布]
+
+### 新增
+
+- **组合化重设计 P1——组合定义与维度字典（Flyway V13，服务端 + 契约）**：按《灵感抽卡组合化重设计》落地组合（Combo）管理通道。`muse_combo`（owner 隔离、同 owner 名称唯一、ENABLED/DISABLED 状态机、上限来自设置 `combo.max.per.owner=50`）+ `muse_combo_slot`（PK combo_id+slot_index，槽位候选来源 entryIds/categoryId/tagFilter 至少一种，`tag_filter_json` 与偏好 tagRule 同构、`entry_ids_json` 显式词条、`count` 单槽张数区间 [1, `combo.slot.count.max=8`]，槽位数量上限 `combo.slots.max=8`、槽名/组合名长度上限可配）；`muse_tag` 加 `dimension` 列并回填 12 维度字典（12 行结构标签：档案型标签 dimension=自身名，元维度「标签」归入「主题」），`bootstrap` 下发 `tagDimensions`（维度名 -> 启用标签数）。端点：`GET/POST /api/muse/combos` 与 `GET/PUT/DELETE /api/muse/combos/{id}`、`POST ?action=enable|disable`（DISABLED 组合冻结编辑；内置全局组合 owner='' 不可删除；校验失败 400 反枚举）。`muse_draw` 预加 `combo_id`/`combo_snapshot_json` 可空列（P2 抽卡通道使用，本期不写入）。设置键 35→40。契约 OpenAPI（combos 端点、Combo/ComboSlotSpec/ComboTagFilter schema、Tag.dimension、Bootstrap.tagDimensions）/muse-core（Combo 结构体与 tagDimensions）/muse-client（combos CRUD）同步；ComboTest 8 项 + TagTest/MuseRuntimeCatalogTest 断言更新全绿（Java 117 项）；e2e 新增 `comboChannel`（CRUD + 槽位回显 + 停用禁改 + 维度字典断言）。P2（组合抽卡通道引擎）/P3（V14 风格）/P4（桌面组合管理页）后续交付。
+
 ## [0.3.0] - 2026-12-02
 
 ### 新增

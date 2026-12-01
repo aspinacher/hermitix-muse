@@ -17,4 +17,17 @@ public interface MuseTagMapper {
     List<MuseTag> list(@Param("limit") int limit);
     int updateName(@Param("id") String id, @Param("name") String name);
     int updateStatus(@Param("id") String id, @Param("status") String status, @Param("mergedInto") String mergedInto);
+
+    /** 标签维度字典（V13）：ACTIVE 标签按 dimension 分组计数（dimension='' 不入字典）。 */
+    List<DimensionCount> countDimensions();
+
+    /** 维度计数行：dimension → tags；仅 Service 组装 bootstrap tagDimensions 使用。 */
+    class DimensionCount {
+        private String dimension;
+        private long tags;
+        public String getDimension() { return dimension; }
+        public void setDimension(String value) { dimension = value; }
+        public long getTags() { return tags; }
+        public void setTags(long value) { tags = value; }
+    }
 }

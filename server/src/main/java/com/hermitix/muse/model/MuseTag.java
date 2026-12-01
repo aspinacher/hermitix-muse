@@ -11,6 +11,8 @@ public class MuseTag {
     private String name;
     private String status;
     private String mergedInto;
+    /** 维度归属（V13）：档案维度名或交叉维度名（如「主题」）；'' 表示未归维；字典经 bootstrap 下发。 */
+    private String dimension;
     private LocalDateTime createdAt;
 
     public String getId() { return id; }
@@ -21,6 +23,8 @@ public class MuseTag {
     public void setStatus(String value) { status = value; }
     public String getMergedInto() { return mergedInto; }
     public void setMergedInto(String value) { mergedInto = value; }
+    public String getDimension() { return dimension; }
+    public void setDimension(String value) { dimension = value; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime value) { createdAt = value; }
 }

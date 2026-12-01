@@ -12,6 +12,9 @@ pub struct Bootstrap {
     #[serde(default)]
     pub category_fields: Vec<CategoryField>,
     pub settings: HashMap<String, i64>,
+    /// 标签维度字典（V13）：维度名 → 该维度标签数；含档案维度与交叉维度，客户端据此做维度分组与提示。
+    #[serde(default)]
+    pub tag_dimensions: HashMap<String, u32>,
 }
 
 /// 分类档案字段定义行：categoryId 为 fiction-default / real-default 时是未知分类的回退哨行。
@@ -35,6 +38,9 @@ pub struct Tag {
     pub name: String,
     pub status: String,
     pub merged_into: Option<String>,
+    /// 维度归属（V13）：档案维度名或交叉维度名（如「主题」）；'' 表示未归维；字典由 bootstrap 下发。
+    #[serde(default)]
+    pub dimension: String,
     #[serde(default)]
     pub created_at: Option<String>,
 }
@@ -222,6 +228,67 @@ pub struct PurposeInput {
 }
 
 fn default_true() -> bool { true }
+
+/// 组合槽位入参（V13）：候选来源 entry_ids / category_id / tag_filter 至少一种非空（D7，服务端校验）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComboSlotInput {
+    pub name: String,
+    #[serde(default)]
+    pub category_id: Option<String>,
+    #[serde(default)]
+    pub tag_filter: Option<PreferenceTagRule>,
+    #[serde(default)]
+    pub entry_ids: Vec<String>,
+    #[serde(default = "default_slot_count")]
+    pub count: u32,
+}
+
+fn default_slot_count() -> u32 { 1 }
+
+/// 组合模板入参（V13）：slots 非空且 ≤ combo.slots.max；slot_index 由数组顺序决定。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComboInput {
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    pub slots: Vec<ComboSlotInput>,
+}
+
+/// 组合槽位（V13）：slot_index 为 0 起的抽取与展示顺序；候选来源三选一或组合。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComboSlot {
+    pub slot_index: u32,
+    pub name: String,
+    #[serde(default)]
+    pub category_id: Option<String>,
+    #[serde(default)]
+    pub tag_filter: Option<PreferenceTagRule>,
+    #[serde(default)]
+    pub entry_ids: Vec<String>,
+    #[serde(default = "default_slot_count")]
+    pub count: u32,
+}
+
+/// 组合模板（V13）：owner 隔离，status = ENABLED/DISABLED；DISABLED 组合不可抽卡（P2 引擎落地）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Combo {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default = "default_active")]
+    pub status: String,
+    #[serde(default)]
+    pub slots: Vec<ComboSlot>,
+    #[serde(default)]
+    pub created_at: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
+}
 
 /// 项目：抽卡目的的唯一归属对象；ARCHIVED 状态下名下目的冻结。
 #[derive(Debug, Clone, Serialize, Deserialize)]

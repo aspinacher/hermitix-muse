@@ -148,3 +148,31 @@ java -jar server/target/hermitix-muse-server.jar
 - **真实分类（real）池空 ⇒ 400 拒绝；虚构分类（fiction）池空 ⇒ V4 生成回退**。因此"停用后抽卡被拒"的验收断言必须像 Java `MaterialStatusTest` 一样选用 real 分类（plant）；character 等 fiction 分类会用词库**生成新素材**补足池（并非该停用词条参与抽卡），这是 V4 既定语义而非 V12 缺陷。
 - 同库两次抽卡指纹一致；跨库（H2 vs MySQL）指纹不同属预期。
 - V10（风格/保底）实施后增量验证 V10 迁移 + V12 既有断言抽查即可。
+
+## 8. MIG-V13 真实 MySQL 验证（2026-12-02，组合 P1）
+
+### 8.1 环境与方法
+
+- 容器 `muse-mysql-v13`（`mysql:8.4`，utf8mb4，库 `muse`，宿主端口 3309，即用即毁；验证完成后已 `docker rm -f` 销毁，一次性口令同步删除）。
+- 服务端：`server/target/hermitix-muse-server.jar`（0.4.0 fat jar，JDK 25.0.5+8，`MUSE_PORT=18902`、`MUSE_API_TOKEN=mysql-verify-token`、`MUSE_DB_USER=root`）；JDBC 带 `allowPublicKeyRetrieval=true`（§7.1 既有结论沿用）。
+- 证据目录 `artifacts/migV13/`（迁移核对、维度分布、bootstrap 断言、CRUD 冒烟、stderr 日志）。
+
+### 8.2 迁移与数据核对（生产启动路径）
+
+| 核对项 | 结果 |
+|--------|------|
+| Flyway 历史 | `flyway_schema_history_muse` **12 行全部 `success=1`**（V1–V9 + V11 + V12 + **V13 `combo and tag dimension`**），启动即迁移成功 |
+| 设置键 | `muse_setting` 35→**40**（V13 新增 combo.* 5 键），bootstrap 同步下发 40 键 |
+| 维度回填 | `muse_tag` ACTIVE 行 `dimension=''` 计数 **0**（全部回填）；12 维度分布：主题 1 + 命名/外观/性格/背景/能力/习惯/关系/身份/表字/别号/本名 各 1，bootstrap `tagDimensions` 下发 12 键 |
+| 组合表 | `muse_combo` / `muse_combo_slot` 建成；`muse_draw` 预加 `combo_id`/`combo_snapshot_json` 可空列 |
+
+### 8.3 功能链路冒烟（combos CRUD 全 PASS）
+
+- 创建双槽组合（character 分类槽 + entryIds 槽）→ `ENABLED`、槽位 2、`slotIndex` 0/1；
+- `GET /api/muse/combos/{id}` 单查回显槽位与 entryIds（修复项：本端点 e2e 前未注册 GET，契约与实现不一致，本次补齐服务端路由 + `MuseService.combo` 单查 + muse-client `combo()` + ComboTest 断言）；
+- `?action=disable` → `DISABLED` → `?action=enable` → `ENABLED` → `DELETE` → `deleted=true`；
+- 服务端 stderr **0 ERROR**（`artifacts/migV13/mysql-v13-server.stderr.log`）。
+
+### 8.4 结论
+
+**MIG-V13 关闭。** V13 双方言零缺陷（V11 期间修复的递归 CTE 锚成员与 `allowPublicKeyRetrieval` 两个既有结论仍成立），H2 与 MySQL 迁移结果一致；V14（风格）实施后增量验证 V14 迁移 + 本节断言抽查即可。

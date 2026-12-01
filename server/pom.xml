@@ -3,7 +3,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>com.hermitix</groupId>
   <artifactId>hermitix-muse-server</artifactId>
-  <version>0.3.0</version>
+  <version>0.4.0</version>
   <name>hermitix-muse-server</name>
   <description>Standalone creative-writing inspiration catalog and combination draw HTTP service</description>
   <properties>
