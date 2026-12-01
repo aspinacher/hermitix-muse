@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$JavaHome = 'C:\Users\aspinacher\.jdks\jdk-25.0.5+8',
     [switch]$OfflineOnly
 )
@@ -72,10 +72,18 @@ try {
     $characterItems = @($first.data.groups | ForEach-Object { $_.items } | Where-Object { $_.category -eq 'character' })
     if ($characterItems.Count -eq 0) { throw 'Expected character items in the seeded draw' }
     foreach ($item in $characterItems) {
-        if ($item.name -match '[\x00-\x7F]') { throw "Character card must carry a Chinese real name: $($item.name)" }
+        # V6 单维度词条：name =「实体名 维度」，复合档案列一律为空。
+        $nameParts = $item.name -split ' '
+        if ($nameParts.Count -ne 2 -or $nameParts[0] -notmatch '^[\u4e00-\u9fa5]{2,4}$') {
+            throw "Character term must be 'entity dimension': $($item.name)"
+        }
+        if ($nameParts[1] -notmatch '^(命名|外观|性格|背景|能力|习惯|关系|身份|表字|别号|本名|标签·.+)') {
+            throw "Character term has unknown dimension: $($item.name)"
+        }
         foreach ($field in @('appearance', 'personality', 'background', 'abilities', 'habits', 'relations')) {
-            if ([string]::IsNullOrWhiteSpace($item.$field)) { throw "Character archive field missing: $field on $($item.id)" }
-            if ($item.$field.Length -lt 10) { throw "Character archive field too short: $field on $($item.id)" }
+            if (-not [string]::IsNullOrWhiteSpace($item.$field)) {
+                throw "V6 term must not carry composite archive: $field on $($item.id)"
+            }
         }
     }
     $twentyPayload = @{ categories = @('character'); count = 20; format = 'json'; online = $false; seed = 777 } | ConvertTo-Json -Compress
@@ -152,7 +160,7 @@ try {
         replayIdentical = ($left -eq $right)
         fictionCategories = $fictionCategories.Count
         realCategories = $realCategories.Count
-        characterArchiveFields = 'complete'
+        characterTermDimensions = 'single-dimension'
         twentyRoundGroups = $twentyFirst.data.groups.Count
         twentyRoundReplayIdentical = ($twentyLeft -eq $twentyRight)
         twentyRoundUniqueMaterials = $twentyNames.Count

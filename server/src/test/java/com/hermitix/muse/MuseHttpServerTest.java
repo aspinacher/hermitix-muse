@@ -76,7 +76,11 @@ class MuseHttpServerTest {
                 {"category":"character","name":"雾港钟表匠","summary":"他修理被时间损坏的机械，并在修理后失去一段记忆。","tags":["自定义","修改"]}
                 """, true));
         assertEquals("雾港钟表匠", updated.get("data").get("name").asText());
-        assertEquals(1, envelope(send("GET", "/api/muse/materials?category=character&q=钟表匠", null, true)).get("data").size());
+        // V6 词条池中包含其他「钟表匠」维度词条，断言按 id 精确命中本次新建条目。
+        JsonNode search = envelope(send("GET", "/api/muse/materials?category=character&q=钟表匠", null, true));
+        assertTrue(search.get("data").size() >= 1);
+        assertTrue(java.util.stream.StreamSupport.stream(search.get("data").spliterator(), false)
+                .anyMatch(node -> materialId.equals(node.get("id").asText())), "检索须包含本次新建自定义素材");
 
         JsonNode draw = envelope(send("POST", "/api/muse/draws", "{\"categories\":[\"event\"],\"count\":1,\"seed\":88}", true));
         String drawId = draw.get("data").get("id").asText();
@@ -86,7 +90,10 @@ class MuseHttpServerTest {
         assertEquals(1, envelope(send("GET", "/api/muse/draws?favoriteOnly=true", null, true)).get("data").size());
         envelope(send("DELETE", "/api/muse/materials/" + materialId, null, true));
         envelope(send("DELETE", "/api/muse/draws/" + drawId, null, true));
-        assertEquals(0, envelope(send("GET", "/api/muse/materials?category=character&q=钟表匠", null, true)).get("data").size());
+        assertTrue(java.util.stream.StreamSupport.stream(
+                        envelope(send("GET", "/api/muse/materials?category=character&q=钟表匠", null, true))
+                                .get("data").spliterator(), false)
+                .noneMatch(node -> materialId.equals(node.get("id").asText())), "删除后检索不得再包含该自定义素材");
         assertEquals(0, envelope(send("GET", "/api/muse/draws", null, true)).get("data").size());
     }
 

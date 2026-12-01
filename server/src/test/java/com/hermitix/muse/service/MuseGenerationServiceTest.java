@@ -152,12 +152,13 @@ class MuseGenerationServiceTest {
     }
 
     @Test void generatedPoolExtendsTheSeededPool() {
-        // 预埋素材仍在池中时，生成素材追加其后，两类共存且名称不冲突
+        // 预埋维度词条仍在池中时，生成素材追加其后，两类共存且名称不冲突
         List<MuseMaterial> items = pool("event");
         long builtinBefore = items.stream().filter(item -> "builtin".equals(item.getSource())).count();
-        assertEquals(20, builtinBefore, "预埋批次必须已提供 20 条内置素材");
-        generation.ensurePoolCapacity(category("event"), items, 25);
-        assertEquals(25, items.size(), "池不足时补齐到所需数量（20 预埋 + 5 生成）");
+        assertTrue(builtinBefore >= 20, "预埋批次必须至少提供 20 条内置词条");
+        int needed = items.size() + 5;
+        generation.ensurePoolCapacity(category("event"), items, needed);
+        assertEquals(needed, items.size(), "池不足时补齐到所需数量（预埋词条 + 生成词条）");
         assertEquals(5, items.stream().filter(item -> "generated".equals(item.getSource())).count());
         assertEquals(builtinBefore, items.stream().filter(item -> "builtin".equals(item.getSource())).count());
         Set<String> names = new HashSet<>();

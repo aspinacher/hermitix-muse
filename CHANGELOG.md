@@ -6,6 +6,7 @@
 
 ### 新增
 
+- **词条单一维度治理（Flyway V6）**：原 V4 的 240 张「完整卡片」（一卡聚合命名/外观/性格/背景/能力/习惯/关系 + 3 标签）拆为 2438 条单维度词条（每类 200～238 条，批次号 `v6-term-dim-20261201`）；历史人名组合串拆为专有名 + 身份/表字/别号/本名；每条仅一个维度标签、档案列一律为空。拆分规则固化在 `scripts/term-split.py`（`--sql --csv` 可重建迁移与清单），清单 `docs/维度词条清单.csv`，说明 `docs/词条单一维度治理.md`。`SeedQualityTest` 重写为 11 项新口径断言，e2e 报告字段 `characterArchiveFields` 改为 `characterTermDimensions`；门禁三连（preflight / verify 五步 / e2e 离线）全绿。
 - 人物卡「当前状态」字段全链路：`muse-core`/OpenAPI 0.3.0 契约增补 `currentStatus`（nullable），服务端 V5 迁移 `muse_material` 加列**不回填**，模型/Mapper/Service 同步；桌面端卡片与素材库表单增「当前状态」区块，空值显式标注「未提供（暂无数据；可在素材库编辑补充，系统不会代填）」。
 - 「不编造」守护：`SeedQualityTest.noMaterialInventsCurrentStatus` 断言 240 条预埋素材的 `currentStatus` 必须为空；`MuseGenerationService` 文档与测试锁定「回退生成不得编造当前状态」；性别、生辰八字、星座、爱好、武力值、身高、体型、三围未提供，不进数据结构、不进界面、不进生成引擎。
 - 档案标题按分类定制（模板错用重构）：12 个分类各有一组六档案标题（如 weapon=形制外观/属性倾向/铸造来历/实战威能/养护讲究/传承脉络，prop=外观形制/灵力秉性/来历流转/异能效用/启用讲究/与主因缘），消除「武器套用人物档案」的错配；未知分类回退 fiction/real 通用组；素材库表单标题随所选分类动态重建。

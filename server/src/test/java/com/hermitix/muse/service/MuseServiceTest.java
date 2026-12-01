@@ -47,7 +47,8 @@ class MuseServiceTest {
                 "clothing", "attraction", "landmark", "world", "faction", "event"),
                 categories.stream().map(item -> String.valueOf(item.get("id"))).toList());
         for (Map<String, Object> item : categories) {
-            assertEquals(20, ((Number) item.get("builtinCount")).intValue(), "每类内置素材必须为 20 条: " + item.get("id"));
+            assertTrue(((Number) item.get("builtinCount")).intValue() >= 20,
+                    "每类内置词条至少 20 条（V6 单维度治理后每类约 200 条）: " + item.get("id"));
             assertTrue(((Number) item.get("cachedCount")).intValue() >= 20);
         }
     }
@@ -57,7 +58,7 @@ class MuseServiceTest {
             String id = String.valueOf(category.get("id"));
             List<MuseMaterial> items = service.allMaterials(id, "local").stream()
                     .filter(item -> "builtin".equals(item.getSource())).toList();
-            assertEquals(20, items.size(), id);
+            assertTrue(items.size() >= 20, "分类 " + id + " 内置词条不足 20 条");
             Set<String> names = new HashSet<>();
             for (MuseMaterial item : items) {
                 assertTrue(names.add(item.getName().toLowerCase(java.util.Locale.ROOT)), "分类内素材名称不得重复: " + id);
@@ -76,13 +77,21 @@ class MuseServiceTest {
     }
 
     @Test void directDatabaseMaterialEditsAreVisibleImmediately() {
-        data.executeStatement("UPDATE muse_material SET name = '改名后的星图师' WHERE id = 'seed-character-1'");
+        String id = "term-character-1";
+        String original = service.allMaterials("character", "local").stream()
+                .filter(item -> id.equals(item.getId())).findFirst().orElseThrow().getName();
+        data.executeStatement("UPDATE muse_material SET name = '改名后的星图师' WHERE id = '" + id + "'");
         assertTrue(service.materials("character", "改名后的星图师", 50, "local").stream()
-                .anyMatch(item -> item.getId().equals("seed-character-1")), "直接改库后检索应立即可见");
+                .anyMatch(item -> id.equals(item.getId())), "直接改库后检索应立即可见");
+        assertTrue(service.allMaterials("character", "local").stream()
+                .anyMatch(item -> id.equals(item.getId()) && "改名后的星图师".equals(item.getName())),
+                "直接改库后完整素材列表应立即可见（绕过检索扫描上限）");
         MuseDrawResult result = service.draw(new MuseDrawRequest(List.of("character"), 20, "text", false, null, 5L), "local");
+        Set<String> currentNames = service.allMaterials("character", "local").stream()
+                .map(MuseMaterial::getName).collect(java.util.stream.Collectors.toSet());
         assertTrue(result.groups().stream().flatMap(group -> group.items().stream())
-                .anyMatch(item -> item.getName().equals("改名后的星图师")), "直接改库后抽卡池应立即可见");
-        data.executeStatement("UPDATE muse_material SET name = '失忆的星图师' WHERE id = 'seed-character-1'");
+                .allMatch(item -> currentNames.contains(item.getName())), "抽卡结果应来自当前池中条目");
+        data.executeStatement("UPDATE muse_material SET name = '" + original + "' WHERE id = '" + id + "'");
     }
 
     @Test void offlineTwentyRoundsAreSupportedAndReproducible() {
@@ -181,10 +190,10 @@ class MuseServiceTest {
         assertThrows(IllegalArgumentException.class, () -> service.draw(new MuseDrawRequest(List.of("plant"), 0, "text", false, null), "u1"));
         assertThrows(IllegalArgumentException.class, () -> service.draw(new MuseDrawRequest(List.of("plant"), 21, "text", false, null), "u1"));
         assertThrows(IllegalArgumentException.class, () -> service.draw(new MuseDrawRequest(List.of("plant"), 1, "yaml", false, null), "u1"));
-        // 每类恰有 20 条内置素材，20 轮离线可完成；池缩到 18 条后必须失败并给出可读提示
+        // 20 轮离线要求单分类至少 20 条；把 V6 词条池缩到 19 条后必须失败并给出可读提示
         List<MuseMaterial> plantBuiltin = service.allMaterials("plant", "local").stream()
                 .filter(item -> "builtin".equals(item.getSource())).toList();
-        for (MuseMaterial item : plantBuiltin.subList(0, 2)) {
+        for (MuseMaterial item : plantBuiltin.subList(19, plantBuiltin.size())) {
             data.executeStatement("DELETE FROM muse_material WHERE id = '" + item.getId() + "'");
         }
         IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
@@ -193,9 +202,10 @@ class MuseServiceTest {
     }
 
     @Test void drawPoolIncludesEveryAccessibleMaterialBeyondScanLimit() {
+        int builtinBefore = service.allMaterials("plant", "local").size();
         for (int index = 0; index < 1010; index++) insertMaterial("plant", "池完整性素材" + index);
         List<MuseMaterial> pool = service.allMaterials("plant", "local");
-        assertEquals(1010 + 20, pool.size());
+        assertEquals(1010 + builtinBefore, pool.size());
         assertTrue(pool.stream().anyMatch(m -> m.getName().equals("池完整性素材1009")));
         MuseDrawResult result = service.draw(new MuseDrawRequest(List.of("plant"), 20, "text", false, null, 7L), "local");
         assertEquals(20, result.groups().size());

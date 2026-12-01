@@ -8,7 +8,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -18,15 +17,19 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * V4 预埋批次质量校验（对应预埋机制五规则中的「校验」）：
- * 库内原始素材由本批次 SQL 一次性写入，本测试在真实迁移后的 H2 上校验格式与质量，
- * 不合格即视为构建期校验失败，阻断不合格素材进入素材库。
+ * V6 维度词条批次质量校验：每条内置词条只表达一个单一维度。
+ * 原 V4「完整卡片」（六档案 + 三标签组合）已由 V6 迁移拆分；
+ * 本测试在真实迁移后的 H2 上校验单维度格式与质量，不合格即阻断构建。
  */
 class SeedQualityTest {
-    private static final String BATCH = "v4-llm-20261130";
+    private static final String BATCH = "v6-term-dim-20261201";
     private static final List<String> CATEGORIES = List.of("character", "historical-figure", "weapon", "prop",
             "plant", "animal", "clothing", "attraction", "landmark", "world", "faction", "event");
-    /** 虚构分类（预埋为主）：档案按人物六项语义校验；真实分类：档案按语义映射校验。 */
+    /** 契约内的维度词表（由 docs/词条单一维度治理.md 定义）。 */
+    private static final Set<String> DIMENSIONS = Set.of(
+            "命名", "外观", "性格", "背景", "能力", "习惯", "关系", "标签", "身份", "表字", "别号", "本名");
+    private static final Set<String> CORE_DIMENSIONS = Set.of("命名", "外观", "性格", "背景", "能力", "习惯", "关系");
+    /** 虚构分类（预埋为主）：catalog 标记 fiction；真实分类标记 real。 */
     private static final List<String> FICTION = List.of("character", "weapon", "prop", "clothing", "world", "faction", "event");
 
     private MuseH2DataAccess data;
@@ -40,52 +43,67 @@ class SeedQualityTest {
     }
     @AfterEach void tearDown() { service.close(); data.close(); }
 
-    @Test void everyCategoryHasTwentyBuiltinSeeds() {
+    @Test void everyCategoryHasAtLeastTwentyTerms() {
         for (String category : CATEGORIES) {
-            List<MuseMaterial> items = builtins(category);
-            assertEquals(20, items.size(), "分类 " + category + " 预埋素材必须为 20 条");
+            assertTrue(builtins(category).size() >= 20,
+                    "分类 " + category + " 维度词条不足 20 条（e2e 同分类不重复抽卡依赖此下限）");
         }
     }
 
-    @Test void allBuiltinsCarryTheV4BatchTag() {
+    @Test void allTermsCarryTheV6BatchTag() {
         for (String category : CATEGORIES) {
             for (MuseMaterial item : builtins(category)) {
-                assertEquals(BATCH, item.getSeedBatch(), "预埋素材必须带批次号: " + item.getId());
+                assertEquals(BATCH, item.getSeedBatch(), "维度词条必须带批次号: " + item.getId());
             }
         }
     }
 
-    @Test void everySeedHasSummaryTagsAndSixArchives() {
+    @Test void everyTermExpressesOneDimension() {
         for (String category : CATEGORIES) {
             for (MuseMaterial item : builtins(category)) {
-                assertFalse(item.getName() == null || item.getName().isBlank(), "名称不能为空: " + item.getId());
-                assertTrue(item.getSummary() != null && item.getSummary().length() >= 20,
-                        "摘要至少 20 字: " + item.getId() + " => " + item.getSummary());
-                assertFalse(item.getTagList().isEmpty(), "至少一个标签: " + item.getId());
-                assertTrue(item.getTagList().size() <= 3, "标签不超过 3 个: " + item.getId());
-                assertEquals(6, nonEmptyArchives(item).size(),
-                        "六项档案必须齐全（每项至少 10 字）: " + item.getId() + " category=" + category);
+                String[] parts = item.getName().split(" ", -1);
+                assertEquals(2, parts.length,
+                        "词条名须为「实体名 维度」两段: " + item.getId() + " => " + item.getName());
+                String dim = parts[1].startsWith("标签·") ? "标签" : parts[1];
+                assertTrue(DIMENSIONS.contains(dim),
+                        "未知维度（不得把组合描述当词条）: " + item.getId() + " => " + dim);
+                assertEquals(1, item.getTagList().size(),
+                        "每条词条仅一个维度标签: " + item.getId());
+                assertEquals(dim, item.getTagList().get(0),
+                        "标签字段须与维度一致: " + item.getId());
+                assertTrue(item.getSummary() != null && item.getSummary().length() >= 4,
+                        "词条内容不能为空: " + item.getId());
+                assertTrue(item.getSummary().length() <= 80,
+                        "词条内容过长（疑似组合描述）: " + item.getId() + " => " + item.getSummary());
+                assertNull(item.getAppearance(), "V6 词条不得回填复合档案列: " + item.getId());
+                assertNull(item.getPersonality(), "V6 词条不得回填复合档案列: " + item.getId());
+                assertNull(item.getBackground(), "V6 词条不得回填复合档案列: " + item.getId());
+                assertNull(item.getAbilities(), "V6 词条不得回填复合档案列: " + item.getId());
+                assertNull(item.getHabits(), "V6 词条不得回填复合档案列: " + item.getId());
+                assertNull(item.getRelations(), "V6 词条不得回填复合档案列: " + item.getId());
             }
         }
     }
 
-    @Test void everyArchiveFieldIsAtLeastTenCharacters() {
+    @Test void everyCategoryCoversCoreDimensions() {
         for (String category : CATEGORIES) {
+            Set<String> dims = new HashSet<>();
             for (MuseMaterial item : builtins(category)) {
-                for (Map.Entry<String, String> entry : nonEmptyArchives(item)) {
-                    assertTrue(entry.getValue().length() >= 10,
-                            "档案字段至少 10 字: " + item.getId() + "/" + entry.getKey());
-                }
+                String dim = item.getName().split(" ")[1];
+                if (dim.startsWith("标签·")) dim = "标签";
+                dims.add(dim);
             }
+            assertTrue(dims.containsAll(CORE_DIMENSIONS),
+                    "分类 " + category + " 缺少核心维度: " + CORE_DIMENSIONS.stream().filter(d -> !dims.contains(d)).toList());
         }
     }
 
-    @Test void seedNamesAreUniqueInsideCategory() {
+    @Test void termNamesAreUniqueInsideCategory() {
         for (String category : CATEGORIES) {
             Set<String> keys = new HashSet<>();
             for (MuseMaterial item : builtins(category)) {
                 assertTrue(keys.add(item.getName().toLowerCase(Locale.ROOT)),
-                        "分类内预埋名称不得重复: " + category + "/" + item.getName());
+                        "分类内词条名不得重复: " + category + "/" + item.getName());
             }
         }
     }
@@ -100,27 +118,28 @@ class SeedQualityTest {
         }
     }
 
-    @Test void characterCardsCarryRealNames() {
-        for (MuseMaterial item : builtins("character")) {
-            String name = item.getName();
-            assertTrue(name.matches("[\\u4e00-\\u9fa5]{2,4}"),
-                    "虚构人物必须是 2～4 字真实姓名（拒绝概念梗式描述）: " + item.getId() + " => " + name);
-        }
-    }
-
-    @Test void historicalFiguresCarryRealNamesAndCenturies() {
-        for (MuseMaterial item : builtins("historical-figure")) {
-            String name = item.getName();
-            assertTrue(name.matches("[\\u4e00-\\u9fa5]{2,4}([，,].+)?") && !name.isBlank(),
-                    "历史人物须以真实姓名开头: " + item.getId() + " => " + name);
-        }
-    }
-
-    @Test void seedsContainNoPlaceholderTokens() {
+    @Test void termNamesCarryNoCompositeSegments() {
         for (String category : CATEGORIES) {
             for (MuseMaterial item : builtins(category)) {
-                String blob = String.join("\n", item.getName(), item.getSummary(), item.getAppearance(),
-                        item.getPersonality(), item.getBackground(), item.getAbilities(), item.getHabits(), item.getRelations());
+                String name = item.getName();
+                assertFalse(name.contains("，") || name.contains("、") || name.contains("；"),
+                        "词条名不得含组合标点: " + item.getId() + " => " + name);
+            }
+        }
+    }
+
+    @Test void historicalFiguresHaveSplitIdentityDimensions() {
+        for (MuseMaterial item : builtins("historical-figure")) {
+            String name = item.getName();
+            assertTrue(name.matches("[\\u4e00-\\u9fa5]{2,4} .+"),
+                    "历史人物须为「真实姓名 维度」: " + item.getId() + " => " + name);
+        }
+    }
+
+    @Test void termsContainNoPlaceholderTokens() {
+        for (String category : CATEGORIES) {
+            for (MuseMaterial item : builtins(category)) {
+                String blob = item.getName() + "\n" + item.getSummary();
                 assertFalse(blob.contains("TODO") || blob.contains("xxx") || blob.contains("占位") || blob.contains("示例文本"),
                         "不得包含占位标记: " + item.getId());
             }
@@ -137,37 +156,22 @@ class SeedQualityTest {
         }
     }
 
-    @Test void noMaterialInventsCurrentStatus() {
-        // 「当前状态」（档案七）仅允许用户录入：V5 迁移只加列不回填，预埋 240 条一律为空。
+    @Test void noTermInventsCurrentStatus() {
+        // 「当前状态」仅允许用户录入：V5 只加列不回填，V6 维度词条一律为空。
         for (String category : CATEGORIES) {
             for (MuseMaterial item : builtins(category)) {
                 assertTrue(item.getCurrentStatus() == null || item.getCurrentStatus().isBlank(),
-                        "预埋素材不得编造「当前状态」: " + item.getId());
+                        "词条不得编造「当前状态」: " + item.getId());
             }
         }
-        // schema 兼容性探测：列存在且映射到 currentStatus（SELECT * 反序列化不抛错）
-        MuseMaterial probe = data.mapper(MuseMaterialMapper.class).findByCategoryAndName("character", "沈知微", "");
-        assertNotNull(probe, "探测用预埋人物（沈知微）必须存在");
+        MuseMaterial probe = data.mapper(MuseMaterialMapper.class)
+                .findByCategoryAndName("character", "沈知微 命名", "");
+        assertNotNull(probe, "探测用维度词条（沈知微 命名）必须存在");
         assertTrue(probe.getCurrentStatus() == null || probe.getCurrentStatus().isBlank());
     }
 
     private List<MuseMaterial> builtins(String category) {
         return service.allMaterials(category, "local").stream()
                 .filter(item -> "builtin".equals(item.getSource())).toList();
-    }
-
-    /** 六项档案按固定顺序返回有值项；返回的键即字段名，供断言信息使用。 */
-    private static List<Map.Entry<String, String>> nonEmptyArchives(MuseMaterial item) {
-        List<Map.Entry<String, String>> result = new ArrayList<>();
-        add(result, "appearance", item.getAppearance());
-        add(result, "personality", item.getPersonality());
-        add(result, "background", item.getBackground());
-        add(result, "abilities", item.getAbilities());
-        add(result, "habits", item.getHabits());
-        add(result, "relations", item.getRelations());
-        return result;
-    }
-    private static void add(List<Map.Entry<String, String>> result, String key, String value) {
-        if (value != null && !value.isBlank()) result.add(Map.entry(key, value.trim()));
     }
 }
