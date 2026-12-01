@@ -39,9 +39,17 @@ CREATE TABLE muse_category_field (
 );
 
 -- 拆分灌入 1/2：把存量素材 tags 逗号串拆成唯一标签并注册（id=name 种子行）。
+-- 锚成员 head/rest 必须由 tags 列表达式直接派生（拆第一段），不得用裸 NULL：
+-- ① MySQL 8 递归 CTE 列类型由锚成员推导，裸 NULL 推导为空类型，递归分支赋值即报 Data too long
+--   （H2 推导宽松不报错）；② 裸 NULL/CAST 的 CTE 列 collation 取连接默认（utf8mb4_0900_ai_ci），
+--   与表列 collation（随库 utf8mb4_unicode_ci）比较时报 Illegal mix of collations；
+--   表达式派生继承 tags 列的类型与 collation，双方言通用且无 schema 硬编码。
 INSERT INTO muse_tag (id, name, status, created_at)
 WITH RECURSIVE split (material_id, head, rest) AS (
-    SELECT id, NULL, tags FROM muse_material WHERE tags IS NOT NULL AND tags <> ''
+    SELECT id,
+           CASE WHEN LOCATE(',', tags) > 0 THEN TRIM(SUBSTRING(tags, 1, LOCATE(',', tags) - 1)) ELSE TRIM(tags) END,
+           CASE WHEN LOCATE(',', tags) > 0 THEN SUBSTRING(tags, LOCATE(',', tags) + 1) ELSE NULL END
+    FROM muse_material WHERE tags IS NOT NULL AND tags <> ''
     UNION ALL
     SELECT material_id,
            CASE WHEN LOCATE(',', rest) > 0 THEN TRIM(SUBSTRING(rest, 1, LOCATE(',', rest) - 1)) ELSE TRIM(rest) END,
@@ -54,7 +62,10 @@ WHERE head IS NOT NULL AND head <> '';
 -- 拆分灌入 2/2：按标签名回连，建立词条 × 标签关联（DISTINCT 防同素材同标签重复键）。
 INSERT INTO muse_material_tag (material_id, tag_id)
 WITH RECURSIVE split (material_id, head, rest) AS (
-    SELECT id, NULL, tags FROM muse_material WHERE tags IS NOT NULL AND tags <> ''
+    SELECT id,
+           CASE WHEN LOCATE(',', tags) > 0 THEN TRIM(SUBSTRING(tags, 1, LOCATE(',', tags) - 1)) ELSE TRIM(tags) END,
+           CASE WHEN LOCATE(',', tags) > 0 THEN SUBSTRING(tags, LOCATE(',', tags) + 1) ELSE NULL END
+    FROM muse_material WHERE tags IS NOT NULL AND tags <> ''
     UNION ALL
     SELECT material_id,
            CASE WHEN LOCATE(',', rest) > 0 THEN TRIM(SUBSTRING(rest, 1, LOCATE(',', rest) - 1)) ELSE TRIM(rest) END,
