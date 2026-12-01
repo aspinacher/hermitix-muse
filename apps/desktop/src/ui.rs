@@ -1,5 +1,7 @@
 use crate::run_bg;
 use gtk::gdk;
+use gtk::glib;
+use gtk::pango;
 use gtk::prelude::*;
 use muse_client::MuseClient;
 use muse_core::{validate_draw, Bootstrap, Category, DrawGroup, DrawRequest, DrawResponse, HistoryPatch, OutputFormat};
@@ -78,6 +80,17 @@ window { background-color: #F6F8FD; }
 .compact-title { font-size: 13px; font-weight: 600; color: #1F2536; }
 .card-copy { border-radius: 999px; padding: 2px 9px; border: 1px solid #C9D2F2; background: #ffffff; color: #33409E; font-size: 12px; }
 .card-copy:hover { background: #EEF1FD; border-color: #4C5FD7; }
+
+/* 底部状态栏：主内容与日志区分界处的常驻条（左=状态摘要，右=日志折叠按钮）。 */
+.statusbar { border-top: 1px solid #E2E7F3; padding: 6px 2px 0; margin-top: 4px; }
+.statusbar-text { font-size: 11px; color: #4E5872; }
+
+/* 日志区：白底细边面板；手柄糖果条暗示可拖拽；等宽日志行配色由文本 tag（log-info/success/warn/error）控制。 */
+.logpanel { background: #ffffff; border: 1px solid #E2E7F3; border-radius: 12px; padding: 4px 10px 8px; }
+.log-grip { background: #E2E7F3; border-radius: 3px; margin: 2px 60px 4px; }
+.log-grip:hover { background: #A9B6EA; }
+.log-view { font-family: monospace; font-size: 11px; padding: 4px 2px; }
+.log-view text { background: #ffffff; color: #1F2536; }
 ";
 
 /// 档案标题数据化（V11）：不再持有本地常量，标题全部来自服务端 muse_category_field
@@ -128,6 +141,18 @@ impl Default for Limits {
         Self { max_categories: 8, max_count: 20, max_tags: 8 }
     }
 }
+
+/// 日志区行缓冲上限：本地 UI 环形缓冲管理值（非业务配置——业务阈值一律来自 muse_setting）。
+const LOG_RING_MAX: usize = 500;
+/// 日志区拖拽调高区间（本地 UI 值）：下限保证可读，上限取窗口高度 3/5 防挤压主内容。
+const LOG_MIN_HEIGHT: i32 = 96;
+const LOG_DEFAULT_HEIGHT: i32 = 180;
+
+/// 界面日志级别：决定日志行配色（文本 tag）与状态栏反馈语气；业务无感知，纯展示层。
+#[derive(Clone, Copy)]
+pub(crate) enum LogLevel { Info, Success, Warn, Error }
+
+pub(crate) struct LogEntry { time: String, level: LogLevel, message: String }
 
 #[derive(Clone)]
 pub(crate) struct Ui {
@@ -194,6 +219,18 @@ pub(crate) struct Ui {
     pub(crate) history_fav_only: Rc<std::cell::Cell<bool>>,
     pub(crate) manage_slot: gtk::Box,
     pub(crate) manage_built: Rc<std::cell::Cell<bool>>,
+    /// 底部状态栏：左侧常驻摘要（连接态/当前页/最近操作），右侧日志折叠小按钮。
+    pub(crate) bar_status: gtk::Label,
+    pub(crate) log_toggle: gtk::Button,
+    /// 日志区：Revealer 负责折叠/展开动画（内容始终保留）；顶部手柄拖拽调高（GtkGestureDrag）。
+    pub(crate) log_panel: gtk::Box,
+    pub(crate) log_view: gtk::TextView,
+    pub(crate) log_count: gtk::Label,
+    pub(crate) log_revealer: gtk::Revealer,
+    /// 日志行缓冲与展开态/记忆高度：全量渲染（≤ LOG_RING_MAX 行，重绘成本可忽略）。
+    pub(crate) logs: Rc<RefCell<Vec<LogEntry>>>,
+    pub(crate) log_open: Rc<std::cell::Cell<bool>>,
+    pub(crate) log_height: Rc<std::cell::Cell<i32>>,
     pub(crate) responsive: Responsive,
 }
 
@@ -256,6 +293,84 @@ pub fn build(app: &gtk::Application) {
     stack.set_hexpand(true); stack.set_vexpand(true);
     stack.set_transition_type(gtk::StackTransitionType::Crossfade);
     root.append(&stack);
+
+    // 底部日志区：主内容之下、状态栏之上。折叠 = 状态栏小按钮切 Revealer（内容保留）；
+    // 调高 = 日志面板顶部手柄拖拽（GtkGestureDrag，夹取 LOG_MIN_HEIGHT..窗口 3/5）。
+    let log_open = Rc::new(std::cell::Cell::new(false));
+    let log_height = Rc::new(std::cell::Cell::new(LOG_DEFAULT_HEIGHT));
+    let logs = Rc::new(RefCell::new(Vec::new()));
+    let log_view = gtk::TextView::new();
+    log_view.set_editable(false);
+    log_view.set_cursor_visible(false);
+    log_view.set_wrap_mode(gtk::WrapMode::WordChar);
+    log_view.add_css_class("log-view");
+    let log_buffer = log_view.buffer();
+    // 创建四级日志配色标签（create_tag 双参直返 Option<TextTag>；&str 隐式转 &dyn ToValue）。
+    for (tag, color) in [("log-info", "5A6480"), ("log-success", "0B6464"), ("log-warn", "B45309"), ("log-error", "B42318")] {
+        let _ = log_buffer.create_tag(Some(tag), &[("foreground", &color)]);
+    }
+    let log_scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .vscrollbar_policy(gtk::PolicyType::Automatic)
+        .hexpand(true).vexpand(true).child(&log_view).build();
+    // 拖拽手柄：常驻可见的细条（居中糖果条暗示可拖拽），拖拽只改高度、不触发布局重排。
+    let grip = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    grip.add_css_class("log-grip");
+    grip.set_height_request(10);
+    grip.set_cursor_from_name(Some("ns-resize"));
+    grip.set_tooltip_text(Some("拖拽调整日志区高度"));
+    let log_head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let log_title = gtk::Label::new(Some("运行日志"));
+    log_title.add_css_class("config-label"); log_title.set_halign(gtk::Align::Start);
+    let log_count = gtk::Label::new(Some("共 0 条"));
+    log_count.add_css_class("dim-label");
+    let log_clear = gtk::Button::with_label("清空");
+    log_clear.add_css_class("tool-btn");
+    log_clear.set_tooltip_text(Some("清空当前日志缓冲（不影响抽卡历史与库内数据）"));
+    log_head.append(&log_title); log_head.append(&log_count); log_head.append(&log_clear);
+    log_title.set_hexpand(true);
+    let log_panel = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    log_panel.add_css_class("logpanel");
+    log_panel.set_height_request(LOG_DEFAULT_HEIGHT);
+    log_panel.append(&grip); log_panel.append(&log_head); log_panel.append(&log_scroll);
+    let log_revealer = gtk::Revealer::new();
+    log_revealer.set_transition_type(gtk::RevealerTransitionType::SlideUp);
+    log_revealer.set_reveal_child(false);
+    log_revealer.set_child(Some(&log_panel));
+    root.append(&log_revealer);
+
+    // 底部状态栏：左=常驻状态摘要（单行省略号），右=日志折叠小按钮（展开/收起文案明确）。
+    let statusbar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    statusbar.add_css_class("statusbar");
+    let bar_status = gtk::Label::new(Some("就绪：启动后自动连接本地服务"));
+    bar_status.add_css_class("statusbar-text"); bar_status.set_halign(gtk::Align::Start);
+    bar_status.set_hexpand(true); bar_status.set_max_width_chars(96);
+    bar_status.set_ellipsize(pango::EllipsizeMode::End);
+    let log_toggle = gtk::Button::new();
+    log_toggle.add_css_class("tool-btn");
+    log_toggle.set_label("▸ 展开日志（0）");
+    log_toggle.set_tooltip_text(Some("展开/收起运行日志；收起后内容保留。展开后拖拽日志区顶部手柄可调整高度。"));
+    statusbar.append(&bar_status); statusbar.append(&log_toggle);
+    root.append(&statusbar);
+
+    // 手柄拖拽调高：offset_y 为自拖拽起点的累计位移；基准取当前分配高度（收起态回退记忆高度）。
+    let drag = gtk::GestureDrag::new();
+    {
+        let panel_for_drag = log_panel.clone();
+        let height_for_drag = log_height.clone();
+        let window_for_drag = window.clone();
+        let last_offset = Rc::new(std::cell::Cell::new(0.0f64));
+        drag.connect_drag_update(move |_, _, offset_y| {
+            let delta = offset_y - last_offset.get();
+            last_offset.set(offset_y);
+            let base = panel_for_drag.height().max(height_for_drag.get());
+            let ceiling = (window_for_drag.height().max(600) * 3 / 5).max(LOG_MIN_HEIGHT + 60);
+            let target = (base + delta as i32).clamp(LOG_MIN_HEIGHT, ceiling);
+            height_for_drag.set(target);
+            panel_for_drag.set_height_request(target);
+        });
+    }
+    grip.add_controller(drag);
 
     // 主体：左侧配置侧栏（次级区域）+ 右侧抽卡结果（视觉焦点），拖拽中缝可再分配宽度。
     let paned = gtk::Paned::new(gtk::Orientation::Horizontal);
@@ -560,12 +675,22 @@ pub fn build(app: &gtk::Application) {
         project_ids: Rc::new(RefCell::new(Vec::new())), purpose_project_name, purpose_name, purpose_terms, purpose_status,
         stack: stack.clone(), nav_draw: nav_draw.clone(), nav_manage: nav_manage.clone(), view_stack: view_stack.clone(),
         history_list: history_list.clone(), history_fav_only: Rc::new(std::cell::Cell::new(false)), manage_slot: manage_slot.clone(), manage_built: Rc::new(std::cell::Cell::new(false)),
+        bar_status, log_toggle: log_toggle.clone(), log_panel, log_view, log_count, log_revealer, logs, log_open, log_height,
         responsive: Responsive::start(&window) });
     nav_draw.add_css_class("module-card--active");
     // 响应式：按窗口宽度切换 Paned 主轴并隐藏导航副标题——宽屏左右分栏，窄屏（移动端尺寸）纵向堆叠。
     ui.responsive.register_paned(&paned, 880, 352, 430);
     for sub in [&draw_sub, &manage_sub] { ui.responsive.register_nav_sub(sub); }
     connect.connect_clicked({ let ui = ui.clone(); move |_| connect_service(&ui) });
+    log_toggle.connect_clicked({ let ui = ui.clone(); move |_| toggle_log_panel(&ui, None) });
+    log_clear.connect_clicked({ let ui = ui.clone(); move |_| {
+        ui.logs.borrow_mut().clear();
+        ui.log_view.buffer().set_text("");
+        ui.log_count.set_text("共 0 条");
+        let label = if ui.log_open.get() { "▾ 收起日志" } else { "▸ 展开日志（0）" };
+        ui.log_toggle.set_label(label);
+        set_bar_status(&ui, "日志缓冲已清空；抽卡历史与库内数据不受影响");
+    }});
     purpose_add.connect_clicked({ let ui = ui.clone(); move |_| {
         let open = !ui.purpose_revealer.reveals_child();
         ui.purpose_revealer.set_reveal_child(open);
@@ -676,6 +801,10 @@ pub(crate) fn show_page(ui: &Ui, name: &str) {
     ui.stack.set_visible_child_name(name);
     set_nav_active(&ui.nav_draw, name == "draw");
     set_nav_active(&ui.nav_manage, name == "manage");
+    set_bar_status(ui, match name {
+        "manage" => "词条管理 · 维护词条、筛选与批量状态",
+        _ => "灵感抽卡 · 选分类与目的，随机组合抽取灵感",
+    });
     if name == "manage" {
         if !ui.manage_built.get() {
             ui.manage_slot.append(&crate::library_window::build_page(ui));
@@ -730,6 +859,66 @@ impl Responsive {
 pub(crate) fn client(ui: &Ui) -> Result<MuseClient, String> {
     MuseClient::new(ui.server.text().to_string(), ui.token.text().to_string()).map_err(|e| e.to_string())
 }
+
+/// 追加一条界面日志：写入环形缓冲 → 全量重渲染 → 同步日志标题条数与折叠按钮文案。
+/// level 只影响行配色与语气；消息内容由调用方给出（服务端原文或操作摘要）。
+pub(crate) fn append_log(ui: &Ui, level: LogLevel, message: &str) {
+    let time = match glib::DateTime::now_local() {
+        Ok(now) => now.format("%H:%M:%S").map(|text| text.to_string()).unwrap_or_default(),
+        Err(_) => String::new(),
+    };
+    {
+        let mut logs = ui.logs.borrow_mut();
+        logs.push(LogEntry { time, level, message: message.to_string() });
+        let excess = logs.len().saturating_sub(LOG_RING_MAX);
+        if excess > 0 { logs.drain(..excess); }
+    }
+    render_logs(ui);
+    let count = ui.logs.borrow().len();
+    ui.log_count.set_text(&format!("共 {count} 条"));
+    let toggle_label = if ui.log_open.get() { "▾ 收起日志".to_string() } else { format!("▸ 展开日志（{count}）") };
+    ui.log_toggle.set_label(&toggle_label);
+}
+/// 全量重渲染日志文本（环形截断后保持视图与缓冲一致），滚动停在最新一行。
+fn render_logs(ui: &Ui) {
+    let buffer = ui.log_view.buffer();
+    buffer.set_text("");
+    for entry in ui.logs.borrow().iter() {
+        let (label, tag) = match entry.level {
+            LogLevel::Info => ("INFO", "log-info"),
+            LogLevel::Success => ("OK  ", "log-success"),
+            LogLevel::Warn => ("WARN", "log-warn"),
+            LogLevel::Error => ("ERR ", "log-error"),
+        };
+        let offset = buffer.char_count();
+        let mut iter = buffer.end_iter();
+        buffer.insert(&mut iter, &format!("{} [{}] {}\n", entry.time, label, entry.message));
+        let start = buffer.iter_at_offset(offset);
+        let end = buffer.end_iter();
+        let _ = buffer.apply_tag_by_name(tag, &start, &end);
+    }
+    let mut end = buffer.end_iter();
+    ui.log_view.scroll_to_iter(&mut end, 0.0, true, 0.0, 1.0);
+}
+/// 日志区折叠/展开：Revealer 滑动过渡（界面流畅）；展开时恢复记忆高度（夹取区间内）；
+/// 收起后面板隐藏但缓冲保留，展开即回显。open=None 时取反当前态（按钮行为）。
+pub(crate) fn toggle_log_panel(ui: &Ui, open: Option<bool>) {
+    let next = open.unwrap_or(!ui.log_open.get());
+    ui.log_open.set(next);
+    ui.log_revealer.set_reveal_child(next);
+    if next {
+        let ceiling = (ui.window.height().max(600) * 3 / 5).max(LOG_MIN_HEIGHT + 60);
+        let height = ui.log_height.get().clamp(LOG_MIN_HEIGHT, ceiling);
+        ui.log_height.set(height);
+        ui.log_panel.set_height_request(height);
+    }
+    let count = ui.logs.borrow().len();
+    let toggle_label = if next { "▾ 收起日志".to_string() } else { format!("▸ 展开日志（{count}）") };
+    ui.log_toggle.set_label(&toggle_label);
+    set_bar_status(ui, if next { "日志区已展开：拖拽顶部手柄调整高度，折叠后内容保留" } else { "日志区已收起：日志内容保留，可随时展开" });
+}
+/// 状态栏左侧常驻摘要：连接态 / 当前页 / 最近操作的单一展示位（单行超长省略）。
+pub(crate) fn set_bar_status(ui: &Ui, text: &str) { ui.bar_status.set_text(text); }
 fn selected_categories(ui: &Ui) -> Vec<String> {
     ui.categories.borrow().iter().filter(|(_, button)| button.is_active()).map(|(id, _)| id.clone()).collect()
 }
@@ -1233,6 +1422,7 @@ fn apply_bootstrap(ui: &Ui, bootstrap: &Bootstrap) {
 fn connect_service(ui: &Rc<Ui>) {
     let client = match client(ui) { Ok(value) => value, Err(error) => { ui.status.set_text(&error); return; } };
     ui.status.set_text("正在连接独立 Muse 服务…");
+    append_log(ui, LogLevel::Info, &format!("正在连接 {} …", ui.server.text()));
     run_bg(move || client.bootstrap(), {
         let ui = ui.clone();
         move |result: Result<Bootstrap, _>| match result {
@@ -1243,8 +1433,14 @@ fn connect_service(ui: &Rc<Ui>) {
                 load_purposes(&ui);
                 load_preferences(&ui);
                 ui.status.set_text(&format!("连接成功：{} 个素材分类就绪；在左侧选目的或定义新目的，点左下「随机抽卡」开始。", count));
+                set_bar_status(&ui, &format!("已连接 {} · 灵感抽卡", ui.server.text()));
+                append_log(&ui, LogLevel::Success, &format!("连接成功：{} 个素材分类就绪（设置键与档案字段定义已下发）", count));
             }
-            Err(error) => ui.status.set_text(&format!("连接失败：{error}")),
+            Err(error) => {
+                ui.status.set_text(&format!("连接失败：{error}"));
+                set_bar_status(&ui, "未连接：请检查服务地址与令牌后重试");
+                append_log(&ui, LogLevel::Error, &format!("连接失败：{error}"));
+            }
         }
     });
 }
@@ -1258,17 +1454,21 @@ fn draw_cards_with_seed(ui: &Ui, replay: Option<DrawResponse>, force_random: boo
     let categories = selected_categories(ui);
     let limits = *ui.limits.borrow();
     if let Err(error) = validate_draw(&categories, ui.count.value() as u32, limits.max_categories, limits.max_count) {
-        ui.status.set_text(&error.to_string()); return;
+        ui.status.set_text(&error.to_string());
+        append_log(ui, LogLevel::Warn, &error.to_string());
+        return;
     }
     // 标签筛选（V11）：与抽卡目的互斥（目的词条组合已定池），超上限提前反馈（服务端同样校验）。
     let tags = parse_tag_filter(ui);
     if !tags.is_empty() {
         if ui.active_purpose_id.borrow().is_some() {
             ui.status.set_text("标签筛选与抽卡目的不能同时使用：请先清除所选目的，或清空标签筛选输入。");
+            append_log(ui, LogLevel::Warn, "标签筛选与抽卡目的互斥，抽卡未发起");
             return;
         }
         if tags.len() as u32 > limits.max_tags {
             ui.status.set_text(&format!("标签筛选超出上限：最多 {} 个，当前 {} 个。", limits.max_tags, tags.len()));
+            append_log(ui, LogLevel::Warn, &format!("标签筛选超出上限：最多 {} 个，当前 {} 个", limits.max_tags, tags.len()));
             return;
         }
     }
@@ -1281,9 +1481,14 @@ fn draw_cards_with_seed(ui: &Ui, replay: Option<DrawResponse>, force_random: boo
             SeedValue::Value(None) => {
                 // 「按种子」必须是真实复现请求：空种子在此入口是误操作，不得静默降级为随机抽卡。
                 ui.status.set_text("按种子抽卡需要整数种子：请先在上方种子框输入，或使用「随机抽卡」。");
+                append_log(ui, LogLevel::Warn, "按种子抽卡需要整数种子，抽卡未发起");
                 return;
             }
-            SeedValue::Invalid => { ui.status.set_text("种子必须是带符号 64 位整数，或留空使用随机模式。"); return; }
+            SeedValue::Invalid => {
+                ui.status.set_text("种子必须是带符号 64 位整数，或留空使用随机模式。");
+                append_log(ui, LogLevel::Warn, "种子格式非法（须为带符号 64 位整数），抽卡未发起");
+                return;
+            }
             SeedValue::Value(value) => value,
         }
     };
@@ -1303,7 +1508,9 @@ fn draw_cards_with_seed(ui: &Ui, replay: Option<DrawResponse>, force_random: boo
     };
     let client = match client(ui) { Ok(value) => value, Err(error) => { ui.status.set_text(&error); return; } };
     let seeded_request = request.seed.is_some();
-    ui.status.set_text(if request.seed.is_some() { "正在按指定种子抽卡…" } else { "正在随机抽卡…" });
+    let start_message = if request.seed.is_some() { "正在按指定种子抽卡…" } else { "正在随机抽卡…" };
+    ui.status.set_text(start_message);
+    append_log(ui, LogLevel::Info, &format!("{start_message}（{} 个分类 × {} 轮）", request.categories.len(), request.count));
     run_bg(move || client.draw(&request), {
         let ui = ui.clone();
         move |result: Result<DrawResponse, _>| match result {
@@ -1318,8 +1525,16 @@ fn draw_cards_with_seed(ui: &Ui, replay: Option<DrawResponse>, force_random: boo
                         .collect::<Vec<_>>().join("、"))
                 };
                 ui.status.set_text(&format!("抽卡完成：{} 轮组合，种子 {}{}{}{}", response.groups.len(), response.seed, pref_note, warning, seed_note));
+                let items = response.groups.iter().map(|group| group.items.len()).sum::<usize>();
+                set_bar_status(&ui, &format!("抽卡完成：{} 轮 × {} 词条 · 种子 {}", response.groups.len(), items, response.seed));
+                // 告警后缀预计算为 String（warning 已带「；」前缀，剥离开头分符后包全角括号）。
+                let warn_suffix = if warning.is_empty() { String::new() } else { format!("（{}）", warning.trim_start_matches('；')) };
+                append_log(&ui, LogLevel::Success, &format!("抽卡完成：{} 轮组合 × {} 词条，种子 {}{}", response.groups.len(), items, response.seed, warn_suffix));
             }
-            Err(error) => ui.status.set_text(&format!("抽卡失败：{error}")),
+            Err(error) => {
+                ui.status.set_text(&format!("抽卡失败：{error}"));
+                append_log(&ui, LogLevel::Error, &format!("抽卡失败：{error}"));
+            }
         }
     });
 }
@@ -1465,11 +1680,19 @@ fn group_text(ui: &Ui, group: &DrawGroup) -> String {
 fn copy_text(ui: &Ui, text: &str, ok_message: &str) {
     if text.trim().is_empty() {
         ui.status.set_text("复制失败：没有可复制的内容。");
+        append_log(ui, LogLevel::Warn, "复制失败：没有可复制的内容");
         return;
     }
     match gdk::Display::default() {
-        Some(display) => { display.clipboard().set_text(text); ui.status.set_text(ok_message); }
-        None => ui.status.set_text("复制失败：当前环境没有可用剪贴板。"),
+        Some(display) => {
+            display.clipboard().set_text(text);
+            ui.status.set_text(ok_message);
+            append_log(ui, LogLevel::Success, ok_message);
+        }
+        None => {
+            ui.status.set_text("复制失败：当前环境没有可用剪贴板。");
+            append_log(ui, LogLevel::Error, "复制失败：当前环境没有可用剪贴板");
+        }
     }
 }
 pub(crate) fn replay_from_history(ui: &Ui, item: DrawResponse) {
@@ -1504,8 +1727,14 @@ fn export_output(ui: &Ui) {
                 if let Some(path) = dialog.file().and_then(|file| file.path()) {
                     let text = ui.output.buffer().text(&ui.output.buffer().start_iter(), &ui.output.buffer().end_iter(), false);
                     match std::fs::write(&path, text.as_bytes()) {
-                        Ok(_) => ui.status.set_text(&format!("已导出：{}", path.display())),
-                        Err(error) => ui.status.set_text(&format!("导出失败：{error}")),
+                        Ok(_) => {
+                            ui.status.set_text(&format!("已导出：{}", path.display()));
+                            append_log(&ui, LogLevel::Success, &format!("已导出抽卡结果：{}", path.display()));
+                        }
+                        Err(error) => {
+                            ui.status.set_text(&format!("导出失败：{error}"));
+                            append_log(&ui, LogLevel::Error, &format!("导出失败：{error}"));
+                        }
                     }
                 }
             }
@@ -1533,6 +1762,7 @@ pub(crate) fn refresh_favorite_button(ui: &Ui) {
 fn toggle_favorite(ui: &Ui) {
     let Some(current) = ui.last_draw.borrow().clone() else {
         ui.status.set_text("请先完成一次抽卡，再收藏当前结果。");
+        append_log(ui, LogLevel::Warn, "尚无抽卡结果，收藏未执行");
         return;
     };
     let client = match client(ui) { Ok(value) => value, Err(error) => { ui.status.set_text(&error); return; } };
@@ -1547,13 +1777,14 @@ fn toggle_favorite(ui: &Ui) {
                 let favorite = updated.favorite;
                 *ui.last_draw.borrow_mut() = Some(updated);
                 refresh_favorite_button(&ui);
-                ui.status.set_text(if favorite {
-                    "已收藏当前抽卡结果，可在历史窗口按“仅收藏”查看。"
-                } else {
-                    "已取消收藏当前抽卡结果。"
-                });
+                let message = if favorite { "已收藏当前抽卡结果，可在历史窗口按“仅收藏”查看。" } else { "已取消收藏当前抽卡结果。" };
+                ui.status.set_text(message);
+                append_log(&ui, LogLevel::Success, message);
             }
-            Err(error) => ui.status.set_text(&format!("收藏操作失败：{error}")),
+            Err(error) => {
+                ui.status.set_text(&format!("收藏操作失败：{error}"));
+                append_log(&ui, LogLevel::Error, &format!("收藏操作失败：{error}"));
+            }
         }
     });
 }
