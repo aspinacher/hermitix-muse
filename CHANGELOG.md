@@ -6,6 +6,7 @@
 
 ### 新增
 
+- **抽卡偏好体系（Flyway V9）**：新增 `muse_preference`（owner 隔离、同 owner 名称唯一；`purpose_id` 应用层校验，`'*'` 表示全局跨目的），`muse_draw` 加 `pref_snapshot_json`（可空不回填）；`POST/GET/PUT/DELETE /api/muse/preferences` 与 `DrawRequest.preferenceIds` 端到端落地。三模式：whitelist（定池；intersect 组先取交、union 组后置求并；strict 池不足返回 400 指名偏好，非 strict 丢弃并告警）、exclude（命中出池）、weight（boost/decay/cap 命中加成、未命中衰减，多权重叠乘并钳制到 setting 阈值区间）。裁决全序：分类级 > 全局级，同级 priority 降序、created_at 升序、id 字典序。加权路径用指数键 `k=-ln(u)/w` 无放回抽样（算法标识 `java-random-w1` + `preferenceAwareFingerprint`），白名单生效时禁用生成回退；无偏好路径零退化（逐字节同 `java-random-v1` 指纹）。权重阈值以千分比整数存于 muse_setting（9 个 preference.* 键）。桌面端增「词条偏好」区块：列表/启用切换/删除 + 页内表单（归属目的、作用范围、模式下拉、词条勾选、标签规则、倍率参数）。归档项目冻结名下目的的偏好变更；`preferenceIds` 三态语义（null=全部启用、空=显式不带、非空=收窄，越权/未知 400 反枚举）。契约 OpenAPI/muse-core/muse-client 同步；PreferenceTest 12 项 + HTTP 集成用例 + e2e `preferenceChannel` 断言全过。
 - **项目归属层（Flyway V8）**：新增 `muse_project`（owner 隔离、名称唯一、ACTIVE/ARCHIVED 生命周期），`muse_purpose` 加 `project_id`（归属排他、项目内名称唯一、创建后不可变），V7 存量目的自动归入迁移项目行。归档项目的目的冻结（不可建/改/抽卡），恢复后解冻；`GET/POST /api/muse/projects` 与 `/{id}` PUT（改名）/ POST `?action=archive|restore`（归档/恢复）端点；`projectId` 为 PurposeInput 必填字段。桌面目的表单增加项目选择 + 页内新建/归档入口。契约 OpenAPI/muse-core/muse-client 同步；ProjectTest 7 项 + PurposeTest 12 项 + e2e projectChannel 断言全过。
 - **抽卡目的自定义配置（Flyway V7）**：新增 `muse_purpose` + `muse_purpose_term`（目的直连词条组合、按 owner 隔离），`muse_draw` 加 `purpose_id` / `purpose_snapshot_json`；`POST/GET/PUT/DELETE /api/muse/purposes` 与 `DrawRequest.purposeId` 端到端落地。校验：至少一词条、去重、存在性与归属、长度上限（阈值来自 muse_setting）；目的通道与 categories 直传互斥，抽卡池严格限定为所选词条组合、历史写快照。桌面端移除硬编码五预设，改为服务端目的 chips + 页内定义表单（名称 + 词条勾选）。契约 `muse-core` / OpenAPI 同步；PurposeTest 9 项 + e2e `purposeChannel` 断言全过。
 - **词条单一维度治理（Flyway V6）**：原 V4 的 240 张「完整卡片」（一卡聚合命名/外观/性格/背景/能力/习惯/关系 + 3 标签）拆为 2438 条单维度词条（每类 200～238 条，批次号 `v6-term-dim-20261201`）；历史人名组合串拆为专有名 + 身份/表字/别号/本名；每条仅一个维度标签、档案列一律为空。拆分规则固化在 `scripts/term-split.py`（`--sql --csv` 可重建迁移与清单），清单 `docs/维度词条清单.csv`，说明 `docs/词条单一维度治理.md`。`SeedQualityTest` 重写为 11 项新口径断言，e2e 报告字段 `characterArchiveFields` 改为 `characterTermDimensions`；门禁三连（preflight / verify 五步 / e2e 离线）全绿。
@@ -37,6 +38,7 @@
 
 ### 修复
 
+- 契约对齐：抽卡即时响应的目的快照字段从 `purposeSnapshotJson`（JSON 字符串文本）改为 `purposeSnapshot`（对象），并补齐 `prefSnapshot` 对象字段，与 OpenAPI/Rust 契约一致（V7 实施遗留的序列化漂移，本次修正）。
 - **安全：jackson 升级 2.20.0 → 2.23.0**（OSV 依赖漏洞扫描发现 16 条通告，其中 CVE-2026-89425/89407/68494/91777 共 4 条 HIGH DoS 落在服务端反序列化请求体的可达路径；RCE 面 2 条因未启用多态类型处理而不可利用，升级一并关闭）。升级后门禁全绿（Java 59 测试 0 失败），依赖复扫 163 包清零。报告见 `docs/dependency-scan.md`。
 
 - `MuseGenerationService` 档案校验改用 `java.util.Arrays.asList`：`List.of(...)` 遇 `null` 元素抛 NPE，导致含空档案的合法输入被拒（Java 修复并补测）。

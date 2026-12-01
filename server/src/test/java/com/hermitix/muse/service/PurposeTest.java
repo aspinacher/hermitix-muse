@@ -94,7 +94,7 @@ class PurposeTest {
         assertEquals(7, ((List<?>) purpose.get("termIds")).size());
 
         MuseDrawResult result = service.draw(new MuseDrawRequest(
-                null, 3, "json", false, null, 20261201L, purposeId), "local");
+                null, 3, "json", false, null, 20261201L, purposeId, null), "local");
         assertEquals(3, result.groups().size());
         Set<String> expected = new HashSet<>(combined);
         for (var group : result.groups()) {
@@ -112,7 +112,7 @@ class PurposeTest {
     @Test void purposeAndCategoriesAreMutuallyExclusive() {
         String purposeId = String.valueOf(create("仅人物", termIds("character", 2)).get("id"));
         IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
-                () -> service.draw(new MuseDrawRequest(List.of("weapon"), 1, "json", false, null, 1L, purposeId), "local"));
+                () -> service.draw(new MuseDrawRequest(List.of("weapon"), 1, "json", false, null, 1L, purposeId, null), "local"));
         assertTrue(failure.getMessage().contains("不能同时"), failure.getMessage());
     }
 
@@ -120,17 +120,17 @@ class PurposeTest {
         String purposeId = String.valueOf(create("冻结目的", termIds("character", 2)).get("id"));
         service.archiveProject(projectId, "local");
         IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
-                () -> service.draw(new MuseDrawRequest(null, 1, "json", false, null, 1L, purposeId), "local"));
+                () -> service.draw(new MuseDrawRequest(null, 1, "json", false, null, 1L, purposeId, null), "local"));
         assertTrue(failure.getMessage().contains("归档"), failure.getMessage());
         service.restoreProject(projectId, "local");
-        assertNotNull(service.draw(new MuseDrawRequest(null, 1, "json", false, null, 1L, purposeId), "local"));
+        assertNotNull(service.draw(new MuseDrawRequest(null, 1, "json", false, null, 1L, purposeId, null), "local"));
     }
 
     @Test void disabledPurposeCannotDraw() {
         String purposeId = String.valueOf(create("停用目的", termIds("character", 2)).get("id"));
         service.updatePurpose(purposeId, new MusePurposeInput(projectId, "停用目的", null, false, termIds("character", 2)), "local");
         IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
-                () -> service.draw(new MuseDrawRequest(null, 1, "json", false, null, 1L, purposeId), "local"));
+                () -> service.draw(new MuseDrawRequest(null, 1, "json", false, null, 1L, purposeId, null), "local"));
         assertTrue(failure.getMessage().contains("停用"), failure.getMessage());
     }
 
@@ -154,7 +154,7 @@ class PurposeTest {
 
     @Test void legacyDrawKeepsWorkingWithoutPurpose() {
         MuseDrawResult result = service.draw(new MuseDrawRequest(
-                List.of("character"), 2, "json", false, null, 777L, null), "local");
+                List.of("character"), 2, "json", false, null, 777L, null, null), "local");
         assertEquals(2, result.groups().size());
         assertNull(((Map<?, ?>) service.historyItem(result.id(), "local")).get("purposeId"));
     }

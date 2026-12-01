@@ -95,6 +95,9 @@ pub struct DrawRequest {
     /// 抽卡目的 ID；与 categories 二选一，提供后从该目的的词条组合抽取。
     #[serde(default)]
     pub purpose_id: Option<String>,
+    /// 偏好收窄：None = 适用该目的（或全局 *）的全部启用偏好；Some(空) = 显式不带；Some(非空) = 仅生效列出的偏好。
+    #[serde(default)]
+    pub preference_ids: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -120,6 +123,12 @@ pub struct DrawResponse {
     pub purpose_id: Option<String>,
     #[serde(default)]
     pub purpose_snapshot: Option<serde_json::Value>,
+    /// 本次抽卡实际参与的偏好（分类槽位 × 全序展开）；无偏好时为空。
+    #[serde(default)]
+    pub applied_preferences: Vec<AppliedPreference>,
+    /// 生效偏好快照（历史接口返回）；复现以快照为准。
+    #[serde(default)]
+    pub pref_snapshot: Option<serde_json::Value>,
 }
 
 /// 抽卡目的配置：词条组合为其核心，term_ids 按用户配置顺序返回。
@@ -183,6 +192,102 @@ pub struct ProjectInput {
 }
 
 fn default_active() -> String { "ACTIVE".to_string() }
+
+/// 抽卡偏好（V9）：池修饰规则 = 数据行；purpose_id='*' 表示跨目的全局偏好。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Preference {
+    pub id: String,
+    pub purpose_id: String,
+    pub name: String,
+    pub scope: String,
+    #[serde(default)]
+    pub category: Option<String>,
+    pub mode: String,
+    pub selector: PreferenceSelector,
+    #[serde(default)]
+    pub params: PreferenceParams,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub priority: i32,
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub created_at: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreferenceInput {
+    pub purpose_id: String,
+    pub name: String,
+    pub scope: String,
+    #[serde(default)]
+    pub category: Option<String>,
+    pub mode: String,
+    pub selector: PreferenceSelector,
+    #[serde(default)]
+    pub params: PreferenceParams,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub priority: i32,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+/// 目标词条集合 = entryIds ∪ tagRule.include − tagRule.exclude；至少一项非空。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreferenceSelector {
+    #[serde(default)]
+    pub entry_ids: Vec<String>,
+    #[serde(default)]
+    pub tag_rule: Option<PreferenceTagRule>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreferenceTagRule {
+    #[serde(default)]
+    pub include: Vec<String>,
+    #[serde(default)]
+    pub exclude: Vec<String>,
+}
+
+/// 按 mode 取相关字段：whitelist=strict/combine；exclude=strict；weight=boost/decay/cap（倍率，1.0=不变）。
+/// strict 仅在白名单/排除模式序列化（服务端拒绝 weight 模式携带 strict）。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreferenceParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strict: Option<bool>,
+    #[serde(default)]
+    pub combine: Option<String>,
+    #[serde(default)]
+    pub boost: Option<f64>,
+    #[serde(default)]
+    pub decay: Option<f64>,
+    #[serde(default)]
+    pub cap: Option<f64>,
+}
+
+/// 单条偏好在某分类槽位的参与记录。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppliedPreference {
+    pub id: String,
+    pub name: String,
+    pub mode: String,
+    pub scope: String,
+    pub category: String,
+    /// applied=已生效；ignored=池不足被丢弃；no-op=未产生区分度。
+    pub effect: String,
+    pub matched_count: u32,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

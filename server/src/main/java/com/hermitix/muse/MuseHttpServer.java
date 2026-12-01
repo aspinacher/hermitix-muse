@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.hermitix.muse.model.MuseDrawRequest;
 import com.hermitix.muse.model.MuseMaterialInput;
+import com.hermitix.muse.model.MusePreferenceInput;
 import com.hermitix.muse.model.MusePurposeInput;
 import com.hermitix.muse.model.MuseProjectInput;
 import com.hermitix.muse.service.MuseService;
@@ -55,6 +56,7 @@ public final class MuseHttpServer implements AutoCloseable {
             "/api/muse/materials/refresh", Set.of("POST"),
             "/api/muse/draws", Set.of("GET", "POST"),
             "/api/muse/purposes", Set.of("GET", "POST"),
+            "/api/muse/preferences", Set.of("GET", "POST"),
             "/api/muse/projects", Set.of("GET", "POST"));
     private final String host;
     private final int requestedPort;
@@ -265,6 +267,22 @@ public final class MuseHttpServer implements AutoCloseable {
                 service.deletePurpose(id, "local");
                 return success(Map.of("id", id, "deleted", true), traceId);
             }
+            if ("GET".equals(method) && "/api/muse/preferences".equals(path)) {
+                return success(service.preferences("local", parameter(query, "purposeId", null)), traceId);
+            }
+            if ("POST".equals(method) && "/api/muse/preferences".equals(path)) {
+                MusePreferenceInput payload = json.readValue(body(request), MusePreferenceInput.class);
+                return success(service.createPreference(payload, "local"), traceId);
+            }
+            if (("PUT".equals(method) || "DELETE".equals(method)) && path.startsWith("/api/muse/preferences/")) {
+                String id = singlePathSegment(path, "/api/muse/preferences/", "偏好不存在");
+                if ("PUT".equals(method)) {
+                    MusePreferenceInput payload = json.readValue(body(request), MusePreferenceInput.class);
+                    return success(service.updatePreference(id, payload, "local"), traceId);
+                }
+                service.deletePreference(id, "local");
+                return success(Map.of("id", id, "deleted", true), traceId);
+            }
             if ("POST".equals(method) && "/api/muse/draws".equals(path)) {
                 MuseDrawRequest payload = json.readValue(body(request), MuseDrawRequest.class);
                 return success(service.draw(payload, "local"), traceId);
@@ -316,6 +334,7 @@ public final class MuseHttpServer implements AutoCloseable {
         if (path.startsWith("/api/muse/materials/")) return Set.of("PUT", "DELETE");
         if (path.startsWith("/api/muse/draws/")) return Set.of("GET", "PATCH", "DELETE");
         if (path.startsWith("/api/muse/purposes/")) return Set.of("PUT", "DELETE");
+        if (path.startsWith("/api/muse/preferences/")) return Set.of("PUT", "DELETE");
         if (path.startsWith("/api/muse/projects/")) return Set.of("PUT", "POST");
         return null;
     }

@@ -185,6 +185,35 @@ try {
     } catch { $emptyRejected = $true }
     if (-not $emptyRejected) { throw 'Purpose with zero terms must be rejected' }
 
+    # 抽卡偏好通道（V9）：白名单偏好收窄目的池 -> 纯度断言 + 生效留痕 + 快照 + 同种子复现 + 未知偏好拒绝。
+    $prefEntryIds = @($purposeTermIds | Select-Object -First 2)
+    $prefPayload = @{ purposeId = $purpose.data.id; name = 'e2e-whitelist'; scope = 'category'; category = 'character'; mode = 'whitelist'; selector = @{ entryIds = $prefEntryIds }; params = @{ strict = $false }; enabled = $true; priority = 0 } | ConvertTo-Json -Depth 6 -Compress
+    $pref = Invoke-Api -Method POST -Path '/api/muse/preferences' -Body $prefPayload
+    if ([string]::IsNullOrEmpty($pref.data.id)) { throw 'Preference create failed' }
+    $prefList = Invoke-Api -Path '/api/muse/preferences'
+    if (@($prefList.data | Where-Object { $_.id -eq $pref.data.id }).Count -ne 1) { throw 'Preference list missing created row' }
+    $prefDrawBody = @{ purposeId = $purpose.data.id; count = 2; format = 'json'; seed = 4242 } | ConvertTo-Json -Compress
+    $prefDrawOne = Invoke-Api -Method POST -Path '/api/muse/draws' -Body $prefDrawBody
+    $prefDrawTwo = Invoke-Api -Method POST -Path '/api/muse/draws' -Body $prefDrawBody
+    $prefDrawIds = @($prefDrawOne.data.groups.items | Where-Object { $_.category -eq 'character' } | ForEach-Object { $_.id } | Select-Object -Unique)
+    if ($prefDrawIds.Count -lt 1) { throw 'Preference draw returned no character item' }
+    foreach ($drawnId in $prefDrawIds) {
+        if ($prefEntryIds -notcontains $drawnId) { throw "Preference draw leaked item outside whitelist: $drawnId" }
+    }
+    $applied = @($prefDrawOne.data.appliedPreferences)
+    if ($applied.Count -lt 1) { throw 'Applied preferences missing on draw result' }
+    if ($applied[0].effect -ne 'applied') { throw "Applied preference effect unexpected: $($applied[0].effect)" }
+    if ($null -eq $prefDrawOne.data.prefSnapshot) { throw 'Preference snapshot missing on draw result' }
+    $prefLeft = $prefDrawOne.data.groups | ConvertTo-Json -Depth 20 -Compress
+    $prefRight = $prefDrawTwo.data.groups | ConvertTo-Json -Depth 20 -Compress
+    if ($prefLeft -ne $prefRight) { throw 'Preference draw replay differs for same seed' }
+    $unknownPrefRejected = $false
+    try {
+        $unknownBody = @{ purposeId = $purpose.data.id; preferenceIds = @('does-not-exist'); count = 1; format = 'json' } | ConvertTo-Json -Compress
+        Invoke-Api -Method POST -Path '/api/muse/draws' -Body $unknownBody | Out-Null
+    } catch { $unknownPrefRejected = $true }
+    if (-not $unknownPrefRejected) { throw 'Unknown preferenceId must be rejected' }
+
     $report = [ordered]@{
         status = 'passed'
         scope = $scope
@@ -210,6 +239,7 @@ try {
         fingerprintMatched = ($first.data.catalogFingerprint -eq $second.data.catalogFingerprint)
         customCrud = $true
         purposeChannel = 'passed'
+        preferenceChannel = 'passed'
         projectChannel = 'passed'
         favoriteFilter = $true
         originalReadWithoutDuplicate = $true

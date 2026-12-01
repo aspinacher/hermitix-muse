@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hermitix.muse.mapper.MusePreferenceMapper">
+  <insert id="insert">
+    INSERT INTO muse_preference (id, owner_user_id, purpose_id, name, scope, category, mode, selector_json, params_json,
+                                 enabled, priority, note, created_at, updated_at)
+    VALUES (#{id}, #{ownerUserId}, #{purposeId}, #{name}, #{scope}, #{category}, #{mode}, #{selectorJson}, #{paramsJson},
+            #{enabled}, #{priority}, #{note}, #{createdAt}, #{updatedAt})
+  </insert>
+  <select id="findById" resultType="com.hermitix.muse.model.MusePreference">
+    SELECT * FROM muse_preference WHERE id = #{id} AND owner_user_id = #{ownerUserId} LIMIT 1
+  </select>
+  <select id="findByName" resultType="com.hermitix.muse.model.MusePreference">
+    SELECT * FROM muse_preference
+    WHERE owner_user_id = #{ownerUserId} AND purpose_id = #{purposeId} AND scope = #{scope}
+      AND category = #{category} AND name = #{name}
+    LIMIT 1
+  </select>
+  <select id="listByOwner" resultType="com.hermitix.muse.model.MusePreference">
+    SELECT * FROM muse_preference WHERE owner_user_id = #{ownerUserId}
+    <if test="purposeId != null and purposeId != ''">AND purpose_id = #{purposeId}</if>
+    ORDER BY updated_at DESC, id DESC LIMIT #{limit}
+  </select>
+  <select id="listEnabledForDraw" resultType="com.hermitix.muse.model.MusePreference">
+    SELECT * FROM muse_preference
+    WHERE owner_user_id = #{ownerUserId} AND enabled = TRUE AND purpose_id IN (#{purposeId}, '*')
+    ORDER BY priority DESC, created_at ASC, id ASC
+  </select>
+  <select id="countByPurpose" resultType="int">
+    SELECT COUNT(*) FROM muse_preference WHERE owner_user_id = #{ownerUserId} AND purpose_id = #{purposeId}
+  </select>
+  <update id="update">
+    UPDATE muse_preference
+    SET name = #{name}, scope = #{scope}, category = #{category}, mode = #{mode},
+        selector_json = #{selectorJson}, params_json = #{paramsJson}, enabled = #{enabled},
+        priority = #{priority}, note = #{note}, updated_at = #{updatedAt}
+    WHERE id = #{id} AND owner_user_id = #{ownerUserId}
+  </update>
+  <delete id="deleteById">
+    DELETE FROM muse_preference WHERE id = #{id} AND owner_user_id = #{ownerUserId}
+  </delete>
+</mapper>

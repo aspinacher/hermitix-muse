@@ -1,4 +1,4 @@
-use muse_core::{Bootstrap, Category, DeleteResponse, DrawRequest, DrawResponse, HistoryPatch, Material, MaterialInput, Project, ProjectInput, Purpose, PurposeInput, RefreshRequest, RefreshResponse};
+use muse_core::{Bootstrap, Category, DeleteResponse, DrawRequest, DrawResponse, HistoryPatch, Material, MaterialInput, Preference, PreferenceInput, Project, ProjectInput, Purpose, PurposeInput, RefreshRequest, RefreshResponse};
 use reqwest::blocking::{Client, RequestBuilder};
 use reqwest::{Method, StatusCode};
 use serde::de::DeserializeOwned;
@@ -73,6 +73,22 @@ impl MuseClient {
     }
     pub fn delete_purpose(&self, id: &str) -> Result<DeleteResponse, MuseClientError> {
         self.delete(&format!("/api/muse/purposes/{id}"))
+    }
+    /// 当前用户的抽卡偏好（purposeId 查询参数可选过滤；传 "*" 仅列全局偏好）。
+    pub fn preferences(&self, purpose_id: Option<&str>) -> Result<Vec<Preference>, MuseClientError> {
+        match purpose_id {
+            Some(value) => self.get(&format!("/api/muse/preferences?purposeId={}", url_component(value))),
+            None => self.get("/api/muse/preferences"),
+        }
+    }
+    pub fn create_preference(&self, input: &PreferenceInput) -> Result<Preference, MuseClientError> {
+        self.post("/api/muse/preferences", input)
+    }
+    pub fn update_preference(&self, id: &str, input: &PreferenceInput) -> Result<Preference, MuseClientError> {
+        self.put(&format!("/api/muse/preferences/{id}"), input)
+    }
+    pub fn delete_preference(&self, id: &str) -> Result<DeleteResponse, MuseClientError> {
+        self.delete(&format!("/api/muse/preferences/{id}"))
     }
     pub fn refresh(&self, request: &RefreshRequest) -> Result<RefreshResponse, MuseClientError> {
         self.post("/api/muse/materials/refresh", request)
@@ -185,7 +201,7 @@ mod tests {
         let client = MuseClient::new(format!("http://127.0.0.1:{port}/"), "token").unwrap();
         let response = client.draw(&DrawRequest {
             categories: vec!["character".into()], count: 1, format: OutputFormat::Json,
-            online: false, query: None, seed: Some(42), purpose_id: None,
+            online: false, query: None, seed: Some(42), purpose_id: None, preference_ids: None,
         }).unwrap();
         assert_eq!(response.seed, 42);
         assert_eq!(response.id, "d1");

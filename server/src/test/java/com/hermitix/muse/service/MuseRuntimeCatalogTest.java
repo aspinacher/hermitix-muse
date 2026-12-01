@@ -32,7 +32,7 @@ class MuseRuntimeCatalogTest {
         assertEquals(20, catalog.settingInt("draw.count.max"));
         assertEquals(8, catalog.settingInt("draw.categories.max"));
         Map<String, Long> snapshot = catalog.settings();
-        assertEquals(22, snapshot.size(), "V7 目的 4 键 + V8 项目 3 键");
+        assertEquals(31, snapshot.size(), "V7 目的 4 键 + V8 项目 3 键 + V9 偏好 9 键");
         assertEquals(2_000_000L, snapshot.get("http.max.request.body"));
         Map<String, Object> bootstrap = service.bootstrap("local");
         assertEquals(12, ((List<?>) bootstrap.get("categories")).size());
@@ -43,7 +43,7 @@ class MuseRuntimeCatalogTest {
     @Test void missingSettingFailsWithReadableErrorInsteadOfSilentDefault() {
         data.executeStatement("DELETE FROM muse_setting WHERE setting_key = 'draw.count.max'");
         IllegalStateException failure = assertThrows(IllegalStateException.class, () -> service.draw(
-                new MuseDrawRequest(List.of("plant"), 1, "text", false, null, null, null), "local"));
+                new MuseDrawRequest(List.of("plant"), 1, "text", false, null, null, null, null), "local"));
         assertTrue(failure.getMessage().contains("业务配置缺失") && failure.getMessage().contains("draw.count.max"),
                 failure.getMessage());
     }
@@ -67,15 +67,15 @@ class MuseRuntimeCatalogTest {
     }
 
     @Test void editingSettingChangesBehaviourWithoutCodeChange() {
-        assertTrue(service.draw(new MuseDrawRequest(List.of("plant"), 6, "text", false, null, null, null), "local").groups().size() == 6);
+        assertTrue(service.draw(new MuseDrawRequest(List.of("plant"), 6, "text", false, null, null, null, null), "local").groups().size() == 6);
         data.executeStatement("UPDATE muse_setting SET setting_value = '5' WHERE setting_key = 'draw.count.max'");
         IllegalArgumentException capped = assertThrows(IllegalArgumentException.class, () -> service.draw(
-                new MuseDrawRequest(List.of("plant"), 6, "text", false, null, null, null), "local"));
+                new MuseDrawRequest(List.of("plant"), 6, "text", false, null, null, null, null), "local"));
         assertTrue(capped.getMessage().contains("1～5"), capped.getMessage());
         // 分类选择上限同理
         data.executeStatement("UPDATE muse_setting SET setting_value = '2' WHERE setting_key = 'draw.categories.max'");
         assertThrows(IllegalArgumentException.class, () -> service.draw(
-                new MuseDrawRequest(List.of("plant", "animal", "weapon"), 1, "text", false, null, null, null), "local"));
+                new MuseDrawRequest(List.of("plant", "animal", "weapon"), 1, "text", false, null, null, null, null), "local"));
     }
 
     @Test void unknownOrDisabledCategoryIsRejected() {

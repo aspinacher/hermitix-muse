@@ -103,7 +103,52 @@ class MuseHttpServerTest {
         assertEquals(405, send("PUT", "/api/muse/draws", "{}", true).statusCode());
         assertEquals(405, send("POST", "/api/muse/draws/some-id", "{}", true).statusCode());
         assertEquals(405, send("DELETE", "/api/muse/materials/refresh", null, true).statusCode());
+        assertEquals(405, send("POST", "/api/muse/preferences/pref-1", "{}", true).statusCode(), "偏好资源级仅 PUT/DELETE");
         assertEquals(404, send("GET", "/api/muse/unknown", null, true).statusCode());
+    }
+
+    @Test void preferenceCrudAndDrawIntegrationApis() throws Exception {
+        // 目的前置：项目 + 目的 + 两个词条
+        String projectId = envelope(send("POST", "/api/muse/projects", "{\"name\":\"偏好项目\"}", true))
+                .get("data").get("id").asText();
+        JsonNode materials = envelope(send("GET", "/api/muse/materials?category=character&limit=5", null, true));
+        String first = materials.get("data").get(0).get("id").asText();
+        String second = materials.get("data").get(1).get("id").asText();
+        String purposeId = envelope(send("POST", "/api/muse/purposes", """
+                {"projectId":"%s","name":"偏好目的","enabled":true,"materialIds":["%s","%s"]}
+                """.formatted(projectId, first, second), true)).get("data").get("id").asText();
+        // 创建白名单偏好
+        JsonNode created = envelope(send("POST", "/api/muse/preferences", """
+                {"purposeId":"%s","name":"HTTP白名单","scope":"category","category":"character",
+                 "mode":"whitelist","selector":{"entryIds":["%s"]},"params":{"strict":true}}
+                """.formatted(purposeId, first), true));
+        String prefId = created.get("data").get("id").asText();
+        assertEquals("whitelist", created.get("data").get("mode").asText());
+        assertEquals(first, created.get("data").get("selector").get("entryIds").get(0).asText());
+        // 列表
+        assertEquals(1, envelope(send("GET", "/api/muse/preferences", null, true)).get("data").size());
+        // 更新（停用）
+        assertEquals(false, envelope(send("PUT", "/api/muse/preferences/" + prefId, """
+                {"purposeId":"%s","name":"HTTP白名单","scope":"category","category":"character",
+                 "mode":"whitelist","selector":{"entryIds":["%s"]},"params":{"strict":true},"enabled":false}
+                """.formatted(purposeId, first), true)).get("data").get("enabled").asBoolean());
+        // 停用偏好不参与抽卡：按目的抽卡不触发白名单约束
+        JsonNode draw = envelope(send("POST", "/api/muse/draws",
+                "{\"purposeId\":\"%s\",\"count\":2,\"seed\":21}".formatted(purposeId), true));
+        assertEquals(2, draw.get("data").get("groups").size());
+        assertEquals(0, draw.get("data").get("appliedPreferences").size());
+        // 删除
+        assertEquals(prefId, envelope(send("DELETE", "/api/muse/preferences/" + prefId, null, true))
+                .get("data").get("id").asText());
+        assertEquals(0, envelope(send("GET", "/api/muse/preferences", null, true)).get("data").size());
+        // 校验失败 → 400：选择器为空
+        assertEquals(400, send("POST", "/api/muse/preferences", """
+                {"purposeId":"%s","name":"空选择器","scope":"global","mode":"weight",
+                 "selector":{"entryIds":[]},"params":{"boost":2.0}}
+                """.formatted(purposeId), true).statusCode());
+        // 目的通道与 categories 互斥仍成立
+        assertEquals(400, send("POST", "/api/muse/draws",
+                "{\"purposeId\":\"%s\",\"categories\":[\"plant\"],\"count\":1}".formatted(purposeId), true).statusCode());
     }
 
     @Test void malformedDrawPathSegmentsReturn404BeforeServiceLayer() throws Exception {

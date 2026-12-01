@@ -141,6 +141,51 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/muse/preferences:
+    get:
+      summary: 列出当前用户的抽卡偏好（白名单/排除/权重池修饰规则），purposeId 查询参数可选过滤
+      parameters:
+        - { name: purposeId, in: query, required: false, schema: { type: string }, description: 传 * 仅列全局偏好；省略列全部 }
+      responses:
+        "200": { $ref: "#/components/responses/Preferences" }
+        "401": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    post:
+      summary: 新建抽卡偏好（选择器非空、词条存在性、参数区间与数量上限校验）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PreferenceInput" }
+      responses:
+        "200": { $ref: "#/components/responses/PreferenceItem" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/muse/preferences/{id}:
+    put:
+      summary: 更新当前用户拥有的抽卡偏好（整体替换；所属目的不可变更；归档项目的目的下偏好冻结）
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PreferenceInput" }
+      responses:
+        "200": { $ref: "#/components/responses/PreferenceItem" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    delete:
+      summary: 删除当前用户拥有的抽卡偏好（归档项目的目的下偏好冻结，不可删除）
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { $ref: "#/components/responses/Delete" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/muse/materials/{id}:
     put:
       summary: 更新当前用户拥有的自定义素材，内置与联网素材不可修改
@@ -305,6 +350,24 @@ components:
               - $ref: "#/components/schemas/Envelope"
               - type: object
                 properties: { data: { type: array, items: { $ref: "#/components/schemas/Purpose" } } }
+    PreferenceItem:
+      description: 单条抽卡偏好
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Envelope"
+              - type: object
+                properties: { data: { $ref: "#/components/schemas/Preference" } }
+    Preferences:
+      description: 抽卡偏好列表
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Envelope"
+              - type: object
+                properties: { data: { type: array, items: { $ref: "#/components/schemas/Preference" } } }
     Delete:
       description: 删除结果
       content:
@@ -450,6 +513,12 @@ components:
         online: { type: boolean, default: false }
         query: { type: string, nullable: true, description: 联网关键词，长度上限为设置 online.query.max.length（默认 80） }
         seed: { type: integer, format: int64, nullable: true, description: 留空由服务端生成随机种子；填写后复现相同素材池下的抽卡 }
+        preferenceIds:
+          type: array
+          nullable: true
+          uniqueItems: true
+          description: 偏好收窄——省略（null）= 适用该目的（或全局 *）的全部启用偏好；空数组 = 显式不带任何偏好；非空 = 仅生效列出的偏好。传入不存在、已停用或不适用于本次通道的 ID 返回 400
+          items: { type: string }
     DrawGroup:
       type: object
       properties:
@@ -470,6 +539,11 @@ components:
         catalogFingerprint: { type: string, pattern: "^[0-9a-f]{64}$", description: 所选分类完整素材池的 SHA-256 指纹 }
         purposeId: { type: string, nullable: true, description: 本次抽卡所用目的；legacy 通道为 null }
         purposeSnapshot: { type: object, nullable: true, description: 目的与词条组合快照，用于历史复现解读 }
+        appliedPreferences:
+          type: array
+          description: 本次抽卡实际参与的偏好（按分类槽位 × 全序展开）；空数组 = 无偏好参与
+          items: { $ref: "#/components/schemas/AppliedPreference" }
+        prefSnapshot: { type: object, nullable: true, description: 生效偏好快照（即时响应与历史接口均返回），复现以快照为准 }
         createdAt: { type: string, format: date-time }
     ProjectInput:
       type: object
@@ -513,6 +587,74 @@ components:
         termIds: { type: array, items: { type: string }, description: 按配置顺序返回的词条 ID }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    PreferenceInput:
+      type: object
+      required: [purposeId, name, scope, mode, selector]
+      description: 抽卡偏好 = 池修饰规则（白名单/排除/权重），purposeId='*' 表示跨目的全局偏好
+      properties:
+        purposeId: { type: string, description: 关联抽卡目的 ID，创建后不可变更；'*' = 全局（跨目的）；目的须启用且所属项目 ACTIVE }
+        name: { type: string, minLength: 1, maxLength: 80, description: 同一用户 + 同一目的 + 同一范围（scope+category）内唯一；上限为设置 preference.name.max.length }
+        scope: { type: string, enum: [global, category], description: global=作用于所有分类槽位；category=仅作用于指定分类槽位，裁决顺序分类级 > 全局级 }
+        category: { type: string, nullable: true, description: scope=category 时必填且须为启用分类；global 时须为空 }
+        mode: { type: string, enum: [whitelist, exclude, weight], description: whitelist=仅从命中集合抽取；exclude=命中集合出池；weight=命中 boost、未命中 decay }
+        selector: { $ref: "#/components/schemas/PreferenceSelector" }
+        params: { $ref: "#/components/schemas/PreferenceParams" }
+        enabled: { type: boolean, default: true, description: 停用后不参与抽卡装载 }
+        priority: { type: integer, default: 0, description: 仅用于同范围内的稳定排序（大者优先），不改变语义优先级 }
+        note: { type: string, nullable: true, maxLength: 200, description: 上限为设置 preference.note.max.length }
+    PreferenceSelector:
+      type: object
+      description: 目标词条集合 = entryIds ∪ tagRule.include，再排除 tagRule.exclude（排除优先）；至少一项非空；entryIds 保存时校验存在性，抽卡时失效词条静默剔除并写 warning
+      properties:
+        entryIds:
+          type: array
+          uniqueItems: true
+          maxItems: 200
+          description: 显式词条 ID，上限为设置 preference.selector.max.entries（默认 200）；指向联网缓存词条存在刷新失效风险，宜改用 tagRule
+          items: { type: string }
+        tagRule: { $ref: "#/components/schemas/PreferenceTagRule" }
+    PreferenceTagRule:
+      type: object
+      description: 按标签命中（含任一 include 即命中；含任一 exclude 即排除，优先于 include）
+      properties:
+        include: { type: array, items: { type: string } }
+        exclude: { type: array, items: { type: string } }
+    PreferenceParams:
+      type: object
+      description: 按 mode 取相关字段——whitelist=strict/combine；exclude=strict；weight=boost/decay/cap。其余模式提供无关字段返回 400；权重区间保存时校验，不静默钳制
+      properties:
+        strict: { type: boolean, default: true, description: true=筛选后池不足即 400 并指名偏好；false=丢弃该偏好并写 warning }
+        combine: { type: string, enum: [intersect, union], description: 仅 whitelist；多白名单相交/并联（union 组整体后置：先 intersect 再求并） }
+        boost: { type: number, minimum: 1.0, description: 仅 weight；命中词条倍率，默认 1.0，上限为设置 preference.weight.max（默认 10.0） }
+        decay: { type: number, description: 仅 weight；未命中词条倍率，默认 1.0，下限为设置 preference.weight.min（默认 0.1） }
+        cap: { type: number, description: 仅 weight；叠乘后单词条权重钳制上限，默认为设置 preference.cap.max（默认 100.0） }
+    Preference:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        purposeId: { type: string, description: 关联目的 ID 或 '*'（全局） }
+        name: { type: string }
+        scope: { type: string, enum: [global, category] }
+        category: { type: string, nullable: true, description: scope=category 时的分类 ID；global 时为 null }
+        mode: { type: string, enum: [whitelist, exclude, weight] }
+        selector: { $ref: "#/components/schemas/PreferenceSelector" }
+        params: { $ref: "#/components/schemas/PreferenceParams" }
+        enabled: { type: boolean }
+        priority: { type: integer }
+        note: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    AppliedPreference:
+      type: object
+      description: 单条偏好在某分类槽位的参与记录
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        mode: { type: string, enum: [whitelist, exclude, weight] }
+        scope: { type: string, enum: [global, category] }
+        category: { type: string, description: 作用的分类槽位 ID }
+        effect: { type: string, enum: [applied, ignored, no-op], description: applied=已生效；ignored=因池不足被丢弃（strict=false）；no-op=未产生区分度（如全倍率=1） }
+        matchedCount: { type: integer, description: 该分类槽位内命中词条数 }
     RefreshRequest:
       type: object
       properties:

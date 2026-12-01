@@ -2,8 +2,8 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.hermitix.muse.mapper.MuseDrawMapper">
   <insert id="insert">
-    INSERT INTO muse_draw (id, user_id, categories_json, groups_json, format, content, seed, favorite, note, algorithm, catalog_fingerprint, purpose_id, purpose_snapshot_json, created_at)
-    VALUES (#{id}, #{userId}, #{categoriesJson}, #{groupsJson}, #{format}, #{content}, #{seed}, #{favorite}, #{note}, #{algorithm}, #{catalogFingerprint}, #{purposeId}, #{purposeSnapshotJson}, #{createdAt})
+    INSERT INTO muse_draw (id, user_id, categories_json, groups_json, format, content, seed, favorite, note, algorithm, catalog_fingerprint, purpose_id, purpose_snapshot_json, pref_snapshot_json, created_at)
+    VALUES (#{id}, #{userId}, #{categoriesJson}, #{groupsJson}, #{format}, #{content}, #{seed}, #{favorite}, #{note}, #{algorithm}, #{catalogFingerprint}, #{purposeId}, #{purposeSnapshotJson}, #{prefSnapshotJson}, #{createdAt})
   </insert>
   <select id="listByUser" resultType="com.hermitix.muse.model.MuseDraw">
     SELECT * FROM muse_draw WHERE user_id = #{userId}

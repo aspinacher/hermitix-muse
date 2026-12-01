@@ -152,6 +152,25 @@ pub(crate) struct Ui {
     pub(crate) scene_flow: gtk::FlowBox,
     pub(crate) active_purpose_id: Rc<RefCell<Option<String>>>,
     pub(crate) purpose_revealer: gtk::Revealer,
+    /// 词条偏好（V9）：池修饰规则（白名单/排除/权重），列表 + 页内表单。
+    pub(crate) pref_revealer: gtk::Revealer,
+    pub(crate) pref_purpose: gtk::DropDown,
+    pub(crate) pref_purpose_ids: Rc<RefCell<Vec<(String, String)>>>,
+    pub(crate) pref_scope: gtk::DropDown,
+    pub(crate) pref_category: gtk::DropDown,
+    pub(crate) pref_category_ids: Rc<RefCell<Vec<String>>>,
+    pub(crate) pref_mode: gtk::DropDown,
+    pub(crate) pref_name: gtk::Entry,
+    pub(crate) pref_terms: gtk::Box,
+    pub(crate) pref_tags_include: gtk::Entry,
+    pub(crate) pref_tags_exclude: gtk::Entry,
+    pub(crate) pref_boost: gtk::Entry,
+    pub(crate) pref_decay: gtk::Entry,
+    pub(crate) pref_cap: gtk::Entry,
+    pub(crate) pref_strict: gtk::CheckButton,
+    pub(crate) pref_list: gtk::Box,
+    pub(crate) pref_status: gtk::Label,
+    pub(crate) preferences: Rc<RefCell<Vec<muse_core::Preference>>>,
     /// 目的所属项目：DropDown 显示名称，project_ids 保存 (id,name) 映射。
     pub(crate) purpose_project: gtk::DropDown,
     pub(crate) project_ids: Rc<RefCell<Vec<(String, String)>>>,
@@ -308,6 +327,73 @@ pub fn build(app: &gtk::Application) {
     purpose_revealer.set_child(Some(&purpose_form));
     config_body.append(&purpose_revealer);
 
+    // 词条偏好（V9）：服务端偏好的列表与启用开关；「＋ 偏好」展开页内表单（无弹窗）。
+    let pref_head = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let pref_label = gtk::Label::new(Some("词条偏好"));
+    pref_label.add_css_class("config-label"); pref_label.set_halign(gtk::Align::Start);
+    pref_label.set_hexpand(true);
+    let pref_add = gtk::Button::with_label("＋ 偏好");
+    pref_add.add_css_class("tool-btn");
+    pref_head.append(&pref_label); pref_head.append(&pref_add);
+    config_body.append(&pref_head);
+    let pref_list = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    config_body.append(&pref_list);
+    let pref_revealer = gtk::Revealer::new();
+    pref_revealer.set_transition_type(gtk::RevealerTransitionType::SlideDown);
+    pref_revealer.set_reveal_child(false);
+    let pref_form = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    pref_form.add_css_class("panel-card");
+    let pref_purpose = gtk::DropDown::new(None::<gtk::StringList>, None::<gtk::Expression>);
+    pref_purpose.set_hexpand(true);
+    pref_form.append(&labeled("归属目的", &pref_purpose));
+    let pref_name = gtk::Entry::new();
+    pref_name.set_placeholder_text(Some("偏好名称（同一目的与范围内唯一）"));
+    pref_name.set_hexpand(true);
+    pref_form.append(&pref_name);
+    let pref_scope = gtk::DropDown::from_strings(&["分类内", "全局"]);
+    let pref_category = gtk::DropDown::new(None::<gtk::StringList>, None::<gtk::Expression>);
+    pref_category.set_hexpand(true);
+    let scope_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    scope_row.append(&labeled("作用范围", &pref_scope)); scope_row.append(&pref_category);
+    pref_form.append(&scope_row);
+    let pref_mode = gtk::DropDown::from_strings(&["白名单", "排除", "权重"]);
+    pref_form.append(&labeled("模式", &pref_mode));
+    let pref_terms = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    let pref_terms_scroll = gtk::ScrolledWindow::new();
+    pref_terms_scroll.set_child(Some(&pref_terms));
+    pref_terms_scroll.set_min_content_height(110);
+    pref_terms_scroll.set_max_content_height(180);
+    pref_form.append(&pref_terms_scroll);
+    let pref_tags_include = gtk::Entry::new();
+    pref_tags_include.set_placeholder_text(Some("命中标签，逗号分隔"));
+    pref_tags_include.set_hexpand(true);
+    let pref_tags_exclude = gtk::Entry::new();
+    pref_tags_exclude.set_placeholder_text(Some("排除标签，逗号分隔"));
+    pref_tags_exclude.set_hexpand(true);
+    let tags_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    tags_row.append(&pref_tags_include); tags_row.append(&pref_tags_exclude);
+    pref_form.append(&tags_row);
+    let pref_boost = gtk::Entry::new(); pref_boost.set_placeholder_text(Some("命中倍率 boost"));
+    pref_boost.set_width_chars(10);
+    let pref_decay = gtk::Entry::new(); pref_decay.set_placeholder_text(Some("未命中倍率 decay"));
+    pref_decay.set_width_chars(10);
+    let pref_cap = gtk::Entry::new(); pref_cap.set_placeholder_text(Some("钳制上限 cap"));
+    pref_cap.set_width_chars(10);
+    let weight_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    weight_row.append(&pref_boost); weight_row.append(&pref_decay); weight_row.append(&pref_cap);
+    pref_form.append(&weight_row);
+    let pref_strict = gtk::CheckButton::with_label("池不足时报错（strict，关闭则降级并提示）");
+    pref_strict.set_active(true);
+    pref_form.append(&pref_strict);
+    let pref_save = gtk::Button::with_label("保存偏好");
+    pref_save.add_css_class("btn-primary");
+    pref_form.append(&pref_save);
+    let pref_status = gtk::Label::new(Some("选择器 = 勾选词条 ∪ 命中标签 − 排除标签，至少留一项。"));
+    pref_status.set_wrap(true); pref_status.set_halign(gtk::Align::Start);
+    pref_form.append(&pref_status);
+    pref_revealer.set_child(Some(&pref_form));
+    config_body.append(&pref_revealer);
+
     // 素材分类：来自 bootstrap 的 chips。
     let category_label = gtk::Label::new(Some("素材分类（每类各抽一张）"));
     category_label.add_css_class("config-label"); category_label.set_halign(gtk::Align::Start);
@@ -458,6 +544,10 @@ pub fn build(app: &gtk::Application) {
     let ui = Rc::new(Ui { window: window.clone(), server, token, category_flow, categories, catalog, limits,
         count, format, seed, status, cards, cards_grid, cards_compact, card_area, layout: layout.clone(), output, last_draw, favorite: favorite.clone(), scenes, scene_flow,
         active_purpose_id: Rc::new(RefCell::new(None)), purpose_revealer, purpose_project,
+        pref_revealer, pref_purpose, pref_purpose_ids: Rc::new(RefCell::new(Vec::new())),
+        pref_scope: pref_scope.clone(), pref_category: pref_category.clone(), pref_category_ids: Rc::new(RefCell::new(Vec::new())), pref_mode: pref_mode.clone(),
+        pref_name, pref_terms, pref_tags_include, pref_tags_exclude, pref_boost, pref_decay, pref_cap,
+        pref_strict, pref_list, pref_status, preferences: Rc::new(RefCell::new(Vec::new())),
         project_ids: Rc::new(RefCell::new(Vec::new())), purpose_project_name, purpose_name, purpose_terms, purpose_status,
         stack: stack.clone(), nav_draw: nav_draw.clone(), nav_manage: nav_manage.clone(), view_stack: view_stack.clone(),
         history_list: history_list.clone(), history_fav_only: Rc::new(std::cell::Cell::new(false)), manage_slot: manage_slot.clone(), manage_built: Rc::new(std::cell::Cell::new(false)),
@@ -475,6 +565,24 @@ pub fn build(app: &gtk::Application) {
     project_create.connect_clicked({ let ui = ui.clone(); move |_| create_project(&ui) });
     project_archive.connect_clicked({ let ui = ui.clone(); move |_| toggle_project_status(&ui) });
     purpose_save.connect_clicked({ let ui = ui.clone(); move |_| save_purpose(&ui) });
+    pref_add.connect_clicked({ let ui = ui.clone(); move |_| {
+        let open = !ui.pref_revealer.reveals_child();
+        ui.pref_revealer.set_reveal_child(open);
+        if open { refresh_pref_purposes(&ui); refresh_pref_categories(&ui); load_pref_terms(&ui); }
+    }});
+    pref_save.connect_clicked({ let ui = ui.clone(); move |_| save_preference(&ui) });
+    pref_scope.connect_selected_notify({ let ui = ui.clone(); move |_| {
+        let global = ui.pref_scope.selected() == 1;
+        ui.pref_category.set_sensitive(!global);
+        load_pref_terms(&ui);
+    }});
+    pref_category.connect_selected_notify({ let ui = ui.clone(); move |_| load_pref_terms(&ui) });
+    pref_mode.connect_selected_notify({ let ui = ui.clone(); move |_| {
+        let weight = ui.pref_mode.selected() == 2;
+        ui.pref_boost.set_sensitive(weight);
+        ui.pref_decay.set_sensitive(weight);
+        ui.pref_cap.set_sensitive(weight);
+    }});
     random.connect_clicked({ let ui = ui.clone(); move |_| draw_random(&ui) });
     draw.connect_clicked({ let ui = ui.clone(); move |_| draw_cards(&ui) });
     layout.connect_selected_notify({ let ui = ui.clone(); move |_| {
@@ -834,6 +942,228 @@ fn save_purpose(ui: &Rc<Ui>) {
         }
     });
 }
+
+// ---- 词条偏好（V9）：列表 / 启用切换 / 删除 / 页内表单保存 ----
+
+/// 偏好归属目的下拉：全局哨兵 * + 服务端目的（数据来自服务端，不硬编码）。
+fn refresh_pref_purposes(ui: &Rc<Ui>) {
+    let rows: Vec<(String, String)> = std::iter::once(("*".to_string(), "全局（跨目的）".to_string()))
+        .chain(client(ui).ok().and_then(|client| client.purposes().ok())
+            .map(|purposes| purposes.into_iter().map(|purpose| (purpose.id.clone(), purpose.name.clone())).collect::<Vec<_>>())
+            .unwrap_or_default())
+        .collect();
+    let labels: Vec<&str> = rows.iter().map(|(_, name)| name.as_str()).collect();
+    ui.pref_purpose.set_model(Some(&gtk::StringList::new(&labels)));
+    *ui.pref_purpose_ids.borrow_mut() = rows;
+}
+
+/// 偏好作用分类下拉：来自 bootstrap 的目录（表单打开时刷新）。
+fn refresh_pref_categories(ui: &Rc<Ui>) {
+    let catalog = ui.catalog.borrow();
+    let labels: Vec<String> = catalog.iter().map(|category| category.label.clone()).collect();
+    let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+    ui.pref_category.set_model(Some(&gtk::StringList::new(&refs)));
+    *ui.pref_category_ids.borrow_mut() = catalog.iter().map(|category| category.id.clone()).collect();
+}
+
+/// 加载偏好表单勾选词条：按当前所选分类（每次展开/切换分类刷新）。
+fn load_pref_terms(ui: &Rc<Ui>) {
+    while let Some(child) = ui.pref_terms.first_child() { ui.pref_terms.remove(&child); }
+    let index = ui.pref_category.selected() as usize;
+    let Some(category) = ui.pref_category_ids.borrow().get(index).cloned() else {
+        ui.pref_status.set_text("请先连接服务加载分类。");
+        return;
+    };
+    let Some(client) = client(ui).ok() else { ui.pref_status.set_text("请先连接服务。"); return; };
+    run_bg(move || client.materials(&category, "", 200).map(|items| {
+        items.into_iter().map(|item| (item.id, format!("{} · {}", category, item.name))).collect::<Vec<_>>()
+    }), {
+        let ui = ui.clone();
+        move |rows: Result<Vec<(String, String)>, _>| match rows {
+            Ok(rows) => {
+                let total = rows.len();
+                for (id, label) in rows {
+                    let check = gtk::CheckButton::with_label(&label);
+                    check.set_widget_name(&id);
+                    ui.pref_terms.append(&check);
+                }
+                ui.pref_status.set_text(&format!("共 {total} 个候选项；勾选词条与标签规则可并存（取并集）。"));
+            }
+            Err(error) => ui.pref_status.set_text(&format!("词条加载失败：{error}")),
+        }
+    });
+}
+
+/// 从服务端装载偏好列表：每行启用开关 + 删除按钮，行名携带模式与范围。
+fn load_preferences(ui: &Rc<Ui>) {
+    while let Some(child) = ui.pref_list.first_child() { ui.pref_list.remove(&child); }
+    ui.preferences.borrow_mut().clear();
+    let Some(client) = client(ui).ok() else { return; };
+    run_bg(move || client.preferences(None), {
+        let ui = ui.clone();
+        move |result: Result<Vec<muse_core::Preference>, _>| match result {
+            Ok(preferences) => {
+                let empty = preferences.is_empty();
+                for preference in preferences {
+                    let mode_name = match preference.mode.as_str() {
+                        "whitelist" => "白名单", "exclude" => "排除", "weight" => "权重", _ => preference.mode.as_str(),
+                    };
+                    let scope_name = if preference.scope == "global" { "全局".to_string() }
+                        else { format!("分类·{}", preference.category.clone().unwrap_or_default()) };
+                    let enabled = preference.enabled;
+                    let check = gtk::CheckButton::with_label(&format!("{}（{}·{}）", preference.name, mode_name, scope_name));
+                    check.set_active(enabled);
+                    check.set_widget_name(&preference.id);
+                    check.set_tooltip_text(Some(if enabled { "已启用；点击停用" } else { "已停用；点击启用" }));
+                    {
+                        let ui = ui.clone();
+                        check.connect_toggled(move |toggled| toggle_preference(&ui, toggled));
+                    }
+                    let delete = gtk::Button::with_label("删");
+                    delete.add_css_class("tool-btn");
+                    delete.set_widget_name(&preference.id);
+                    {
+                        let ui = ui.clone();
+                        delete.connect_clicked(move |button| delete_preference(&ui, button));
+                    }
+                    let row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+                    check.set_hexpand(true);
+                    row.append(&check); row.append(&delete);
+                    ui.pref_list.append(&row);
+                    ui.preferences.borrow_mut().push(preference);
+                }
+                if empty {
+                    let hint = gtk::Label::new(Some("暂无偏好；点「＋ 偏好」创建白名单 / 排除 / 权重规则。"));
+                    hint.add_css_class("dim-label"); hint.set_wrap(true);
+                    ui.pref_list.append(&hint);
+                }
+            }
+            Err(error) => ui.pref_status.set_text(&format!("偏好加载失败：{error}")),
+        }
+    });
+}
+
+/// 用当前行数据重建完整输入（整体替换语义），仅翻转 enabled；其余字段保持不变。
+fn preference_input_from(row: &muse_core::Preference, enabled: bool) -> muse_core::PreferenceInput {
+    muse_core::PreferenceInput {
+        purpose_id: row.purpose_id.clone(),
+        name: row.name.clone(),
+        scope: row.scope.clone(),
+        category: row.category.clone(),
+        mode: row.mode.clone(),
+        selector: row.selector.clone(),
+        params: row.params.clone(),
+        enabled,
+        priority: row.priority,
+        note: row.note.clone(),
+    }
+}
+
+fn toggle_preference(ui: &Rc<Ui>, check: &gtk::CheckButton) {
+    let id = check.widget_name().to_string();
+    let enabled = check.is_active();
+    let row = ui.preferences.borrow().iter().find(|row| row.id == id).cloned();
+    let Some(row) = row else { return; };
+    let Some(client) = client(ui).ok() else { ui.pref_status.set_text("请先连接服务。"); return; };
+    let input = preference_input_from(&row, enabled);
+    run_bg(move || client.update_preference(&id, &input), {
+        let ui = ui.clone();
+        let name = row.name.clone();
+        move |result: Result<muse_core::Preference, _>| match result {
+            Ok(updated) => ui.pref_status.set_text(&format!("偏好「{}」已{}。", updated.name,
+                if updated.enabled { "启用" } else { "停用" })),
+            Err(error) => {
+                ui.pref_status.set_text(&format!("切换失败：{error}"));
+                load_preferences(&ui); // 失败即回读真实状态，避免界面与服务端漂移
+                let _ = name;
+            }
+        }
+    });
+}
+
+fn delete_preference(ui: &Rc<Ui>, button: &gtk::Button) {
+    let id = button.widget_name().to_string();
+    let Some(client) = client(ui).ok() else { ui.pref_status.set_text("请先连接服务。"); return; };
+    run_bg(move || client.delete_preference(&id), {
+        let ui = ui.clone();
+        move |result: Result<muse_core::DeleteResponse, _>| match result {
+            Ok(_) => {
+                ui.pref_status.set_text("偏好已删除。");
+                load_preferences(&ui);
+            }
+            Err(error) => ui.pref_status.set_text(&format!("删除失败：{error}")),
+        }
+    });
+}
+
+/// 保存偏好：收集表单 → PreferenceInput → 服务端校验落库；错误信息直接显示在表单状态行。
+fn save_preference(ui: &Rc<Ui>) {
+    let name = ui.pref_name.text().trim().to_string();
+    if name.is_empty() { ui.pref_status.set_text("偏好名称不能为空。"); return; }
+    let index = ui.pref_purpose.selected() as usize;
+    let Some((purpose_id, _)) = ui.pref_purpose_ids.borrow().get(index).cloned() else {
+        ui.pref_status.set_text("请选择偏好归属目的（或全局）。");
+        return;
+    };
+    let global = ui.pref_scope.selected() == 1;
+    let category = if global { None } else {
+        ui.pref_category_ids.borrow().get(ui.pref_category.selected() as usize).cloned()
+    };
+    if !global && category.is_none() { ui.pref_status.set_text("分类内偏好必须选择分类；请先连接服务。"); return; }
+    let mode = ["whitelist", "exclude", "weight"][ui.pref_mode.selected().min(2) as usize];
+    let mut entry_ids = Vec::new();
+    let mut child = ui.pref_terms.first_child();
+    while let Some(widget) = child {
+        if let Ok(check) = widget.clone().downcast::<gtk::CheckButton>() {
+            if check.is_active() { entry_ids.push(check.widget_name().to_string()); }
+        }
+        child = widget.next_sibling();
+    }
+    let split_tags = |text: &str| -> Vec<String> {
+        text.split([',', '，']).map(|tag| tag.trim().to_string()).filter(|tag| !tag.is_empty()).collect()
+    };
+    let include = split_tags(ui.pref_tags_include.text().as_str());
+    let exclude = split_tags(ui.pref_tags_exclude.text().as_str());
+    if entry_ids.is_empty() && include.is_empty() && exclude.is_empty() {
+        ui.pref_status.set_text("选择器不能为空：请勾选词条或填写标签规则。");
+        return;
+    }
+    let parse_weight = |text: &str| -> Result<Option<f64>, String> {
+        let trimmed = text.trim();
+        if trimmed.is_empty() { return Ok(None); }
+        trimmed.parse::<f64>().map(Some).map_err(|_| format!("倍率必须是数字：{trimmed}"))
+    };
+    let params = if mode == "weight" {
+        let boost = match parse_weight(ui.pref_boost.text().as_str()) { Ok(value) => value, Err(error) => { ui.pref_status.set_text(&error); return; } };
+        let decay = match parse_weight(ui.pref_decay.text().as_str()) { Ok(value) => value, Err(error) => { ui.pref_status.set_text(&error); return; } };
+        let cap = match parse_weight(ui.pref_cap.text().as_str()) { Ok(value) => value, Err(error) => { ui.pref_status.set_text(&error); return; } };
+        muse_core::PreferenceParams { strict: None, combine: None, boost, decay, cap }
+    } else {
+        muse_core::PreferenceParams { strict: Some(ui.pref_strict.is_active()), combine: None, boost: None, decay: None, cap: None }
+    };
+    let selector = muse_core::PreferenceSelector {
+        entry_ids,
+        tag_rule: if include.is_empty() && exclude.is_empty() { None }
+            else { Some(muse_core::PreferenceTagRule { include, exclude }) },
+    };
+    let Some(client) = client(ui).ok() else { ui.pref_status.set_text("请先连接服务。"); return; };
+    let input = muse_core::PreferenceInput {
+        purpose_id, name, scope: if global { "global".into() } else { "category".into() },
+        category, mode: mode.to_string(), selector, params, enabled: true, priority: 0, note: None,
+    };
+    ui.pref_status.set_text("正在保存偏好…");
+    run_bg(move || client.create_preference(&input), {
+        let ui = ui.clone();
+        move |result: Result<muse_core::Preference, _>| match result {
+            Ok(preference) => {
+                ui.pref_status.set_text(&format!("偏好「{}」已保存并启用。", preference.name));
+                ui.pref_name.set_text("");
+                load_preferences(&ui);
+            }
+            Err(error) => ui.pref_status.set_text(&format!("保存失败：{error}")),
+        }
+    });
+}
 /// 用 bootstrap 数据重建分类 chips 并应用业务上限。
 fn apply_bootstrap(ui: &Ui, bootstrap: &Bootstrap) {
     *ui.catalog.borrow_mut() = bootstrap.categories.clone();
@@ -877,6 +1207,7 @@ fn connect_service(ui: &Rc<Ui>) {
                 apply_bootstrap(&ui, &bootstrap);
                 load_projects(&ui);
                 load_purposes(&ui);
+                load_preferences(&ui);
                 ui.status.set_text(&format!("连接成功：{} 个素材分类就绪；在左侧选目的或定义新目的，点左下「随机抽卡」开始。", count));
             }
             Err(error) => ui.status.set_text(&format!("连接失败：{error}")),
@@ -918,6 +1249,8 @@ fn draw_cards_with_seed(ui: &Ui, replay: Option<DrawResponse>, force_random: boo
         query: None,
         seed,
         purpose_id: ui.active_purpose_id.borrow().clone(),
+        // 偏好收窄（V9）：None = 该目的（或全局 *）的全部启用偏好在服务端自动生效。
+        preference_ids: None,
     };
     let client = match client(ui) { Ok(value) => value, Err(error) => { ui.status.set_text(&error); return; } };
     let seeded_request = request.seed.is_some();
@@ -930,7 +1263,12 @@ fn draw_cards_with_seed(ui: &Ui, replay: Option<DrawResponse>, force_random: boo
                 ui.seed.set_text(&response.seed.to_string());
                 let warning = if response.warnings.is_empty() { String::new() } else { format!("；{}", response.warnings.join("；")) };
                 let seed_note = if seeded_request { String::new() } else { "；实际种子已回填输入框".to_string() };
-                ui.status.set_text(&format!("抽卡完成：{} 轮组合，种子 {}{}{}", response.groups.len(), response.seed, warning, seed_note));
+                let pref_note = if response.applied_preferences.is_empty() { String::new() } else {
+                    format!("；生效偏好：{}", response.applied_preferences.iter()
+                        .map(|pref| format!("{}［{}×{}］", pref.name, pref.effect, pref.matched_count))
+                        .collect::<Vec<_>>().join("、"))
+                };
+                ui.status.set_text(&format!("抽卡完成：{} 轮组合，种子 {}{}{}{}", response.groups.len(), response.seed, pref_note, warning, seed_note));
             }
             Err(error) => ui.status.set_text(&format!("抽卡失败：{error}")),
         }
