@@ -4,6 +4,7 @@ artifacts/
 target/
 server/data/
 apps/desktop/data/
+data/
 *.log
 .env
 .env.local
