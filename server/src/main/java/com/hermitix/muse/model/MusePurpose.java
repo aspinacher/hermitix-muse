@@ -6,6 +6,7 @@ import java.time.LocalDateTime;
 public final class MusePurpose {
     private String id;
     private String ownerUserId;
+    private String projectId;
     private String name;
     private String description;
     private boolean enabled = true;
@@ -16,6 +17,8 @@ public final class MusePurpose {
     public void setId(String value) { id = value; }
     public String getOwnerUserId() { return ownerUserId; }
     public void setOwnerUserId(String value) { ownerUserId = value; }
+    public String getProjectId() { return projectId; }
+    public void setProjectId(String value) { projectId = value; }
     public String getName() { return name; }
     public void setName(String value) { name = value; }
     public String getDescription() { return description; }

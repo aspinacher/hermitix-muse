@@ -1,4 +1,4 @@
-use muse_core::{Bootstrap, Category, DeleteResponse, DrawRequest, DrawResponse, HistoryPatch, Material, MaterialInput, Purpose, PurposeInput, RefreshRequest, RefreshResponse};
+use muse_core::{Bootstrap, Category, DeleteResponse, DrawRequest, DrawResponse, HistoryPatch, Material, MaterialInput, Project, ProjectInput, Purpose, PurposeInput, RefreshRequest, RefreshResponse};
 use reqwest::blocking::{Client, RequestBuilder};
 use reqwest::{Method, StatusCode};
 use serde::de::DeserializeOwned;
@@ -48,6 +48,20 @@ impl MuseClient {
     }
     pub fn draw(&self, request: &DrawRequest) -> Result<DrawResponse, MuseClientError> {
         self.post("/api/muse/draws", request)
+    }
+    /// 当前用户的项目（抽卡目的的唯一归属）。
+    pub fn projects(&self) -> Result<Vec<Project>, MuseClientError> { self.get("/api/muse/projects") }
+    pub fn create_project(&self, input: &ProjectInput) -> Result<Project, MuseClientError> {
+        self.post("/api/muse/projects", input)
+    }
+    pub fn update_project(&self, id: &str, input: &ProjectInput) -> Result<Project, MuseClientError> {
+        self.put(&format!("/api/muse/projects/{id}"), input)
+    }
+    pub fn archive_project(&self, id: &str) -> Result<Project, MuseClientError> {
+        self.post(&format!("/api/muse/projects/{id}?action=archive"), &serde_json::json!({}))
+    }
+    pub fn restore_project(&self, id: &str) -> Result<Project, MuseClientError> {
+        self.post(&format!("/api/muse/projects/{id}?action=restore"), &serde_json::json!({}))
     }
     /// 当前用户的抽卡目的（含词条组合）。
     pub fn purposes(&self) -> Result<Vec<Purpose>, MuseClientError> { self.get("/api/muse/purposes") }

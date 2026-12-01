@@ -152,6 +152,10 @@ pub(crate) struct Ui {
     pub(crate) scene_flow: gtk::FlowBox,
     pub(crate) active_purpose_id: Rc<RefCell<Option<String>>>,
     pub(crate) purpose_revealer: gtk::Revealer,
+    /// 目的所属项目：DropDown 显示名称，project_ids 保存 (id,name) 映射。
+    pub(crate) purpose_project: gtk::DropDown,
+    pub(crate) project_ids: Rc<RefCell<Vec<(String, String)>>>,
+    pub(crate) purpose_project_name: gtk::Entry,
     pub(crate) purpose_name: gtk::Entry,
     pub(crate) purpose_terms: gtk::Box,
     pub(crate) purpose_status: gtk::Label,
@@ -271,6 +275,20 @@ pub fn build(app: &gtk::Application) {
     purpose_revealer.set_reveal_child(false);
     let purpose_form = gtk::Box::new(gtk::Orientation::Vertical, 6);
     purpose_form.add_css_class("panel-card");
+    // 项目归属：选择项目（必填）+ 页内创建/归档，避免弹窗。
+    let project_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let purpose_project = gtk::DropDown::new(None::<gtk::StringList>, None::<gtk::Expression>);
+    purpose_project.set_hexpand(true);
+    let purpose_project_name = gtk::Entry::new();
+    purpose_project_name.set_placeholder_text(Some("新项目名称"));
+    purpose_project_name.set_width_chars(14);
+    let project_create = gtk::Button::with_label("＋ 项目");
+    project_create.add_css_class("tool-btn");
+    let project_archive = gtk::Button::with_label("归档/恢复");
+    project_archive.add_css_class("tool-btn");
+    project_row.append(&purpose_project); project_row.append(&purpose_project_name);
+    project_row.append(&project_create); project_row.append(&project_archive);
+    purpose_form.append(&project_row);
     let purpose_name = gtk::Entry::new();
     purpose_name.set_placeholder_text(Some("目的名称（同一用户内唯一）"));
     purpose_name.set_hexpand(true);
@@ -439,7 +457,8 @@ pub fn build(app: &gtk::Application) {
     let scenes = Rc::new(RefCell::new(Vec::new()));
     let ui = Rc::new(Ui { window: window.clone(), server, token, category_flow, categories, catalog, limits,
         count, format, seed, status, cards, cards_grid, cards_compact, card_area, layout: layout.clone(), output, last_draw, favorite: favorite.clone(), scenes, scene_flow,
-        active_purpose_id: Rc::new(RefCell::new(None)), purpose_revealer, purpose_name, purpose_terms, purpose_status,
+        active_purpose_id: Rc::new(RefCell::new(None)), purpose_revealer, purpose_project,
+        project_ids: Rc::new(RefCell::new(Vec::new())), purpose_project_name, purpose_name, purpose_terms, purpose_status,
         stack: stack.clone(), nav_draw: nav_draw.clone(), nav_manage: nav_manage.clone(), view_stack: view_stack.clone(),
         history_list: history_list.clone(), history_fav_only: Rc::new(std::cell::Cell::new(false)), manage_slot: manage_slot.clone(), manage_built: Rc::new(std::cell::Cell::new(false)),
         responsive: Responsive::start(&window) });
@@ -453,6 +472,8 @@ pub fn build(app: &gtk::Application) {
         ui.purpose_revealer.set_reveal_child(open);
         if open { load_purpose_terms(&ui); }
     }});
+    project_create.connect_clicked({ let ui = ui.clone(); move |_| create_project(&ui) });
+    project_archive.connect_clicked({ let ui = ui.clone(); move |_| toggle_project_status(&ui) });
     purpose_save.connect_clicked({ let ui = ui.clone(); move |_| save_purpose(&ui) });
     random.connect_clicked({ let ui = ui.clone(); move |_| draw_random(&ui) });
     draw.connect_clicked({ let ui = ui.clone(); move |_| draw_cards(&ui) });
@@ -642,6 +663,68 @@ fn append_archives(ui: &Ui, container: &gtk::Box, item: &muse_core::Material) {
     container.append(&archive_box);
 }
 /// 应用抽卡目的预设：只联动当前素材库中存在的分类，避免服务端停用分类后预设失效。
+/// 加载项目列表到 DropDown（名称显示、id 映射保存），供目的归属选择。
+fn load_projects(ui: &Rc<Ui>) {
+    let client = match client(ui) { Ok(value) => value, Err(error) => { ui.purpose_status.set_text(&error); return; } };
+    run_bg(move || client.projects(), {
+        let ui = ui.clone();
+        move |result: Result<Vec<muse_core::Project>, _>| match result {
+            Ok(projects) => {
+                *ui.project_ids.borrow_mut() = projects.iter().map(|p| (p.id.clone(), p.name.clone())).collect();
+                let names = projects.iter().map(|p| format!("{} [{}]", p.name, p.status)).collect::<Vec<_>>();
+                let refs = names.iter().map(String::as_str).collect::<Vec<_>>();
+                ui.purpose_project.set_model(Some(&gtk::StringList::new(&refs)));
+                if !projects.is_empty() { ui.purpose_project.set_selected(0); }
+                ui.purpose_status.set_text(&format!("已加载 {} 个项目；目的必须归属 ACTIVE 项目。", projects.len()));
+            }
+            Err(error) => ui.purpose_status.set_text(&format!("项目加载失败：{error}")),
+        }
+    });
+}
+
+/// 页内新建项目：名称来自输入框，成功后刷新项目列表。
+fn create_project(ui: &Rc<Ui>) {
+    let name = ui.purpose_project_name.text().trim().to_string();
+    if name.is_empty() { ui.purpose_status.set_text("项目名称不能为空。"); return; }
+    let client = match client(ui) { Ok(value) => value, Err(error) => { ui.purpose_status.set_text(&error); return; } };
+    let input = muse_core::ProjectInput { name, description: None };
+    run_bg(move || client.create_project(&input), {
+        let ui = ui.clone();
+        move |result: Result<muse_core::Project, _>| match result {
+            Ok(project) => {
+                ui.purpose_project_name.set_text("");
+                ui.purpose_status.set_text(&format!("项目「{}」已创建。", project.name));
+                load_projects(&ui);
+            }
+            Err(error) => ui.purpose_status.set_text(&format!("项目创建失败：{error}")),
+        }
+    });
+}
+
+/// 页内归档/恢复当前选中项目：归档后其名下目的不可抽卡。
+fn toggle_project_status(ui: &Rc<Ui>) {
+    let index = ui.purpose_project.selected();
+    let id = ui.project_ids.borrow().get(index as usize).map(|(id, _)| id.clone());
+    let Some(id) = id else { ui.purpose_status.set_text("请先选择一个项目。"); return; };
+    let client = match client(ui) { Ok(value) => value, Err(error) => { ui.purpose_status.set_text(&error); return; } };
+    let is_archived = ui.purpose_project.selected_item()
+        .and_then(|item| item.downcast::<gtk::StringObject>().ok())
+        .map(|item| item.string().contains("ARCHIVED")).unwrap_or(false);
+    run_bg(move || if is_archived { client.restore_project(&id) } else { client.archive_project(&id) }, {
+        let ui = ui.clone();
+        move |result: Result<muse_core::Project, _>| match result {
+            Ok(project) => {
+                let action = if project.status == "ARCHIVED" { "归档" } else { "恢复" };
+                ui.purpose_status.set_text(&format!("项目「{}」已{}；名下目的同步{}。", project.name, action,
+                    if project.status == "ARCHIVED" { "冻结" } else { "解冻" }));
+                load_projects(&ui);
+                load_purposes(&ui);
+            }
+            Err(error) => ui.purpose_status.set_text(&format!("项目操作失败：{error}")),
+        }
+    });
+}
+
 /// 加载服务端目的数据，动态重建 chips；点击目的即设置本次抽卡的目的条件。
 fn load_purposes(ui: &Rc<Ui>) {
     while let Some(child) = ui.scene_flow.first_child() { ui.scene_flow.remove(&child); }
@@ -723,6 +806,10 @@ fn load_purpose_terms(ui: &Rc<Ui>) {
 fn save_purpose(ui: &Rc<Ui>) {
     let name = ui.purpose_name.text().trim().to_string();
     if name.is_empty() { ui.purpose_status.set_text("目的名称不能为空。"); return; }
+    let index = ui.purpose_project.selected();
+    let project_id = ui.project_ids.borrow().get(index as usize).map(|(id, _)| id.clone())
+        .unwrap_or_default();
+    if project_id.is_empty() { ui.purpose_status.set_text("请先创建并选择一个项目（目的必须归属项目）。"); return; }
     let mut ids = Vec::new();
     let mut child = ui.purpose_terms.first_child();
     while let Some(widget) = child {
@@ -733,7 +820,7 @@ fn save_purpose(ui: &Rc<Ui>) {
     }
     if ids.is_empty() { ui.purpose_status.set_text("请至少勾选一个词条。"); return; }
     let client = match client(ui) { Ok(value) => value, Err(error) => { ui.purpose_status.set_text(&error); return; } };
-    let input = muse_core::PurposeInput { name, description: None, enabled: true, material_ids: ids };
+    let input = muse_core::PurposeInput { project_id, name, description: None, enabled: true, material_ids: ids };
     ui.purpose_status.set_text("正在保存目的…");
     run_bg(move || client.create_purpose(&input), {
         let ui = ui.clone();
@@ -788,6 +875,7 @@ fn connect_service(ui: &Rc<Ui>) {
             Ok(bootstrap) => {
                 let count = bootstrap.categories.len();
                 apply_bootstrap(&ui, &bootstrap);
+                load_projects(&ui);
                 load_purposes(&ui);
                 ui.status.set_text(&format!("连接成功：{} 个素材分类就绪；在左侧选目的或定义新目的，点左下「随机抽卡」开始。", count));
             }

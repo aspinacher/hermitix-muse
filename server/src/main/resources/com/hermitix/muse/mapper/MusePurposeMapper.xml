@@ -2,18 +2,21 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.hermitix.muse.mapper.MusePurposeMapper">
   <insert id="insert">
-    INSERT INTO muse_purpose (id, owner_user_id, name, description, enabled, created_at, updated_at)
-    VALUES (#{id}, #{ownerUserId}, #{name}, #{description}, #{enabled}, #{createdAt}, #{updatedAt})
+    INSERT INTO muse_purpose (id, owner_user_id, project_id, name, description, enabled, created_at, updated_at)
+    VALUES (#{id}, #{ownerUserId}, #{projectId}, #{name}, #{description}, #{enabled}, #{createdAt}, #{updatedAt})
   </insert>
   <select id="findById" resultType="com.hermitix.muse.model.MusePurpose">
     SELECT * FROM muse_purpose WHERE id = #{id} AND owner_user_id = #{ownerUserId} LIMIT 1
   </select>
   <select id="findByName" resultType="com.hermitix.muse.model.MusePurpose">
-    SELECT * FROM muse_purpose WHERE name = #{name} AND owner_user_id = #{ownerUserId} LIMIT 1
+    SELECT * FROM muse_purpose WHERE name = #{name} AND project_id = #{projectId} LIMIT 1
   </select>
   <select id="listByOwner" resultType="com.hermitix.muse.model.MusePurpose">
     SELECT * FROM muse_purpose WHERE owner_user_id = #{ownerUserId}
     ORDER BY updated_at DESC, id DESC LIMIT #{limit}
+  </select>
+  <select id="countByProject" resultType="int">
+    SELECT COUNT(*) FROM muse_purpose WHERE project_id = #{projectId}
   </select>
   <update id="update">
     UPDATE muse_purpose SET name = #{name}, description = #{description}, enabled = #{enabled}, updated_at = #{updatedAt}

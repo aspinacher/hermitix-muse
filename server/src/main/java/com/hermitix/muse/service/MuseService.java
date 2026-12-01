@@ -7,6 +7,7 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.hermitix.muse.mapper.MuseDrawMapper;
 import com.hermitix.muse.mapper.MuseMaterialMapper;
 import com.hermitix.muse.mapper.MusePurposeMapper;
+import com.hermitix.muse.mapper.MuseProjectMapper;
 import com.hermitix.muse.model.MuseCategory;
 import com.hermitix.muse.model.MuseDraw;
 import com.hermitix.muse.model.MuseDrawGroup;
@@ -16,6 +17,8 @@ import com.hermitix.muse.model.MuseMaterial;
 import com.hermitix.muse.model.MuseMaterialInput;
 import com.hermitix.muse.model.MusePurpose;
 import com.hermitix.muse.model.MusePurposeInput;
+import com.hermitix.muse.model.MuseProject;
+import com.hermitix.muse.model.MuseProjectInput;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -163,6 +166,140 @@ public final class MuseService implements AutoCloseable {
         }
     }
 
+    // ---- 项目归属（Project 1:N Purpose，强归属；归档冻结） ----
+
+    public List<Map<String, Object>> projects(String userId) {
+        String owner = normalizeUser(userId);
+        List<Map<String, Object>> result = new ArrayList<>();
+        int limit = setting("project.list.limit.max");
+        for (MuseProject project : repository.mapper(MuseProjectMapper.class).listByOwner(owner, limit)) {
+            result.add(projectApi(project));
+        }
+        return result;
+    }
+
+    public Map<String, Object> createProject(MuseProjectInput input, String userId) {
+        String owner = normalizeUser(userId);
+        String name = projectName(input);
+        String description = projectDescription(input);
+        MuseProjectMapper mapper = repository.mapper(MuseProjectMapper.class);
+        if (mapper.findByName(name, owner) != null) {
+            throw new IllegalArgumentException("项目名称已存在: " + name);
+        }
+        MuseProject project = new MuseProject();
+        project.setId(UUID.randomUUID().toString());
+        project.setOwnerUserId(owner);
+        project.setName(name);
+        project.setDescription(description);
+        project.setStatus(MuseProjectMapper.STATUS_ACTIVE);
+        project.setCreatedAt(LocalDateTime.now());
+        project.setUpdatedAt(project.getCreatedAt());
+        try { mapper.insert(project); }
+        catch (RuntimeException failure) {
+            if (isDuplicateKey(failure)) throw new IllegalArgumentException("项目名称已存在: " + name);
+            throw failure;
+        }
+        return projectApi(project);
+    }
+
+    public Map<String, Object> updateProject(String id, MuseProjectInput input, String userId) {
+        String owner = normalizeUser(userId);
+        MuseProjectMapper mapper = repository.mapper(MuseProjectMapper.class);
+        MuseProject project = requireProject(id, owner);
+        requireActiveProject(project, "修改项目");
+        String name = projectName(input);
+        String description = projectDescription(input);
+        MuseProject conflict = mapper.findByName(name, owner);
+        if (conflict != null && !conflict.getId().equals(id)) {
+            throw new IllegalArgumentException("项目名称已存在: " + name);
+        }
+        project.setName(name);
+        project.setDescription(description);
+        project.setUpdatedAt(LocalDateTime.now());
+        try {
+            if (mapper.update(project) != 1) throw new IllegalArgumentException("项目不存在或无权修改: " + id);
+        } catch (RuntimeException failure) {
+            if (isDuplicateKey(failure)) throw new IllegalArgumentException("项目名称已存在: " + name);
+            throw failure;
+        }
+        return projectApi(project);
+    }
+
+    /** 归档：名下目的冻结（不可改、不可 purposeId 抽卡），历史只读；ARCHIVED 非终态。 */
+    public Map<String, Object> archiveProject(String id, String userId) {
+        return changeProjectStatus(id, userId, MuseProjectMapper.STATUS_ARCHIVED, "归档");
+    }
+
+    /** 恢复：名下目的回到可用状态。 */
+    public Map<String, Object> restoreProject(String id, String userId) {
+        return changeProjectStatus(id, userId, MuseProjectMapper.STATUS_ACTIVE, "恢复");
+    }
+
+    private Map<String, Object> changeProjectStatus(String id, String userId, String status, String action) {
+        String owner = normalizeUser(userId);
+        MuseProjectMapper mapper = repository.mapper(MuseProjectMapper.class);
+        MuseProject project = requireProject(id, owner);
+        if (mapper.updateStatus(id, owner, status, LocalDateTime.now()) != 1) {
+            throw new IllegalArgumentException("项目不存在或无权" + action + ": " + id);
+        }
+        project.setStatus(status);
+        return projectApi(project);
+    }
+
+    private MuseProject requireProject(String id, String owner) {
+        if (id == null || id.isBlank()) throw new IllegalArgumentException("项目 ID 不能为空");
+        MuseProject project = repository.mapper(MuseProjectMapper.class).findById(id.trim(), owner);
+        if (project == null) throw new IllegalArgumentException("项目不存在或无权访问: " + id);
+        return project;
+    }
+
+    /** 归属校验：项目存在且属于当前用户、状态 ACTIVE（越权按不存在处理，反枚举）。 */
+    private MuseProject requireActiveProject(String projectId, String owner) {
+        MuseProject project = requireProject(projectId, owner);
+        requireActiveProject(project, "创建或修改抽卡目的");
+        return project;
+    }
+
+    private static void requireActiveProject(MuseProject project, String action) {
+        if (!MuseProjectMapper.STATUS_ACTIVE.equals(project.getStatus())) {
+            throw new IllegalArgumentException("项目已归档，不可" + action + ": " + project.getName());
+        }
+    }
+
+    private String projectName(MuseProjectInput input) {
+        if (input == null || input.name() == null || input.name().isBlank()) {
+            throw new IllegalArgumentException("项目名称不能为空");
+        }
+        String name = input.name().trim();
+        int max = setting("project.name.max.length");
+        if (name.length() > max) throw new IllegalArgumentException("项目名称最多 " + max + " 个字符");
+        return name;
+    }
+
+    private String projectDescription(MuseProjectInput input) {
+        if (input == null || input.description() == null || input.description().isBlank()) return null;
+        int max = setting("project.description.max.length");
+        String clean = input.description().trim();
+        if (clean.length() > max) throw new IllegalArgumentException("项目说明最多 " + max + " 个字符");
+        return clean;
+    }
+
+    private Map<String, Object> projectApi(MuseProject project) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("id", project.getId());
+        item.put("name", project.getName());
+        item.put("description", project.getDescription());
+        item.put("status", project.getStatus());
+        item.put("purposeCount", countPurposes(project.getId()));
+        item.put("createdAt", project.getCreatedAt());
+        item.put("updatedAt", project.getUpdatedAt());
+        return item;
+    }
+
+    private int countPurposes(String projectId) {
+        return repository.mapper(MusePurposeMapper.class).countByProject(projectId);
+    }
+
     // ---- 抽卡目的与词条组合配置 ----
 
     /** 列出当前用户的抽卡目的（含词条 ID 列表），供桌面端动态构建选择器。 */
@@ -178,15 +315,17 @@ public final class MuseService implements AutoCloseable {
 
     public Map<String, Object> createPurpose(MusePurposeInput input, String userId) {
         String owner = normalizeUser(userId);
+        MuseProject project = requireActiveProject(input == null ? null : input.projectId(), owner);
         List<String> terms = validatedTerms(input, owner);
-        String name = purposeName(input, owner, null);
+        String name = purposeName(input);
         MusePurposeMapper mapper = repository.mapper(MusePurposeMapper.class);
-        if (mapper.findByName(name, owner) != null) {
-            throw new IllegalArgumentException("抽卡目的名称已存在: " + name);
+        if (mapper.findByName(name, project.getId()) != null) {
+            throw new IllegalArgumentException("项目「" + project.getName() + "」下已存在同名抽卡目的: " + name);
         }
         MusePurpose purpose = new MusePurpose();
         purpose.setId(UUID.randomUUID().toString());
         purpose.setOwnerUserId(owner);
+        purpose.setProjectId(project.getId());
         purpose.setName(name);
         purpose.setDescription(purposeDescription(input));
         purpose.setEnabled(input.enabled() == null || input.enabled());
@@ -196,7 +335,7 @@ public final class MuseService implements AutoCloseable {
             mapper.insert(purpose);
             saveTerms(mapper, purpose.getId(), terms);
         } catch (RuntimeException failure) {
-            if (isDuplicateKey(failure)) throw new IllegalArgumentException("抽卡目的名称已存在: " + name);
+            if (isDuplicateKey(failure)) throw new IllegalArgumentException("项目「" + project.getName() + "」下已存在同名抽卡目的: " + name);
             throw failure;
         }
         return purposeApi(purpose);
@@ -206,11 +345,16 @@ public final class MuseService implements AutoCloseable {
         String owner = normalizeUser(userId);
         MusePurposeMapper mapper = repository.mapper(MusePurposeMapper.class);
         MusePurpose existing = requirePurpose(id, owner);
+        MuseProject project = requireActiveProject(existing.getProjectId(), owner);
+        if (input != null && input.projectId() != null && !input.projectId().isBlank()
+                && !project.getId().equals(input.projectId().trim())) {
+            throw new IllegalArgumentException("抽卡目的归属项目不可变更");
+        }
         List<String> terms = validatedTerms(input, owner);
-        String name = purposeName(input, owner, id);
-        MusePurpose conflict = mapper.findByName(name, owner);
+        String name = purposeName(input);
+        MusePurpose conflict = mapper.findByName(name, project.getId());
         if (conflict != null && !conflict.getId().equals(id)) {
-            throw new IllegalArgumentException("抽卡目的名称已存在: " + name);
+            throw new IllegalArgumentException("项目「" + project.getName() + "」下已存在同名抽卡目的: " + name);
         }
         existing.setName(name);
         existing.setDescription(purposeDescription(input));
@@ -229,7 +373,8 @@ public final class MuseService implements AutoCloseable {
 
     public void deletePurpose(String id, String userId) {
         String owner = normalizeUser(userId);
-        requirePurpose(id, owner);
+        MusePurpose existing = requirePurpose(id, owner);
+        requireActiveProject(existing.getProjectId(), owner);
         MusePurposeMapper mapper = repository.mapper(MusePurposeMapper.class);
         mapper.deleteTerms(id);
         if (mapper.deleteById(id, owner) != 1) {
@@ -244,7 +389,7 @@ public final class MuseService implements AutoCloseable {
         return purpose;
     }
 
-    private String purposeName(MusePurposeInput input, String owner, String selfId) {
+    private String purposeName(MusePurposeInput input) {
         if (input == null || input.name() == null || input.name().isBlank()) {
             throw new IllegalArgumentException("抽卡目的名称不能为空");
         }
@@ -295,6 +440,7 @@ public final class MuseService implements AutoCloseable {
     private Map<String, Object> purposeApi(MusePurpose purpose) {
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("id", purpose.getId());
+        item.put("projectId", purpose.getProjectId());
         item.put("name", purpose.getName());
         item.put("description", purpose.getDescription());
         item.put("enabled", purpose.isEnabled());
@@ -351,6 +497,8 @@ public final class MuseService implements AutoCloseable {
             if (purpose == null || !purpose.isEnabled()) {
                 throw new IllegalArgumentException("抽卡目的不存在或已停用: " + purposeId);
             }
+            // 项目归档 ⇒ 名下目的冻结：不可作为 purposeId 抽卡（历史只读不受影响）。
+            requireActiveProject(purpose.getProjectId(), owner);
             List<MuseMaterial> terms = repository.mapper(MusePurposeMapper.class).listTerms(purposeId);
             if (terms.isEmpty()) {
                 throw new IllegalArgumentException("抽卡目的「" + purpose.getName() + "」未配置任何词条");
@@ -429,6 +577,7 @@ public final class MuseService implements AutoCloseable {
         if (purpose != null) {
             Map<String, Object> snapshot = new LinkedHashMap<>();
             snapshot.put("id", purpose.getId());
+            snapshot.put("projectId", purpose.getProjectId());
             snapshot.put("name", purpose.getName());
             snapshot.put("categories", categories.stream().map(MuseCategory::id).toList());
             snapshot.put("terms", repository.mapper(MusePurposeMapper.class).listTermIds(purposeId));

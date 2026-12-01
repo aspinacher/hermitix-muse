@@ -9,8 +9,9 @@ import java.util.List;
 public interface MusePurposeMapper {
     int insert(MusePurpose purpose);
     MusePurpose findById(@Param("id") String id, @Param("ownerUserId") String ownerUserId);
-    MusePurpose findByName(@Param("name") String name, @Param("ownerUserId") String ownerUserId);
+    MusePurpose findByName(@Param("name") String name, @Param("projectId") String projectId);
     List<MusePurpose> listByOwner(@Param("ownerUserId") String ownerUserId, @Param("limit") int limit);
+    int countByProject(@Param("projectId") String projectId);
     int update(MusePurpose purpose);
     int deleteById(@Param("id") String id, @Param("ownerUserId") String ownerUserId);
     int deleteTerms(@Param("purposeId") String purposeId);

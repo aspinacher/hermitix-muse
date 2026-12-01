@@ -127,6 +127,8 @@ pub struct DrawResponse {
 #[serde(rename_all = "camelCase")]
 pub struct Purpose {
     pub id: String,
+    #[serde(default)]
+    pub project_id: Option<String>,
     pub name: String,
     #[serde(default)]
     pub description: Option<String>,
@@ -143,6 +145,7 @@ pub struct Purpose {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PurposeInput {
+    pub project_id: String,
     pub name: String,
     #[serde(default)]
     pub description: Option<String>,
@@ -152,6 +155,34 @@ pub struct PurposeInput {
 }
 
 fn default_true() -> bool { true }
+
+/// 项目：抽卡目的的唯一归属对象；ARCHIVED 状态下名下目的冻结。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Project {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default = "default_active")]
+    pub status: String,
+    #[serde(default)]
+    pub purpose_count: u32,
+    #[serde(default)]
+    pub created_at: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectInput {
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
+fn default_active() -> String { "ACTIVE".to_string() }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

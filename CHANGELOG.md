@@ -6,6 +6,7 @@
 
 ### 新增
 
+- **项目归属层（Flyway V8）**：新增 `muse_project`（owner 隔离、名称唯一、ACTIVE/ARCHIVED 生命周期），`muse_purpose` 加 `project_id`（归属排他、项目内名称唯一、创建后不可变），V7 存量目的自动归入迁移项目行。归档项目的目的冻结（不可建/改/抽卡），恢复后解冻；`GET/POST /api/muse/projects` 与 `/{id}` PUT（改名）/ POST `?action=archive|restore`（归档/恢复）端点；`projectId` 为 PurposeInput 必填字段。桌面目的表单增加项目选择 + 页内新建/归档入口。契约 OpenAPI/muse-core/muse-client 同步；ProjectTest 7 项 + PurposeTest 12 项 + e2e projectChannel 断言全过。
 - **抽卡目的自定义配置（Flyway V7）**：新增 `muse_purpose` + `muse_purpose_term`（目的直连词条组合、按 owner 隔离），`muse_draw` 加 `purpose_id` / `purpose_snapshot_json`；`POST/GET/PUT/DELETE /api/muse/purposes` 与 `DrawRequest.purposeId` 端到端落地。校验：至少一词条、去重、存在性与归属、长度上限（阈值来自 muse_setting）；目的通道与 categories 直传互斥，抽卡池严格限定为所选词条组合、历史写快照。桌面端移除硬编码五预设，改为服务端目的 chips + 页内定义表单（名称 + 词条勾选）。契约 `muse-core` / OpenAPI 同步；PurposeTest 9 项 + e2e `purposeChannel` 断言全过。
 - **词条单一维度治理（Flyway V6）**：原 V4 的 240 张「完整卡片」（一卡聚合命名/外观/性格/背景/能力/习惯/关系 + 3 标签）拆为 2438 条单维度词条（每类 200～238 条，批次号 `v6-term-dim-20261201`）；历史人名组合串拆为专有名 + 身份/表字/别号/本名；每条仅一个维度标签、档案列一律为空。拆分规则固化在 `scripts/term-split.py`（`--sql --csv` 可重建迁移与清单），清单 `docs/维度词条清单.csv`，说明 `docs/词条单一维度治理.md`。`SeedQualityTest` 重写为 11 项新口径断言，e2e 报告字段 `characterArchiveFields` 改为 `characterTermDimensions`；门禁三连（preflight / verify 五步 / e2e 离线）全绿。
 - 人物卡「当前状态」字段全链路：`muse-core`/OpenAPI 0.3.0 契约增补 `currentStatus`（nullable），服务端 V5 迁移 `muse_material` 加列**不回填**，模型/Mapper/Service 同步；桌面端卡片与素材库表单增「当前状态」区块，空值显式标注「未提供（暂无数据；可在素材库编辑补充，系统不会代填）」。

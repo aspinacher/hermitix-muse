@@ -54,6 +54,50 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
+  /api/muse/projects:
+    get:
+      summary: 列出当前用户的项目（含目的数）
+      responses:
+        "200": { $ref: "#/components/responses/Projects" }
+        "401": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    post:
+      summary: 新建项目（抽卡目的的唯一归属）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProjectInput" }
+      responses:
+        "200": { $ref: "#/components/responses/ProjectItem" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/muse/projects/{id}:
+    put:
+      summary: 修改项目名与说明；ARCHIVED 项目只读（仅可 POST ?action=restore 恢复）
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProjectInput" }
+      responses:
+        "200": { $ref: "#/components/responses/ProjectItem" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    post:
+      summary: 项目生命周期操作：archive（冻结名下目的）或 restore（恢复）；MVP 不提供物理删除
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: action, in: query, required: true, schema: { type: string, enum: [archive, restore] } }
+      responses:
+        "200": { $ref: "#/components/responses/ProjectItem" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/muse/purposes:
     get:
       summary: 列出当前用户的抽卡目的（含词条组合），供界面动态构建入口
@@ -225,6 +269,24 @@ components:
               - $ref: "#/components/schemas/Envelope"
               - type: object
                 properties: { data: { $ref: "#/components/schemas/Material" } }
+    ProjectItem:
+      description: 单个项目
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Envelope"
+              - type: object
+                properties: { data: { $ref: "#/components/schemas/Project" } }
+    Projects:
+      description: 项目列表
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Envelope"
+              - type: object
+                properties: { data: { type: array, items: { $ref: "#/components/schemas/Project" } } }
     PurposeItem:
       description: 单个抽卡目的
       content:
@@ -409,10 +471,27 @@ components:
         purposeId: { type: string, nullable: true, description: 本次抽卡所用目的；legacy 通道为 null }
         purposeSnapshot: { type: object, nullable: true, description: 目的与词条组合快照，用于历史复现解读 }
         createdAt: { type: string, format: date-time }
+    ProjectInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80, description: 项目名称，同一用户内唯一；上限为设置 project.name.max.length }
+        description: { type: string, nullable: true, maxLength: 500, description: 上限为设置 project.description.max.length }
+    Project:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: string, nullable: true }
+        status: { type: string, enum: [ACTIVE, ARCHIVED], description: 归档项目的目的冻结（不可改、不可抽） }
+        purposeCount: { type: integer, description: 名下目的数量 }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
     PurposeInput:
       type: object
-      required: [name, materialIds]
+      required: [projectId, name, materialIds]
       properties:
+        projectId: { type: string, format: uuid, description: 归属项目 ID；必须为当前用户拥有的 ACTIVE 项目，创建后不可变更 }
         name: { type: string, minLength: 1, maxLength: 80, description: 目的名称，同一用户内唯一；上限为设置 purpose.name.max.length }
         description: { type: string, nullable: true, maxLength: 500, description: 上限为设置 purpose.description.max.length }
         enabled: { type: boolean, default: true, description: 停用后不可用于抽卡 }
@@ -427,6 +506,7 @@ components:
       type: object
       properties:
         id: { type: string, format: uuid }
+        projectId: { type: string, format: uuid, description: 归属项目 }
         name: { type: string }
         description: { type: string, nullable: true }
         enabled: { type: boolean }

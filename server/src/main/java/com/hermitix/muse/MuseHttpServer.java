@@ -7,6 +7,7 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.hermitix.muse.model.MuseDrawRequest;
 import com.hermitix.muse.model.MuseMaterialInput;
 import com.hermitix.muse.model.MusePurposeInput;
+import com.hermitix.muse.model.MuseProjectInput;
 import com.hermitix.muse.service.MuseService;
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.buffer.Unpooled;
@@ -53,7 +54,8 @@ public final class MuseHttpServer implements AutoCloseable {
             "/api/muse/materials", Set.of("GET", "POST"),
             "/api/muse/materials/refresh", Set.of("POST"),
             "/api/muse/draws", Set.of("GET", "POST"),
-            "/api/muse/purposes", Set.of("GET", "POST"));
+            "/api/muse/purposes", Set.of("GET", "POST"),
+            "/api/muse/projects", Set.of("GET", "POST"));
     private final String host;
     private final int requestedPort;
     private final MuseService service;
@@ -227,6 +229,26 @@ public final class MuseHttpServer implements AutoCloseable {
                 int limit = payload.limit() == null ? 20 : payload.limit();
                 return success(service.refresh(payload.categories(), payload.query(), limit), traceId);
             }
+            if ("GET".equals(method) && "/api/muse/projects".equals(path)) {
+                return success(service.projects("local"), traceId);
+            }
+            if ("POST".equals(method) && "/api/muse/projects".equals(path)) {
+                MuseProjectInput payload = json.readValue(body(request), MuseProjectInput.class);
+                return success(service.createProject(payload, "local"), traceId);
+            }
+            if (path.startsWith("/api/muse/projects/")) {
+                String id = singlePathSegment(path, "/api/muse/projects/", "项目不存在");
+                if ("PUT".equals(method)) {
+                    MuseProjectInput payload = json.readValue(body(request), MuseProjectInput.class);
+                    return success(service.updateProject(id, payload, "local"), traceId);
+                }
+                if ("POST".equals(method)) {
+                    String action = parameter(query, "action", "");
+                    if ("archive".equals(action)) return success(service.archiveProject(id, "local"), traceId);
+                    if ("restore".equals(action)) return success(service.restoreProject(id, "local"), traceId);
+                    throw new HttpError(400, "项目操作仅支持 archive 或 restore");
+                }
+            }
             if ("GET".equals(method) && "/api/muse/purposes".equals(path)) {
                 return success(service.purposes("local"), traceId);
             }
@@ -294,6 +316,7 @@ public final class MuseHttpServer implements AutoCloseable {
         if (path.startsWith("/api/muse/materials/")) return Set.of("PUT", "DELETE");
         if (path.startsWith("/api/muse/draws/")) return Set.of("GET", "PATCH", "DELETE");
         if (path.startsWith("/api/muse/purposes/")) return Set.of("PUT", "DELETE");
+        if (path.startsWith("/api/muse/projects/")) return Set.of("PUT", "POST");
         return null;
     }
     /** 取单段路径参数；空白或含多段一律按 404 处理，避免非法 ID 穿过路由层造成 400/404 语义漂移。 */

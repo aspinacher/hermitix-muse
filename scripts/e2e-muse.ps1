@@ -148,11 +148,21 @@ try {
     if ($onlineOnly[0].summary -match 'searchmatch') { throw 'Online summary contains search markup' }
     $onlineStatus = 'passed'
     }
+    # 项目归属通道：项目 CRUD + 归档冻结 + 恢复。
+    $project = Invoke-Api -Method POST -Path '/api/muse/projects' -Body '{"name":"e2e-project","description":"e2e"}'
+    if ([string]::IsNullOrEmpty($project.data.id)) { throw 'Project create failed' }
+    $projects = Invoke-Api -Path '/api/muse/projects'
+    if ($projects.data.Count -lt 1) { throw 'Project list empty' }
+    $projectArchived = Invoke-Api -Method POST -Path "/api/muse/projects/$($project.data.id)?action=archive" -Body '{}'
+    if ($projectArchived.data.status -ne 'ARCHIVED') { throw 'Project archive failed' }
+    $projectRestored = Invoke-Api -Method POST -Path "/api/muse/projects/$($project.data.id)?action=restore" -Body '{}'
+    if ($projectRestored.data.status -ne 'ACTIVE') { throw 'Project restore failed' }
+
     # 抽卡目的通道：创建目的 -> 按目的抽卡 -> 结果仅来自该目的的词条组合；互斥与空组合必须被拒绝。
     $purposeItems = Invoke-Api -Path '/api/muse/materials?category=character&limit=5'
     $purposeTermIds = @($purposeItems.data | Select-Object -First 3 | ForEach-Object { $_.id })
     if ($purposeTermIds.Count -ne 3) { throw 'Need 3 builtin character terms for purpose e2e' }
-    $purposePayload = @{ name = 'e2e-purpose'; description = 'e2e'; enabled = $true; materialIds = $purposeTermIds } | ConvertTo-Json -Compress
+    $purposePayload = @{ projectId = $project.data.id; name = 'e2e-purpose'; description = 'e2e'; enabled = $true; materialIds = $purposeTermIds } | ConvertTo-Json -Compress
     $purpose = Invoke-Api -Method POST -Path '/api/muse/purposes' -Body $purposePayload
     if ([string]::IsNullOrEmpty($purpose.data.id)) { throw 'Purpose create failed' }
     $purposeDrawBody = @{ purposeId = $purpose.data.id; count = 2; format = 'json' } | ConvertTo-Json -Compress
@@ -170,7 +180,7 @@ try {
     if (-not $mixedRejected) { throw 'purposeId + categories must be rejected' }
     $emptyRejected = $false
     try {
-        $empty = @{ name = 'e2e-empty'; materialIds = @() } | ConvertTo-Json -Compress
+        $empty = @{ projectId = $project.data.id; name = 'e2e-empty'; materialIds = @() } | ConvertTo-Json -Compress
         Invoke-Api -Method POST -Path '/api/muse/purposes' -Body $empty | Out-Null
     } catch { $emptyRejected = $true }
     if (-not $emptyRejected) { throw 'Purpose with zero terms must be rejected' }
@@ -200,6 +210,7 @@ try {
         fingerprintMatched = ($first.data.catalogFingerprint -eq $second.data.catalogFingerprint)
         customCrud = $true
         purposeChannel = 'passed'
+        projectChannel = 'passed'
         favoriteFilter = $true
         originalReadWithoutDuplicate = $true
         startedAt = $startedAt.ToString('o')
