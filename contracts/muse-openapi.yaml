@@ -54,6 +54,49 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
+  /api/muse/purposes:
+    get:
+      summary: 列出当前用户的抽卡目的（含词条组合），供界面动态构建入口
+      responses:
+        "200": { $ref: "#/components/responses/Purposes" }
+        "401": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    post:
+      summary: 新建抽卡目的（至少一词条、去重、存在性与归属校验）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PurposeInput" }
+      responses:
+        "200": { $ref: "#/components/responses/PurposeItem" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/muse/purposes/{id}:
+    put:
+      summary: 更新当前用户拥有的抽卡目的及其词条组合（整体替换）
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PurposeInput" }
+      responses:
+        "200": { $ref: "#/components/responses/PurposeItem" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    delete:
+      summary: 删除当前用户拥有的抽卡目的（历史快照不受影响）
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { $ref: "#/components/responses/Delete" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/muse/materials/{id}:
     put:
       summary: 更新当前用户拥有的自定义素材，内置与联网素材不可修改
@@ -182,6 +225,24 @@ components:
               - $ref: "#/components/schemas/Envelope"
               - type: object
                 properties: { data: { $ref: "#/components/schemas/Material" } }
+    PurposeItem:
+      description: 单个抽卡目的
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Envelope"
+              - type: object
+                properties: { data: { $ref: "#/components/schemas/Purpose" } }
+    Purposes:
+      description: 抽卡目的列表
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Envelope"
+              - type: object
+                properties: { data: { type: array, items: { $ref: "#/components/schemas/Purpose" } } }
     Delete:
       description: 删除结果
       content:
@@ -312,8 +373,10 @@ components:
         tags: { type: array, items: { type: string } }
     DrawRequest:
       type: object
-      required: [categories, count]
+      required: [count]
+      description: categories 与 purposeId 二选一；同时提供返回 400
       properties:
+        purposeId: { type: string, nullable: true, description: 抽卡目的 ID；提供后从该目的的词条组合抽取，分类由组合推导 }
         categories:
           type: array
           minItems: 1
@@ -343,7 +406,33 @@ components:
         note: { type: string, nullable: true, maxLength: 500 }
         algorithm: { type: string, example: java-random-v1 }
         catalogFingerprint: { type: string, pattern: "^[0-9a-f]{64}$", description: 所选分类完整素材池的 SHA-256 指纹 }
+        purposeId: { type: string, nullable: true, description: 本次抽卡所用目的；legacy 通道为 null }
+        purposeSnapshot: { type: object, nullable: true, description: 目的与词条组合快照，用于历史复现解读 }
         createdAt: { type: string, format: date-time }
+    PurposeInput:
+      type: object
+      required: [name, materialIds]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80, description: 目的名称，同一用户内唯一；上限为设置 purpose.name.max.length }
+        description: { type: string, nullable: true, maxLength: 500, description: 上限为设置 purpose.description.max.length }
+        enabled: { type: boolean, default: true, description: 停用后不可用于抽卡 }
+        materialIds:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          maxItems: 200
+          description: 该目的的词条组合；至少一项、不得重复；上限为设置 purpose.terms.max。词条不存在或无权访问返回 400
+          items: { type: string }
+    Purpose:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: string, nullable: true }
+        enabled: { type: boolean }
+        termIds: { type: array, items: { type: string }, description: 按配置顺序返回的词条 ID }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
     RefreshRequest:
       type: object
       properties:

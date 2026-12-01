@@ -85,12 +85,16 @@ pub struct DrawGroup {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DrawRequest {
+    #[serde(default)]
     pub categories: Vec<String>,
     pub count: u32,
     pub format: OutputFormat,
     pub online: bool,
     pub query: Option<String>,
     pub seed: Option<i64>,
+    /// 抽卡目的 ID；与 categories 二选一，提供后从该目的的词条组合抽取。
+    #[serde(default)]
+    pub purpose_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -112,7 +116,43 @@ pub struct DrawResponse {
     pub algorithm: String,
     #[serde(default)]
     pub catalog_fingerprint: String,
+    #[serde(default)]
+    pub purpose_id: Option<String>,
+    #[serde(default)]
+    pub purpose_snapshot: Option<serde_json::Value>,
 }
+
+/// 抽卡目的配置：词条组合为其核心，term_ids 按用户配置顺序返回。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Purpose {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub term_ids: Vec<String>,
+    #[serde(default)]
+    pub created_at: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PurposeInput {
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    pub material_ids: Vec<String>,
+}
+
+fn default_true() -> bool { true }
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MaterialInput {

@@ -8,7 +8,6 @@ use std::rc::Rc;
 #[derive(Clone)]
 struct LibraryUi {
     root: Ui,
-    window: gtk::Window,
     category: gtk::DropDown,
     search: gtk::Entry,
     list: gtk::Box,
@@ -19,63 +18,98 @@ struct LibraryUi {
     archive_box: gtk::Box,
     archives: Rc<RefCell<Vec<(String, gtk::Entry)>>>,
     selected: Rc<RefCell<Option<String>>>,
+    /// 已应用过的分类下拉标签：与 catalog 一致时跳过重建，避免 set_model 触发多余的选中通知。
+    catalog_labels: Rc<RefCell<Vec<String>>>,
     status: gtk::Label,
 }
 
-/// 第七档案「当前状态」为用户自填字段：留空即「未提供」，系统不会代填
-/// （性别/生辰八字/星座/爱好/武力值/身高/体型/三围等未提供字段不进入表单与服务端结构）。
-/// 六档案标题由 crate::ui::archive_titles 按所选分类动态给出，与本文件表单共用同一套语义。
-const CURRENT_STATUS_FIELD: (&str, &str) = ("当前状态", "当前状态 / 现状：如 仍在寻找画问号的海岸；留空即未提供");
+/// 第七档案「当前状态」为用户自填字段：留空即「未提供」，系统不会代填。
+const CURRENT_STATUS_FIELD: (&str, &str) = ("当前状态", "当前状态 / 现状（留空即未提供）");
 
-pub(crate) fn show(root: &Ui) {
-    let window = gtk::Window::builder().title("素材库 · 内置 / 联网 / 自定义")
-        .transient_for(&root.window).modal(true).default_width(1040).default_height(760).build();
-    let container = gtk::Box::new(gtk::Orientation::Vertical, 10);
-    set_margins(&container, 12);
+thread_local! {
+    /// 词条管理页实例：页面常驻主页面栈，进入页面时刷新（重建分类下拉 + 重载列表）。
+    static ACTIVE_PAGE: RefCell<Option<LibraryUi>> = const { RefCell::new(None) };
+}
+
+/// 构建词条管理页（词条管理模块的完整内容区）：检索 + 素材列表 + 自定义表单，全部页内完成、无弹窗。
+/// 宽屏为「列表 | 表单」双栏，窄屏自动纵向堆叠（由 Responsive 按窗口宽度驱动）。
+pub(crate) fn build_page(root: &Ui) -> gtk::Box {
+    let page = gtk::Box::new(gtk::Orientation::Vertical, 8);
+
+    let header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let header_title = gtk::Label::new(Some("素材库"));
+    header_title.add_css_class("section-title"); header_title.set_halign(gtk::Align::Start);
+    let header_sub = gtk::Label::new(Some("内置 / 联网 / 自定义；仅自定义素材可编辑或删除"));
+    header_sub.add_css_class("dim-label"); header_sub.set_valign(gtk::Align::Center);
+    header_sub.set_hexpand(true);
+    header.append(&header_title); header.append(&header_sub);
+    page.append(&header);
+
     let filters = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let catalog = root.catalog.borrow().clone();
-    let labels: Vec<String> = if catalog.is_empty() {
-        vec!["（等待连接服务）".to_string()]
-    } else {
-        catalog.iter().map(|c| format!("{} {}", c.icon, c.label)).collect()
-    };
-    let category = gtk::DropDown::from_strings(&labels.iter().map(String::as_str).collect::<Vec<_>>());
+    let category = gtk::DropDown::from_strings(&["（等待连接服务）"]);
     let search = gtk::Entry::new();
     search.set_placeholder_text(Some("搜索名称、描述或标签")); search.set_hexpand(true);
-    let search_button = gtk::Button::with_label("检索");
+    let search_button = gtk::Button::with_label("检索"); search_button.add_css_class("btn-soft");
     filters.append(&category); filters.append(&search); filters.append(&search_button);
-    container.append(&filters);
-    let list = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    container.append(&scrolled(&list, true));
+    page.append(&filters);
 
+    // 列表 | 表单：宽屏双栏、窄屏堆叠（双栏阈值 960，宽于抽卡页的 880）。
+    let paned = gtk::Paned::new(gtk::Orientation::Horizontal);
+    paned.set_hexpand(true); paned.set_vexpand(true);
+    paned.set_position(460);
+    paned.set_shrink_start_child(false);
+    root.responsive.register_paned(&paned, 960, 460, 380);
+
+    let list = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    let list_panel = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    let list_title = gtk::Label::new(Some("素材列表"));
+    list_title.add_css_class("config-label"); list_title.set_halign(gtk::Align::Start);
+    list_panel.append(&list_title);
+    list_panel.append(&scrolled(&list, true));
+    paned.set_start_child(Some(&list_panel));
+
+    let form = gtk::Box::new(gtk::Orientation::Vertical, 8);
     let form_title = gtk::Label::new(Some("自定义素材（描述 20～2000 字，标签最多 8 个）"));
     form_title.set_halign(gtk::Align::Start); form_title.add_css_class("heading");
-    container.append(&form_title);
+    form.append(&form_title);
     let name = gtk::Entry::new(); name.set_placeholder_text(Some("素材名称（1～120 字）")); name.set_max_length(120);
-    container.append(&name);
+    form.append(&name);
     let summary = gtk::TextView::builder().wrap_mode(gtk::WrapMode::WordChar).build();
     summary.set_size_request(-1, 110);
     let summary_frame = gtk::Frame::new(Some("素材描述"));
-    summary_frame.set_child(Some(&summary)); container.append(&summary_frame);
+    summary_frame.set_child(Some(&summary)); form.append(&summary_frame);
     let tags = gtk::Entry::new(); tags.set_placeholder_text(Some("标签：用中文或英文逗号分隔"));
-    container.append(&tags);
+    form.append(&tags);
     let archive_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
     set_margins(&archive_box, 4);
-    let archive_frame = gtk::Frame::new(Some("档案（六档案 + 当前状态；标题随所选分类变化，可选，每项最多 500 字）"));
-    archive_frame.set_child(Some(&archive_box)); container.append(&archive_frame);
+    let archive_frame = gtk::Frame::new(Some("档案（标题随所选分类变化；选填，每项最多 500 字）"));
+    archive_frame.set_child(Some(&archive_box)); form.append(&archive_frame);
     let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let new_button = gtk::Button::with_label("新建 / 清空");
-    let save_button = gtk::Button::with_label("保存素材"); save_button.add_css_class("suggested-action");
-    let delete_button = gtk::Button::with_label("删除所选自定义素材");
+    let new_button = gtk::Button::with_label("新建 / 清空"); new_button.add_css_class("btn-soft");
+    let save_button = gtk::Button::with_label("保存素材"); save_button.add_css_class("btn-primary");
+    let delete_button = gtk::Button::with_label("删除所选"); delete_button.add_css_class("btn-soft");
     actions.append(&new_button); actions.append(&save_button); actions.append(&delete_button);
-    container.append(&actions);
-    let status = gtk::Label::new(Some("正在加载素材…")); status.set_halign(gtk::Align::Start); status.set_wrap(true);
-    container.append(&status);
-    window.set_child(Some(&container));
-    let library = LibraryUi { root: root.clone(), window: window.clone(), category, search, list, name, summary, tags, archive_box,
-        archives: Rc::new(RefCell::new(Vec::new())),
-        selected: Rc::new(RefCell::new(None)), status };
+    form.append(&actions);
+    // 行内删除确认：不用弹窗；默认隐藏，点「删除所选」后就地展开。
+    let confirm = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let confirm_text = gtk::Label::new(Some("确认删除所选自定义素材？不可恢复；内置与联网素材不受影响。"));
+    confirm_text.set_halign(gtk::Align::Start); confirm_text.set_hexpand(true);
+    let confirm_yes = gtk::Button::with_label("确认删除"); confirm_yes.add_css_class("btn-soft");
+    let confirm_no = gtk::Button::with_label("取消"); confirm_no.add_css_class("btn-soft");
+    confirm.append(&confirm_text); confirm.append(&confirm_yes); confirm.append(&confirm_no);
+    confirm.set_visible(false);
+    form.append(&confirm);
+    let status = gtk::Label::new(Some("正在加载素材…"));
+    status.set_halign(gtk::Align::Start); status.set_wrap(true);
+    form.append(&status);
+    paned.set_end_child(Some(&form));
+    page.append(&paned);
+
+    let library = LibraryUi { root: root.clone(), category, search, list, name, summary, tags, archive_box,
+        archives: Rc::new(RefCell::new(Vec::new())), selected: Rc::new(RefCell::new(None)),
+        catalog_labels: Rc::new(RefCell::new(Vec::new())), status };
     rebuild_archive_rows(&library);
+    ACTIVE_PAGE.with(|cell| *cell.borrow_mut() = Some(library.clone()));
     library.category.connect_selected_notify({ let library = library.clone(); move |_| {
         *library.selected.borrow_mut() = None;
         rebuild_archive_rows(&library);
@@ -85,9 +119,32 @@ pub(crate) fn show(root: &Ui) {
     library.search.connect_activate({ let library = library.clone(); move |_| load(&library) });
     new_button.connect_clicked({ let library = library.clone(); move |_| clear_form(&library) });
     save_button.connect_clicked({ let library = library.clone(); move |_| save(&library) });
-    delete_button.connect_clicked({ let library = library.clone(); move |_| confirm_delete(&library) });
-    load(&library);
-    window.present();
+    delete_button.connect_clicked({ let confirm = confirm.clone(); move |_| confirm.set_visible(true) });
+    confirm_no.connect_clicked({ let confirm = confirm.clone(); move |_| confirm.set_visible(false) });
+    confirm_yes.connect_clicked({ let library = library.clone(); let confirm = confirm.clone(); move |_| {
+        let Some(id) = library.selected.borrow().clone() else {
+            library.status.set_text("请先点击一条自定义素材的「编辑」按钮，再进行删除。"); return;
+        };
+        let client = match client(&library.root) { Ok(value) => value, Err(error) => { library.status.set_text(&error); return; } };
+        run_bg(move || client.delete_material(&id), {
+            let library = library.clone(); let confirm = confirm.clone();
+            move |result: Result<muse_core::DeleteResponse, _>| match result {
+                Ok(_) => { confirm.set_visible(false); clear_form(&library); load(&library); }
+                Err(error) => library.status.set_text(&format!("删除失败：{error}")),
+            }
+        });
+    }});
+    page
+}
+
+/// 每次进入词条管理页：按最新 bootstrap 重建分类下拉，并重载素材列表。
+pub(crate) fn refresh_page() {
+    ACTIVE_PAGE.with(|cell| {
+        let binding = cell.borrow();
+        let Some(library) = binding.as_ref() else { return };
+        refresh_categories(library);
+        load(library);
+    });
 }
 
 fn load(library: &LibraryUi) {
@@ -100,7 +157,7 @@ fn load(library: &LibraryUi) {
         move |result: Result<Vec<Material>, _>| match result {
             Ok(items) => {
                 clear_list(&library.list);
-                if items.is_empty() { library.list.append(&gtk::Label::new(Some("没有匹配素材，可在下方新建自定义素材。"))); }
+                if items.is_empty() { library.list.append(&gtk::Label::new(Some("没有匹配素材，可在右侧新建自定义素材。"))); }
                 for item in &items { add_material_row(&library, item.clone()); }
                 library.status.set_text(&format!("当前显示 {} 条素材；只有 custom 来源可编辑或删除。", items.len()));
             }
@@ -120,8 +177,8 @@ fn add_material_row(library: &LibraryUi, item: Material) {
     summary.set_halign(gtk::Align::Start); summary.set_wrap(true); summary.set_xalign(0.0);
     row.append(&title); row.append(&summary);
     if item.source == "custom" {
-        let edit = gtk::Button::with_label("编辑此自定义素材");
-        edit.set_halign(gtk::Align::Start);
+        let edit = gtk::Button::with_label("编辑");
+        edit.set_halign(gtk::Align::Start); edit.add_css_class("btn-soft");
         edit.connect_clicked({
             let library = library.clone(); let item = item.clone();
             move |_| {
@@ -160,39 +217,10 @@ fn save(library: &LibraryUi) {
     }, {
         let library = library.clone();
         move |result: Result<Material, _>| match result {
-            Ok(_) => {
-                clear_form(&library);
-                load(&library);
-            }
+            Ok(_) => { clear_form(&library); load(&library); }
             Err(error) => library.status.set_text(&format!("保存失败：{error}")),
         }
     });
-}
-
-fn confirm_delete(library: &LibraryUi) {
-    let Some(id) = library.selected.borrow().clone() else {
-        library.status.set_text("请先点击一条自定义素材的“编辑”按钮，再进行删除。"); return;
-    };
-    let dialog = gtk::MessageDialog::new(Some(&library.window), gtk::DialogFlags::MODAL,
-        gtk::MessageType::Warning, gtk::ButtonsType::YesNo, "确定删除这条自定义素材？");
-    dialog.set_secondary_text(Some("此操作不可撤销；内置和联网素材不会被删除。"));
-    dialog.connect_response({
-        let library = library.clone();
-        move |dialog, response| {
-            dialog.close();
-            if response != gtk::ResponseType::Yes { return; }
-            let client = match client(&library.root) { Ok(value) => value, Err(error) => { library.status.set_text(&error); return; } };
-            let id = id.clone();
-            run_bg(move || client.delete_material(&id), {
-                let library = library.clone();
-                move |result: Result<muse_core::DeleteResponse, _>| match result {
-                    Ok(_) => { clear_form(&library); load(&library); }
-                    Err(error) => library.status.set_text(&format!("删除失败：{error}")),
-                }
-            });
-        }
-    });
-    dialog.present();
 }
 
 fn input_from(library: &LibraryUi) -> MaterialInput {
@@ -213,13 +241,13 @@ fn input_from(library: &LibraryUi) -> MaterialInput {
     }
 }
 /// 按当前所选分类重建档案输入行（六档案标题来自 ui::archive_titles + 第七项「当前状态」）。
-/// 切换分类、打开窗口时调用；重建会清空已填内容（分类语义已变，旧内容不可移植）。
+/// 切换分类、打开页面时调用；重建会清空已填内容（分类语义已变，旧内容不可移植）。
 fn rebuild_archive_rows(library: &LibraryUi) {
     while let Some(child) = library.archive_box.first_child() { library.archive_box.remove(&child); }
     let mut rows: Vec<(String, gtk::Entry)> = Vec::with_capacity(7);
     let category_id = selected_category(library);
     for title in crate::ui::archive_titles(&library.root, &category_id).iter().copied() {
-        rows.push((title.to_string(), archive_entry_row(library, title, &format!("{title}（选填，最多 500 字）"))));
+        rows.push((title.to_string(), archive_entry_row(library, title, title)));
     }
     let (status_title, status_hint) = CURRENT_STATUS_FIELD;
     rows.push((status_title.to_string(), archive_entry_row(library, status_title, status_hint)));
@@ -250,12 +278,23 @@ fn clear_form(library: &LibraryUi) {
     for (_, entry) in library.archives.borrow().iter() { entry.set_text(""); }
     library.status.set_text("已清空表单，将创建新素材。");
 }
-/// 下拉框索引与 catalog 顺序一一对应；catalog 为空（未连接）时返回空串，由服务端返回全部素材。
+/// 分类下拉与 catalog 顺序一一对应；catalog 为空（未连接）时下拉保持占位，由服务端返回全部素材。
 fn selected_category(library: &LibraryUi) -> String {
     let catalog = library.root.catalog.borrow();
     catalog.get(library.category.selected() as usize)
         .map(|category| category.id.clone())
         .unwrap_or_default()
+}
+/// 用最新 bootstrap 的分类重建下拉模型；标签集合未变化时跳过，避免 set_model 触发多余的选中通知。
+fn refresh_categories(library: &LibraryUi) {
+    let labels: Vec<String> = {
+        let catalog = library.root.catalog.borrow();
+        catalog.iter().map(|category| format!("{} {}", category.icon, category.label)).collect()
+    };
+    if labels.is_empty() || *library.catalog_labels.borrow() == labels { return; }
+    *library.catalog_labels.borrow_mut() = labels.clone();
+    let model = gtk::StringList::new(&labels.iter().map(String::as_str).collect::<Vec<_>>());
+    library.category.set_model(Some(&model));
 }
 fn set_category(library: &LibraryUi, id: &str) {
     if let Some(index) = library.root.catalog.borrow().iter().position(|category| category.id == id) {

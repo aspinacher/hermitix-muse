@@ -7,63 +7,78 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 const APP_CSS: &str = "
+/* 配色体系（明亮分层）：背景 #F6F8FD 浅蓝白 / 面板 #FFFFFF / 主色靛蓝 #4C5FD7（灵感抽卡）/
+   管理色青绿 #0E9E9E（词条管理）/ 强调暖琥珀 #D97706（收藏与提示）/ 文字墨 #1F2536、次级 #4E5872。 */
+
+window { background-color: #F6F8FD; }
+
 /* 顶栏：品牌一句话 + 收纳的服务连接开关，高度压缩到一行。 */
-.topbar { background: linear-gradient(115deg, #4b3f86, #6c4fa3 60%, #8a63bd); border-radius: 14px; padding: 12px 18px; }
+.topbar { background: linear-gradient(115deg, #4C5FD7, #6C5BD6 55%, #8A56C8); border-radius: 14px; padding: 12px 18px; }
 .topbar-title { color: #ffffff; font-size: 17px; font-weight: 700; }
-.topbar-sub { color: alpha(#ffffff, 0.82); font-size: 11px; }
-.topbar-toggle { color: #ffffff; background: alpha(#ffffff, 0.16); border-radius: 999px; padding: 5px 14px; border: none; }
-.topbar-toggle:hover { background: alpha(#ffffff, 0.28); }
-.topbar-toggle:checked { background: alpha(#ffffff, 0.34); }
+.topbar-sub { color: alpha(#ffffff, 0.85); font-size: 11px; }
+.topbar-toggle { color: #ffffff; background: alpha(#ffffff, 0.18); border-radius: 999px; padding: 5px 14px; border: none; }
+.topbar-toggle:hover { background: alpha(#ffffff, 0.3); }
+.topbar-toggle:checked { background: alpha(#ffffff, 0.38); }
 
-/* 通用浅色面板与配置侧栏。 */
-.panel-card { background: alpha(#6c4fa3, 0.07); border-radius: 12px; padding: 10px 12px; }
-.config-panel { background: alpha(#6c4fa3, 0.05); border-radius: 14px; padding: 12px 12px 8px; }
-.config-label { font-size: 11px; font-weight: 700; opacity: 0.62; }
+/* 页面导航：灵感抽卡（靛蓝）与词条管理（青绿）两张可点击导航卡；色条=模块身份，渐变底=当前所在页。 */
+.module-bar { margin-top: 2px; }
+.module-card { background: #ffffff; border: 1px solid #E2E7F3; border-radius: 14px; padding: 10px 16px; }
+.module-card:hover { background: #F6F8FD; }
+.module-card--draw { border-left: 4px solid #4C5FD7; }
+.module-card--manage { border-left: 4px solid #0E9E9E; }
+.module-card--active { border-color: #C9D2F2; background: linear-gradient(90deg, #EEF1FD, #FFFFFF 70%); }
+.module-card--active .module-title { color: #33409E; }
+.module-card--manage.module-card--active { border-color: #BEE3E3; background: linear-gradient(90deg, #E9F6F6, #FFFFFF 70%); }
+.module-card--manage.module-card--active .module-title { color: #0B6464; }
+.module-icon { font-size: 18px; }
+.module-title { font-size: 15px; font-weight: 700; color: #1F2536; }
+.module-sub { font-size: 11px; color: #4E5872; }
 
-/* chips：场景预设与素材分类共用，选中态用同色系深浅区分。 */
-.chip { border-radius: 999px; padding: 5px 13px; margin: 0; border: 1px solid alpha(#6c4fa3, 0.3); font-size: 12px; }
-.chip:hover { background: alpha(#6c4fa3, 0.1); }
-.chip:checked { background: alpha(#6c4fa3, 0.22); border-color: alpha(#6c4fa3, 0.6); font-weight: 600; }
+/* 分区标题：结果区/配置区的小节头，主色强调层级。 */
+.section-title { font-size: 12px; font-weight: 700; color: #33409E; padding: 2px 0 4px; }
+
+/* 通用浅色面板与配置侧栏：白底细边，替代旧的花斑淡紫。 */
+.panel-card { background: #ffffff; border: 1px solid #E2E7F3; border-radius: 12px; padding: 10px 12px; }
+.config-panel { background: #ffffff; border: 1px solid #E2E7F3; border-radius: 14px; padding: 12px 12px 8px; }
+.config-label { font-size: 11px; font-weight: 700; color: #4E5872; }
+
+/* chips：场景预设与素材分类共用，选中态实底白字，一眼可辨。 */
+.chip { border-radius: 999px; padding: 5px 13px; margin: 0; border: 1px solid #C9D2F2; background: #ffffff; color: #1F2536; font-size: 12px; }
+.chip:hover { background: #F0F3FD; border-color: #A9B6EA; }
+.chip:checked { background: #4C5FD7; border-color: #3A4BC0; color: #ffffff; font-weight: 700; }
 .scene-flow { padding: 2px 0; }
 
-/* 结果区：组合卡片为页面视觉主体。 */
-.group-card { background: alpha(#6c4fa3, 0.06); border: 1px solid alpha(#6c4fa3, 0.16); border-radius: 14px; }
-.group-badge { background: #6c4fa3; color: #ffffff; border-radius: 999px; padding: 3px 12px; font-size: 12px; font-weight: 700; }
-.group-glance { font-size: 12px; opacity: 0.65; }
-.cat-badge { background: alpha(#6c4fa3, 0.14); border-radius: 999px; padding: 2px 10px; font-size: 11px; font-weight: 600; }
-.material-name { font-size: 15px; font-weight: 700; }
-.material-summary { font-size: 13px; }
-.material-meta { font-size: 11px; opacity: 0.62; }
-.archive-block { border-left: 2px solid alpha(#6c4fa3, 0.28); padding-left: 12px; }
-.archive-key { font-size: 11px; font-weight: 700; opacity: 0.5; }
-.archive-value { font-size: 12px; opacity: 0.88; }
-.empty-state { opacity: 0.55; padding: 48px 20px; font-size: 13px; }
-.result-status { font-size: 12px; }
+/* 按钮层次：主操作实底靛蓝、次操作用白底靛蓝描边。 */
+.btn-primary { background: #4C5FD7; color: #ffffff; border: none; border-radius: 10px; padding: 8px 18px; font-weight: 700; }
+.btn-primary:hover { background: #3A4BC0; }
+.btn-soft { background: #ffffff; color: #33409E; border: 1px solid #C9D2F2; border-radius: 10px; padding: 6px 12px; font-weight: 600; }
+.btn-soft:hover { background: #F0F3FD; border-color: #A9B6EA; }
+
+/* 结果工具条按钮：白底小卡，列一组操作。 */
+.tool-btn { background: #ffffff; color: #1F2536; border: 1px solid #E2E7F3; border-radius: 10px; padding: 6px 12px; font-weight: 600; }
+.tool-btn:hover { background: #F0F3FD; border-color: #A9B6EA; }
+.tool-btn:disabled { color: #9AA3BA; background: #F6F8FD; }
+
+/* 结果区：组合卡片为页面视觉主体（白卡 + 细边，从浅蓝背景上浮起）。 */
+.group-card { background: #ffffff; border: 1px solid #E2E7F3; border-radius: 14px; }
+.group-badge { background: #4C5FD7; color: #ffffff; border-radius: 999px; padding: 3px 12px; font-size: 12px; font-weight: 700; }
+.group-glance { font-size: 12px; color: #4E5872; }
+.cat-badge { background: #E4F5F5; color: #0B6464; border-radius: 999px; padding: 2px 10px; font-size: 11px; font-weight: 700; }
+.material-name { font-size: 15px; font-weight: 700; color: #1F2536; }
+.material-summary { font-size: 13px; color: #2A3145; }
+.material-meta { font-size: 11px; color: #5A6480; }
+.archive-block { border-left: 3px solid #8A9BEA; padding-left: 12px; }
+.archive-key { font-size: 11px; font-weight: 700; color: #4E5872; }
+.archive-value { font-size: 12px; color: #2A3145; }
+.empty-state { color: #5A6480; padding: 48px 20px; font-size: 13px; }
+.result-status { font-size: 12px; color: #4E5872; }
 /* 布局切换：紧凑列表行与卡片内联复制按钮。 */
-.compact-row { border-radius: 10px; padding: 5px 10px; background: alpha(#6c4fa3, 0.05); }
-.compact-row:hover { background: alpha(#6c4fa3, 0.1); }
-.compact-title { font-size: 13px; font-weight: 600; }
-.card-copy { border-radius: 999px; padding: 2px 9px; border: 1px solid alpha(#6c4fa3, 0.25); background: transparent; font-size: 12px; }
-.card-copy:hover { background: alpha(#6c4fa3, 0.12); }
+.compact-row { border-radius: 10px; padding: 5px 10px; background: #ffffff; border: 1px solid #E2E7F3; }
+.compact-row:hover { background: #F0F3FD; border-color: #C9D2F2; }
+.compact-title { font-size: 13px; font-weight: 600; color: #1F2536; }
+.card-copy { border-radius: 999px; padding: 2px 9px; border: 1px solid #C9D2F2; background: #ffffff; color: #33409E; font-size: 12px; }
+.card-copy:hover { background: #EEF1FD; border-color: #4C5FD7; }
 ";
-
-/// 抽卡目的预设：一键带入推荐的分类组合、轮数与输出格式；分类是否可用以服务端 bootstrap 为准。
-struct ScenePreset {
-    icon: &'static str,
-    name: &'static str,
-    hint: &'static str,
-    categories: &'static [&'static str],
-    rounds: u32,
-    format: usize,
-}
-
-const SCENES: &[ScenePreset] = &[
-    ScenePreset { icon: "📝", name: "文章灵感", hint: "场景、事件与信物，帮观点快速落地", categories: &["attraction", "event", "prop"], rounds: 2, format: 0 },
-    ScenePreset { icon: "📖", name: "小说人物", hint: "人物、兵器与阵营之间的张力", categories: &["character", "weapon", "faction"], rounds: 3, format: 0 },
-    ScenePreset { icon: "🎬", name: "剧本场景", hint: "世界规则、冲突与时代细节", categories: &["world", "event", "clothing"], rounds: 2, format: 0 },
-    ScenePreset { icon: "🎮", name: "游戏设定", hint: "势力体系、装备与核心规则", categories: &["world", "faction", "weapon"], rounds: 3, format: 0 },
-    ScenePreset { icon: "🎲", name: "自由组合", hint: "分类、轮数完全由你掌控", categories: &[], rounds: 0, format: 0 },
-];
 
 /// 档案标题按 contentKind 分流：虚构分类用人设六档案，真实分类用写实六档案；数组顺序即展示重要度。
 /// 档案标题按分类 ID 分流：每个分类一套符合自身身份的六档案标题（修正早期全部套用人物六档案的问题）。
@@ -86,7 +101,7 @@ const CATEGORY_ARCHIVE_TITLES: &[(&str, [&str; 6])] = &[
 ];
 /// 档案七·当前状态：两类分类共用标题；未提供（库内为空）时显式标记，不与「漏渲染」混淆。
 const CURRENT_STATUS_TITLE: &str = "当前状态";
-const UNPROVIDED_NOTE: &str = "未提供（暂无数据；可在素材库编辑补充，系统不会代填）";
+const UNPROVIDED_NOTE: &str = "未提供（可在素材库补充，系统不会代填）";
 
 /// 按分类 ID 取该分类的六档案标题；未知分类（数据库新增）按 contentKind 回退默认标题。
 pub(crate) fn archive_titles(ui: &Ui, id: &str) -> &'static [&'static str; 6] {
@@ -132,13 +147,30 @@ pub(crate) struct Ui {
     pub(crate) output: gtk::TextView,
     pub(crate) last_draw: Rc<RefCell<Option<DrawResponse>>>,
     pub(crate) favorite: gtk::Button,
+    /// 抽卡目的按钮（数据来自服务端，不再硬编码预设）。
     pub(crate) scenes: Rc<RefCell<Vec<gtk::ToggleButton>>>,
+    pub(crate) scene_flow: gtk::FlowBox,
+    pub(crate) active_purpose_id: Rc<RefCell<Option<String>>>,
+    pub(crate) purpose_revealer: gtk::Revealer,
+    pub(crate) purpose_name: gtk::Entry,
+    pub(crate) purpose_terms: gtk::Box,
+    pub(crate) purpose_status: gtk::Label,
+    // 双页面拆分：主页面栈（抽卡 / 词条管理）与抽卡页内视图栈（结果 / 历史）。
+    pub(crate) stack: gtk::Stack,
+    pub(crate) nav_draw: gtk::Button,
+    pub(crate) nav_manage: gtk::Button,
+    pub(crate) view_stack: gtk::Stack,
+    pub(crate) history_list: gtk::Box,
+    pub(crate) history_fav_only: Rc<std::cell::Cell<bool>>,
+    pub(crate) manage_slot: gtk::Box,
+    pub(crate) manage_built: Rc<std::cell::Cell<bool>>,
+    pub(crate) responsive: Responsive,
 }
 
 pub fn build(app: &gtk::Application) {
     install_css();
     let window = gtk::ApplicationWindow::builder()
-        .application(app).title("Hermitix Muse · 创作灵感抽卡")
+        .application(app).title("Hermitix Muse")
         .default_width(1280).default_height(860).build();
     let root = gtk::Box::new(gtk::Orientation::Vertical, 10);
     root.set_margin_top(14); root.set_margin_bottom(14);
@@ -151,7 +183,7 @@ pub fn build(app: &gtk::Application) {
     brand.set_hexpand(true);
     let title = gtk::Label::new(Some("Hermitix Muse 灵感抽卡"));
     title.add_css_class("topbar-title"); title.set_halign(gtk::Align::Start);
-    let subtitle = gtk::Label::new(Some("先选抽卡目的，再由服务端素材库为你的创作组合灵感"));
+    let subtitle = gtk::Label::new(Some("从服务端素材库，随机组合创作灵感"));
     subtitle.add_css_class("topbar-sub"); subtitle.set_halign(gtk::Align::Start);
     brand.append(&title); brand.append(&subtitle);
     let conn_toggle = gtk::ToggleButton::with_label("⚙ 服务连接");
@@ -172,12 +204,28 @@ pub fn build(app: &gtk::Application) {
     let token = gtk::PasswordEntry::new();
     token.set_text("muse-dev-token"); token.set_show_peek_icon(true);
     token.set_tooltip_text(Some("服务端 MUSE_API_TOKEN"));
-    let connect = gtk::Button::with_label("连接服务");
+    let connect = gtk::Button::with_label("连接服务"); connect.add_css_class("btn-soft");
     connection.append(&labeled("服务", &server)); connection.append(&labeled("令牌", &token));
     connection.append(&connect);
     conn_revealer.set_child(Some(&connection));
     root.append(&conn_revealer);
     conn_toggle.connect_toggled(move |button| conn_revealer.set_reveal_child(button.is_active()));
+
+    // 页面导航：两大一级模块各自成页；导航卡整卡即按钮（点击切换页面），色条区分模块身份。
+    let module_bar = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    module_bar.add_css_class("module-bar");
+    module_bar.set_hexpand(true);
+
+    let (nav_draw, draw_sub) = nav_card("✨", "灵感抽卡", "选分类 → 随机抽卡 → 结果与历史", "module-card--draw");
+    let (nav_manage, manage_sub) = nav_card("📚", "词条管理", "词条、分类与标签维护", "module-card--manage");
+    module_bar.append(&nav_draw); module_bar.append(&nav_manage);
+    root.append(&module_bar);
+
+    // 主页面栈：抽卡页（立即构建）+ 词条管理页（首次进入时惰性装配）。
+    let stack = gtk::Stack::new();
+    stack.set_hexpand(true); stack.set_vexpand(true);
+    stack.set_transition_type(gtk::StackTransitionType::Crossfade);
+    root.append(&stack);
 
     // 主体：左侧配置侧栏（次级区域）+ 右侧抽卡结果（视觉焦点），拖拽中缝可再分配宽度。
     let paned = gtk::Paned::new(gtk::Orientation::Horizontal);
@@ -196,28 +244,54 @@ pub fn build(app: &gtk::Application) {
     let config_body = gtk::Box::new(gtk::Orientation::Vertical, 10);
     config_body.set_margin_top(4); config_body.set_margin_end(4);
 
-    // 抽卡目的：五个场景预设压缩为 chips，说明文字移入 tooltip。
-    let purpose_label = gtk::Label::new(Some("抽卡目的（一键带入推荐组合）"));
+    // 分区标题：灵感抽卡模块 · 抽卡设置（左侧栏）。
+    let config_section = gtk::Label::new(Some("抽卡设置"));
+    config_section.add_css_class("section-title"); config_section.set_halign(gtk::Align::Start);
+    config_body.append(&config_section);
+
+    // 抽卡目的：chips 由服务端目的数据动态构建；「＋」展开页内配置表单（无弹窗）。
+    let purpose_head = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let purpose_label = gtk::Label::new(Some("抽卡目的"));
     purpose_label.add_css_class("config-label"); purpose_label.set_halign(gtk::Align::Start);
-    config_body.append(&purpose_label);
+    purpose_label.set_hexpand(true);
+    let purpose_add = gtk::Button::with_label("＋ 定义目的");
+    purpose_add.add_css_class("tool-btn");
+    purpose_head.append(&purpose_label); purpose_head.append(&purpose_add);
+    config_body.append(&purpose_head);
     let scene_flow = gtk::FlowBox::new();
     scene_flow.set_selection_mode(gtk::SelectionMode::None);
     scene_flow.set_max_children_per_line(2);
     scene_flow.set_column_spacing(8); scene_flow.set_row_spacing(8);
     scene_flow.add_css_class("scene-flow");
-    let mut scene_buttons: Vec<gtk::ToggleButton> = Vec::new();
-    for scene in SCENES {
-        let button = gtk::ToggleButton::with_label(&format!("{} {}", scene.icon, scene.name));
-        button.add_css_class("chip");
-        button.set_tooltip_text(Some(scene.hint));
-        button.set_hexpand(true);
-        scene_flow.insert(&button, -1);
-        scene_buttons.push(button);
-    }
     config_body.append(&scene_flow);
 
+    // 目的配置表单：名称 + 勾选词条（至少一项、不重复）+ 保存，全部页内完成。
+    let purpose_revealer = gtk::Revealer::new();
+    purpose_revealer.set_transition_type(gtk::RevealerTransitionType::SlideDown);
+    purpose_revealer.set_reveal_child(false);
+    let purpose_form = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    purpose_form.add_css_class("panel-card");
+    let purpose_name = gtk::Entry::new();
+    purpose_name.set_placeholder_text(Some("目的名称（同一用户内唯一）"));
+    purpose_name.set_hexpand(true);
+    purpose_form.append(&purpose_name);
+    let purpose_terms = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    let terms_scroll = gtk::ScrolledWindow::new();
+    terms_scroll.set_child(Some(&purpose_terms));
+    terms_scroll.set_min_content_height(150);
+    terms_scroll.set_max_content_height(240);
+    purpose_form.append(&terms_scroll);
+    let purpose_save = gtk::Button::with_label("保存目的");
+    purpose_save.add_css_class("btn-primary");
+    purpose_form.append(&purpose_save);
+    let purpose_status = gtk::Label::new(Some("勾选至少一个词条后保存；重复勾选不会生效。"));
+    purpose_status.set_wrap(true); purpose_status.set_halign(gtk::Align::Start);
+    purpose_form.append(&purpose_status);
+    purpose_revealer.set_child(Some(&purpose_form));
+    config_body.append(&purpose_revealer);
+
     // 素材分类：来自 bootstrap 的 chips。
-    let category_label = gtk::Label::new(Some("素材分类（每类各抽一张，上限以服务端为准）"));
+    let category_label = gtk::Label::new(Some("素材分类（每类各抽一张）"));
     category_label.add_css_class("config-label"); category_label.set_halign(gtk::Align::Start);
     config_body.append(&category_label);
     let category_flow = gtk::FlowBox::new();
@@ -234,7 +308,7 @@ pub fn build(app: &gtk::Application) {
     options_label.add_css_class("config-label"); options_label.set_halign(gtk::Align::Start);
     config_body.append(&options_label);
     let count = gtk::SpinButton::with_range(1.0, limits.borrow().max_count as f64, 1.0);
-    count.set_value(3.0); count.set_tooltip_text(Some("每个已选分类各抽一张，组成一轮；这里指定轮数"));
+    count.set_value(3.0); count.set_tooltip_text(Some("指定抽卡轮数"));
     let format = gtk::DropDown::from_strings(&["Markdown", "JSON", "纯文本"]);
     let seed = gtk::Entry::new();
     seed.set_placeholder_text(Some("种子：留空随机，整数可复现")); seed.set_hexpand(true);
@@ -247,26 +321,42 @@ pub fn build(app: &gtk::Application) {
     config.append(&config_scroll);
     let action_bar = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     action_bar.set_margin_top(2);
-    let random = gtk::Button::with_label("🎲 随机抽卡"); random.add_css_class("suggested-action");
-    random.set_hexpand(true); random.set_tooltip_text(Some("按当前分类与轮数立即抽卡"));
-    let draw = gtk::Button::with_label("🎯 按种子");
+    let random = gtk::Button::with_label("🎲 随机抽卡"); random.add_css_class("btn-primary");
+    random.set_hexpand(true);
+    let draw = gtk::Button::with_label("🎯 按种子"); draw.add_css_class("btn-soft");
     draw.set_hexpand(true);
     draw.set_tooltip_text(Some("用上方种子输入框中的整数复现一次抽卡"));
     for button in [&random, &draw] { action_bar.append(button); }
     config.append(&action_bar);
     paned.set_start_child(Some(&config));
 
-    // 结果区：顶部是对结果的操作工具条，中间卡片/文本双视图，底部全局状态行。
-    let result = gtk::Box::new(gtk::Orientation::Vertical, 8);
+// 视图栈：抽卡结果 / 抽卡历史，同页内切换，不弹窗。
+    let view_stack = gtk::Stack::new();
+    view_stack.set_hexpand(true); view_stack.set_vexpand(true);
+    view_stack.set_transition_type(gtk::StackTransitionType::Crossfade);
+
+    // —— 结果视图：顶部是对当前结果的操作工具条，中间卡片/文本双视图。
+    let view_result = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    let result_section = gtk::Label::new(Some("抽卡结果"));
+    result_section.add_css_class("section-title"); result_section.set_halign(gtk::Align::Start);
+    view_result.append(&result_section);
+    // 工具条收敛为「对当前抽卡结果的操作」；素材库入口统一在顶部「词条管理」导航卡，不再两处重复。
     let toolbar = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     let favorite = gtk::Button::with_label("★ 收藏"); favorite.set_sensitive(false);
-    favorite.set_tooltip_text(Some("一键收藏或取消收藏当前展示的抽卡结果"));
-    let library = gtk::Button::with_label("📚 素材库");
+    favorite.set_tooltip_text(Some("收藏 / 取消收藏当前结果"));
     let history = gtk::Button::with_label("🕘 历史");
+    history.set_tooltip_text(Some("在本页查看抽卡历史，可按仅收藏过滤并复现"));
     let copy = gtk::Button::with_label("📋 复制");
+    copy.set_tooltip_text(Some("复制「格式化输出」页的当前文本"));
+    let copy_all = gtk::Button::with_label("⧉ 复制全部卡片");
+    copy_all.set_tooltip_text(Some("复制当前全部组合卡片内容（含档案与当前状态）"));
     let export = gtk::Button::with_label("💾 导出");
-    for button in [&favorite, &library, &history, &copy, &export] { toolbar.append(button); }
-    result.append(&toolbar);
+    export.set_tooltip_text(Some("把当前格式化输出保存为文件"));
+    for button in [&favorite, &history, &copy, &copy_all, &export] {
+        button.add_css_class("tool-btn");
+        toolbar.append(button);
+    }
+    view_result.append(&toolbar);
 
     let notebook = gtk::Notebook::new(); notebook.set_hexpand(true); notebook.set_vexpand(true);
     // 结果卡片三种布局：单列（详情）/ 网格（对比浏览）/ 紧凑列表（速览）；由布局切换器实时切换。
@@ -285,67 +375,115 @@ pub fn build(app: &gtk::Application) {
     layout_label.add_css_class("dim-label"); layout_label.set_valign(gtk::Align::Center);
     let layout = gtk::DropDown::from_strings(&["单列", "网格", "紧凑列表"]);
     layout.set_selected(0); layout.set_valign(gtk::Align::Center);
-    layout.set_tooltip_text(Some("切换抽卡结果的展示布局；三种布局信息一致，仅排布不同"));
-    let copy_all = gtk::Button::with_label("⧉ 复制全部卡片");
-    copy_all.set_tooltip_text(Some("复制当前全部组合卡片内容（含档案与当前状态）"));
-    copy_all.set_valign(gtk::Align::Center);
-    layout_bar.append(&layout_label); layout_bar.append(&layout); layout_bar.append(&copy_all);
+    layout.set_tooltip_text(Some("三种布局信息一致，仅排布不同"));
+    layout_bar.append(&layout_label); layout_bar.append(&layout);
     card_page.append(&layout_bar);
     let card_scroll = scrolled(&card_area);
     card_page.append(&card_scroll);
     card_area.append(&cards);
+    // 初始空态：首次抽卡前给出明确引导，避免结果区空白虚空。
+    let empty_hint = gtk::Label::new(Some("还没有抽卡结果：在左侧选择抽卡目的或素材分类，点左下方「随机抽卡」开始。"));
+    empty_hint.add_css_class("empty-state"); empty_hint.set_wrap(true);
+    cards.append(&empty_hint);
     notebook.append_page(&card_page, Some(&gtk::Label::new(Some("灵感卡片"))));
     let output = gtk::TextView::builder().editable(false).monospace(true)
         .wrap_mode(gtk::WrapMode::WordChar).build();
     let output_scroll = scrolled(&output);
     notebook.append_page(&output_scroll, Some(&gtk::Label::new(Some("格式化输出"))));
-    result.append(&notebook);
+    view_result.append(&notebook);
+    view_stack.add_named(&view_result, Some("result"));
 
-    let status = gtk::Label::new(Some("正在连接独立 Muse 服务；分类与素材池由服务端数据库提供。"));
+    // —— 历史视图：本页内浏览全部/仅收藏历史，支持原结果查看、重抽、备注与删除（行内确认）。
+    let view_history = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    let history_header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let history_section = gtk::Label::new(Some("抽卡历史"));
+    history_section.add_css_class("section-title"); history_section.set_halign(gtk::Align::Start);
+    history_section.set_hexpand(true);
+    let history_back = gtk::Button::with_label("← 返回结果");
+    history_back.add_css_class("btn-soft"); history_back.set_valign(gtk::Align::Center);
+    history_back.set_tooltip_text(Some("返回抽卡结果视图"));
+    history_header.append(&history_section); history_header.append(&history_back);
+    view_history.append(&history_header);
+    let history_all = gtk::ToggleButton::with_label("全部历史"); history_all.add_css_class("chip");
+    let history_fav = gtk::ToggleButton::with_label("仅收藏"); history_fav.add_css_class("chip");
+    history_all.set_active(true);
+    let history_filters = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    history_filters.append(&history_all); history_filters.append(&history_fav);
+    view_history.append(&history_filters);
+    let history_list = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    let history_hint = gtk::Label::new(Some("还没有历史记录：完成抽卡后，这里会显示每次抽卡的结果。"));
+    history_hint.add_css_class("empty-state"); history_hint.set_wrap(true);
+    history_list.append(&history_hint);
+    view_history.append(&scrolled(&history_list));
+    view_stack.add_named(&view_history, Some("history"));
+
+    paned.set_end_child(Some(&view_stack));
+
+    // 抽卡页 = 配置侧栏 + 视图区 + 全局状态行。
+    let page_draw = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    page_draw.append(&paned);
+    let status = gtk::Label::new(Some("正在连接 Muse 服务；分类与素材池由服务端数据库提供。"));
     status.set_halign(gtk::Align::Start); status.set_wrap(true); status.set_xalign(0.0);
     status.add_css_class("dim-label"); status.add_css_class("result-status");
-    result.append(&status);
-    paned.set_end_child(Some(&result));
-    root.append(&paned);
+    page_draw.append(&status);
+    stack.add_named(&page_draw, Some("draw"));
+
+    // 词条管理页占位：首次从导航卡进入时惰性构建，避免启动即请求素材列表。
+    let manage_slot = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    manage_slot.set_hexpand(true); manage_slot.set_vexpand(true);
+    stack.add_named(&manage_slot, Some("manage"));
+
     window.set_child(Some(&root));
 
     let last_draw = Rc::new(RefCell::new(None));
     let scenes = Rc::new(RefCell::new(Vec::new()));
-    *scenes.borrow_mut() = scene_buttons;
     let ui = Rc::new(Ui { window: window.clone(), server, token, category_flow, categories, catalog, limits,
-        count, format, seed, status, cards, cards_grid, cards_compact, card_area, layout: layout.clone(), output, last_draw, favorite: favorite.clone(), scenes });
+        count, format, seed, status, cards, cards_grid, cards_compact, card_area, layout: layout.clone(), output, last_draw, favorite: favorite.clone(), scenes, scene_flow,
+        active_purpose_id: Rc::new(RefCell::new(None)), purpose_revealer, purpose_name, purpose_terms, purpose_status,
+        stack: stack.clone(), nav_draw: nav_draw.clone(), nav_manage: nav_manage.clone(), view_stack: view_stack.clone(),
+        history_list: history_list.clone(), history_fav_only: Rc::new(std::cell::Cell::new(false)), manage_slot: manage_slot.clone(), manage_built: Rc::new(std::cell::Cell::new(false)),
+        responsive: Responsive::start(&window) });
+    nav_draw.add_css_class("module-card--active");
+    // 响应式：按窗口宽度切换 Paned 主轴并隐藏导航副标题——宽屏左右分栏，窄屏（移动端尺寸）纵向堆叠。
+    ui.responsive.register_paned(&paned, 880, 352, 430);
+    for sub in [&draw_sub, &manage_sub] { ui.responsive.register_nav_sub(sub); }
     connect.connect_clicked({ let ui = ui.clone(); move |_| connect_service(&ui) });
-    for (index, button) in ui.scenes.borrow().iter().enumerate() {
-        button.connect_toggled({ let ui = ui.clone(); move |toggled| {
-            if toggled.is_active() {
-                for other in ui.scenes.borrow().iter() {
-                    if !std::ptr::eq(other.as_ptr(), toggled.as_ptr()) && other.is_active() { other.set_active(false); }
-                }
-                apply_scene(&ui, index);
-            } else {
-                ui.status.set_text("已回到自由组合：分类与轮数保持当前状态，可继续微调。");
-            }
-        }});
-    }
+    purpose_add.connect_clicked({ let ui = ui.clone(); move |_| {
+        let open = !ui.purpose_revealer.reveals_child();
+        ui.purpose_revealer.set_reveal_child(open);
+        if open { load_purpose_terms(&ui); }
+    }});
+    purpose_save.connect_clicked({ let ui = ui.clone(); move |_| save_purpose(&ui) });
     random.connect_clicked({ let ui = ui.clone(); move |_| draw_random(&ui) });
     draw.connect_clicked({ let ui = ui.clone(); move |_| draw_cards(&ui) });
     layout.connect_selected_notify({ let ui = ui.clone(); move |_| {
         apply_card_layout(&ui);
         if let Some(response) = ui.last_draw.borrow().clone() { render_cards(&ui, &response); }
         let name = ["单列", "网格", "紧凑列表"][ui.layout.selected().min(2) as usize];
-        ui.status.set_text(&format!("已切换到{name}布局；信息内容不变，可继续抽卡或切换其他布局。"));
+        ui.status.set_text(&format!("已切换到{name}布局；信息内容不变。"));
     }});
     copy_all.connect_clicked({ let ui = ui.clone(); move |_| {
         let Some(response) = ui.last_draw.borrow().clone() else {
-            ui.status.set_text("复制失败：还没有抽卡结果，请先完成一次抽卡。");
+            ui.status.set_text("复制失败：请先完成一次抽卡。");
             return;
         };
         let text = response.groups.iter().map(|group| group_text(&ui, group)).collect::<Vec<_>>().join("\n\n");
         copy_text(&ui, &text, "已复制全部卡片内容（含档案与当前状态）到剪贴板。");
     }});
     favorite.connect_clicked({ let ui = ui.clone(); move |_| toggle_favorite(&ui) });
-    library.connect_clicked({ let ui = ui.clone(); move |_| crate::library_window::show(&ui) });
     history.connect_clicked({ let ui = ui.clone(); move |_| show_history(&ui) });
+    history_back.connect_clicked({ let ui = ui.clone(); move |_| ui.view_stack.set_visible_child_name("result") });
+    for (button, favorite_only) in [(&history_all, false), (&history_fav, true)] {
+        let ui = ui.clone(); let all = history_all.clone(); let fav = history_fav.clone();
+        button.connect_clicked(move |_| {
+            all.set_active(!favorite_only);
+            fav.set_active(favorite_only);
+            ui.history_fav_only.set(favorite_only);
+            show_history(&ui);
+        });
+    }
+    nav_draw.connect_clicked({ let ui = ui.clone(); move |_| show_page(&ui, "draw") });
+    nav_manage.connect_clicked({ let ui = ui.clone(); move |_| show_page(&ui, "manage") });
     copy.connect_clicked({ let ui = ui.clone(); move |_| {
         let text = ui.output.buffer().text(&ui.output.buffer().start_iter(), &ui.output.buffer().end_iter(), false);
         if text.trim().is_empty() {
@@ -375,6 +513,81 @@ fn labeled<W: gtk::prelude::IsA<gtk::Widget>>(text: &str, widget: &W) -> gtk::Bo
 }
 fn scrolled<W: gtk::prelude::IsA<gtk::Widget>>(widget: &W) -> gtk::ScrolledWindow {
     gtk::ScrolledWindow::builder().hexpand(true).vexpand(true).child(widget).build()
+}
+/// 模块导航卡：整卡即按钮（点击切换到对应页面）；色条=模块身份。返回卡片与副标题（窄屏隐藏副标题）。
+fn nav_card(icon: &str, title: &str, sub: &str, identity: &str) -> (gtk::Button, gtk::Label) {
+    let card = gtk::Button::new();
+    card.add_css_class("module-card");
+    card.add_css_class(identity);
+    card.set_hexpand(true);
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    let icon_label = gtk::Label::new(Some(icon));
+    icon_label.add_css_class("module-icon"); icon_label.set_valign(gtk::Align::Center);
+    let text = gtk::Box::new(gtk::Orientation::Vertical, 1);
+    let title_label = gtk::Label::new(Some(title));
+    title_label.add_css_class("module-title"); title_label.set_halign(gtk::Align::Start);
+    let sub_label = gtk::Label::new(Some(sub));
+    sub_label.add_css_class("module-sub"); sub_label.set_halign(gtk::Align::Start);
+    text.append(&title_label); text.append(&sub_label);
+    row.append(&icon_label); row.append(&text);
+    card.set_child(Some(&row));
+    (card, sub_label)
+}
+/// 页面切换：导航卡激活态跟随；词条管理页首次进入时惰性构建，每次进入刷新分类下拉并重载列表。
+pub(crate) fn show_page(ui: &Ui, name: &str) {
+    ui.stack.set_visible_child_name(name);
+    set_nav_active(&ui.nav_draw, name == "draw");
+    set_nav_active(&ui.nav_manage, name == "manage");
+    if name == "manage" {
+        if !ui.manage_built.get() {
+            ui.manage_slot.append(&crate::library_window::build_page(ui));
+            ui.manage_built.set(true);
+        }
+        crate::library_window::refresh_page();
+    }
+}
+fn set_nav_active(card: &gtk::Button, active: bool) {
+    if active { card.add_css_class("module-card--active"); } else { card.remove_css_class("module-card--active"); }
+}
+/// 响应式布局：按窗口宽度切换 Paned 主轴并显隐导航副标题——宽屏左右分栏，窄屏（移动端尺寸）纵向堆叠。
+#[derive(Clone)]
+pub(crate) struct Responsive {
+    entries: Rc<RefCell<Vec<PanedRule>>>,
+    nav_subs: Rc<RefCell<Vec<gtk::Widget>>>,
+}
+struct PanedRule { paned: gtk::Paned, min_wide: i32, wide_position: i32, narrow_position: i32, last: gtk::Orientation }
+impl Responsive {
+    fn start(window: &gtk::ApplicationWindow) -> Self {
+        let this = Responsive { entries: Rc::new(RefCell::new(Vec::new())), nav_subs: Rc::new(RefCell::new(Vec::new())) };
+        let ticker = this.clone();
+        let window = window.clone();
+        gtk::glib::timeout_add_local(std::time::Duration::from_millis(300), move || {
+            let width = window.width();
+            if width > 0 { ticker.apply(width); }
+            gtk::glib::ControlFlow::Continue
+        });
+        this
+    }
+    pub(crate) fn register_paned(&self, paned: &gtk::Paned, min_wide: i32, wide_position: i32, narrow_position: i32) {
+        let last = paned.orientation();
+        self.entries.borrow_mut().push(PanedRule { paned: paned.clone(), min_wide, wide_position, narrow_position, last });
+    }
+    pub(crate) fn register_nav_sub(&self, widget: &impl IsA<gtk::Widget>) {
+        self.nav_subs.borrow_mut().push(widget.clone().upcast());
+    }
+    fn apply(&self, width: i32) {
+        let mut entries = self.entries.borrow_mut();
+        for rule in entries.iter_mut() {
+            let want = if width >= rule.min_wide { gtk::Orientation::Horizontal } else { gtk::Orientation::Vertical };
+            if want != rule.last {
+                rule.last = want;
+                rule.paned.set_orientation(want);
+                rule.paned.set_position(if want == gtk::Orientation::Horizontal { rule.wide_position } else { rule.narrow_position });
+            }
+        }
+        let compact = width < 720;
+        for sub in self.nav_subs.borrow().iter() { sub.set_visible(!compact); }
+    }
 }
 pub(crate) fn client(ui: &Ui) -> Result<MuseClient, String> {
     MuseClient::new(ui.server.text().to_string(), ui.token.text().to_string()).map_err(|e| e.to_string())
@@ -429,29 +642,110 @@ fn append_archives(ui: &Ui, container: &gtk::Box, item: &muse_core::Material) {
     container.append(&archive_box);
 }
 /// 应用抽卡目的预设：只联动当前素材库中存在的分类，避免服务端停用分类后预设失效。
-fn apply_scene(ui: &Ui, index: usize) {
-    let scene = &SCENES[index];
-    if scene.categories.is_empty() {
-        ui.status.set_text(&format!("自由组合：分类与轮数保持当前状态；{}。", scene.hint));
-        return;
+/// 加载服务端目的数据，动态重建 chips；点击目的即设置本次抽卡的目的条件。
+fn load_purposes(ui: &Rc<Ui>) {
+    while let Some(child) = ui.scene_flow.first_child() { ui.scene_flow.remove(&child); }
+    ui.scenes.borrow_mut().clear();
+    let client = match client(ui) { Ok(value) => value, Err(error) => { ui.status.set_text(&error); return; } };
+    run_bg(move || client.purposes(), {
+        let ui = ui.clone();
+        move |result: Result<Vec<muse_core::Purpose>, _>| match result {
+            Ok(purposes) => {
+                for purpose in purposes {
+                    let button = gtk::ToggleButton::with_label(&purpose.name);
+                    button.add_css_class("chip");
+                    button.set_hexpand(true);
+                    button.set_tooltip_text(Some(&format!("{} 个词条组合；点击后按该目的抽卡", purpose.term_ids.len())));
+                    let pid = purpose.id.clone();
+                    button.connect_toggled({
+                        let ui = ui.clone(); let name = purpose.name.clone();
+                        move |toggled| {
+                            if toggled.is_active() {
+                                for other in ui.scenes.borrow().iter() {
+                                    if !std::ptr::eq(other.as_ptr(), toggled.as_ptr()) && other.is_active() { other.set_active(false); }
+                                }
+                                *ui.active_purpose_id.borrow_mut() = Some(pid.clone());
+                                for (_, category_button) in ui.categories.borrow().iter() { category_button.set_active(false); }
+                                ui.status.set_text(&format!("已选择抽卡目的「{}」：将只从该目的的词条组合抽取。", name));
+                            } else if ui.active_purpose_id.borrow().as_deref() == Some(pid.as_str()) {
+                                *ui.active_purpose_id.borrow_mut() = None;
+                                ui.status.set_text("已取消目的：现在按分类抽卡。");
+                            }
+                        }
+                    });
+                    ui.scene_flow.insert(&button, -1);
+                    ui.scenes.borrow_mut().push(button);
+                }
+                if ui.scenes.borrow().is_empty() {
+                    let hint = gtk::Label::new(Some("暂无自定义目的；点「＋ 定义目的」创建，或直接用分类抽卡。"));
+                    hint.add_css_class("dim-label"); hint.set_wrap(true);
+                    ui.scene_flow.insert(&hint, -1);
+                }
+            }
+            Err(error) => ui.status.set_text(&format!("目的加载失败：{error}")),
+        }
+    });
+}
+
+/// 加载当前已选分类下的词条，供目的配置表单勾选（每次展开/切换分类刷新）。
+fn load_purpose_terms(ui: &Rc<Ui>) {
+    while let Some(child) = ui.purpose_terms.first_child() { ui.purpose_terms.remove(&child); }
+    let selected: Vec<String> = ui.categories.borrow().iter()
+        .filter(|(_, button)| button.is_active()).map(|(id, _)| id.clone()).collect();
+    let categories: Vec<String> = if selected.is_empty() {
+        ui.catalog.borrow().iter().take(1).map(|c| c.id.clone()).collect()
+    } else { selected };
+    if categories.is_empty() { ui.purpose_status.set_text("请先连接服务加载分类。"); return; }
+    let client = match client(ui) { Ok(value) => value, Err(error) => { ui.purpose_status.set_text(&error); return; } };
+    run_bg(move || {
+        let mut rows = Vec::new();
+        for category in categories {
+            if let Ok(items) = client.materials(&category, "", 200) {
+                for item in items { rows.push((item.id, format!("{} · {}", category, item.name))); }
+            }
+        }
+        rows
+    }, {
+        let ui = ui.clone();
+        move |rows: Vec<(String, String)>| {
+            let total = rows.len();
+            for (id, label) in rows {
+                let check = gtk::CheckButton::with_label(&label);
+                check.set_widget_name(&id);
+                ui.purpose_terms.append(&check);
+            }
+            ui.purpose_status.set_text(&format!("勾选至少一个词条后保存；共 {total} 个候选项。"));
+        }
+    });
+}
+
+/// 保存目的：收集勾选词条（顺序稳定、CheckButton 天然去重），校验后调用服务端。
+fn save_purpose(ui: &Rc<Ui>) {
+    let name = ui.purpose_name.text().trim().to_string();
+    if name.is_empty() { ui.purpose_status.set_text("目的名称不能为空。"); return; }
+    let mut ids = Vec::new();
+    let mut child = ui.purpose_terms.first_child();
+    while let Some(widget) = child {
+        if let Ok(check) = widget.clone().downcast::<gtk::CheckButton>() {
+            if check.is_active() { ids.push(check.widget_name().to_string()); }
+        }
+        child = widget.next_sibling();
     }
-    let available: Vec<String> = scene.categories.iter()
-        .filter(|id| ui.catalog.borrow().iter().any(|category| &category.id == *id))
-        .map(|id| id.to_string())
-        .collect();
-    if available.is_empty() {
-        ui.status.set_text(&format!("「{}」的分类在当前素材库中不可用，请改用自由组合并手动选择。", scene.name));
-        return;
-    }
-    for (id, button) in ui.categories.borrow().iter() {
-        button.set_active(available.contains(id));
-    }
-    if scene.rounds > 0 {
-        let max = ui.count.adjustment().upper();
-        ui.count.set_value((scene.rounds as f64).min(max));
-    }
-    ui.format.set_selected(scene.format as u32);
-    ui.status.set_text(&format!("已应用「{}」：{}。分类与轮数可继续微调。", scene.name, scene.hint));
+    if ids.is_empty() { ui.purpose_status.set_text("请至少勾选一个词条。"); return; }
+    let client = match client(ui) { Ok(value) => value, Err(error) => { ui.purpose_status.set_text(&error); return; } };
+    let input = muse_core::PurposeInput { name, description: None, enabled: true, material_ids: ids };
+    ui.purpose_status.set_text("正在保存目的…");
+    run_bg(move || client.create_purpose(&input), {
+        let ui = ui.clone();
+        move |result: Result<muse_core::Purpose, _>| match result {
+            Ok(purpose) => {
+                ui.purpose_status.set_text(&format!("目的「{}」已保存（{} 个词条）。", purpose.name, purpose.term_ids.len()));
+                ui.purpose_name.set_text("");
+                load_purposes(&ui);
+            }
+            Err(error) => ui.purpose_status.set_text(&format!("保存失败：{error}")),
+        }
+    });
 }
 /// 用 bootstrap 数据重建分类 chips 并应用业务上限。
 fn apply_bootstrap(ui: &Ui, bootstrap: &Bootstrap) {
@@ -464,6 +758,16 @@ fn apply_bootstrap(ui: &Ui, bootstrap: &Bootstrap) {
         button.add_css_class("chip");
         button.set_tooltip_text(Some(&format!("{}；内置 {}，联网缓存 {}",
             category.description, category.builtin_count, category.cached_count)));
+        button.connect_toggled({
+            let ui = ui.clone();
+            move |toggled| {
+                if toggled.is_active() && ui.active_purpose_id.borrow().is_some() {
+                    *ui.active_purpose_id.borrow_mut() = None;
+                    for other in ui.scenes.borrow().iter() { if other.is_active() { other.set_active(false); } }
+                    ui.status.set_text("已切换到按分类抽卡；如需按目的抽卡请重新选择目的。");
+                }
+            }
+        });
         ui.category_flow.insert(&button, -1);
         ui.categories.borrow_mut().push((category.id.clone(), button));
     }
@@ -475,7 +779,7 @@ fn apply_bootstrap(ui: &Ui, bootstrap: &Bootstrap) {
         max_count: max_count as u32,
     };
 }
-fn connect_service(ui: &Ui) {
+fn connect_service(ui: &Rc<Ui>) {
     let client = match client(ui) { Ok(value) => value, Err(error) => { ui.status.set_text(&error); return; } };
     ui.status.set_text("正在连接独立 Muse 服务…");
     run_bg(move || client.bootstrap(), {
@@ -484,7 +788,8 @@ fn connect_service(ui: &Ui) {
             Ok(bootstrap) => {
                 let count = bootstrap.categories.len();
                 apply_bootstrap(&ui, &bootstrap);
-                ui.status.set_text(&format!("连接成功：{} 个素材分类已就绪，在左侧选抽卡目的或分类，点左下「随机抽卡」开始。", count));
+                load_purposes(&ui);
+                ui.status.set_text(&format!("连接成功：{} 个素材分类就绪；在左侧选目的或定义新目的，点左下「随机抽卡」开始。", count));
             }
             Err(error) => ui.status.set_text(&format!("连接失败：{error}")),
         }
@@ -508,6 +813,11 @@ fn draw_cards_with_seed(ui: &Ui, replay: Option<DrawResponse>, force_random: boo
         Some(previous.seed)
     } else {
         match parse_seed(ui.seed.text().as_str()) {
+            SeedValue::Value(None) => {
+                // 「按种子」必须是真实复现请求：空种子在此入口是误操作，不得静默降级为随机抽卡。
+                ui.status.set_text("按种子抽卡需要整数种子：请先在上方种子框输入，或使用「随机抽卡」。");
+                return;
+            }
             SeedValue::Invalid => { ui.status.set_text("种子必须是带符号 64 位整数，或留空使用随机模式。"); return; }
             SeedValue::Value(value) => value,
         }
@@ -519,6 +829,7 @@ fn draw_cards_with_seed(ui: &Ui, replay: Option<DrawResponse>, force_random: boo
         online: false,
         query: None,
         seed,
+        purpose_id: ui.active_purpose_id.borrow().clone(),
     };
     let client = match client(ui) { Ok(value) => value, Err(error) => { ui.status.set_text(&error); return; } };
     let seeded_request = request.seed.is_some();

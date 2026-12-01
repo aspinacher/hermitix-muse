@@ -14,6 +14,8 @@ public final class MuseDraw {
     private String note;
     private String algorithm = "java-random-v1";
     private String catalogFingerprint = "";
+    private String purposeId;
+    private String purposeSnapshotJson;
     private LocalDateTime createdAt;
     public String getId() { return id; }
     public void setId(String value) { id = value; }
@@ -37,6 +39,10 @@ public final class MuseDraw {
     public void setAlgorithm(String value) { algorithm = value; }
     public String getCatalogFingerprint() { return catalogFingerprint; }
     public void setCatalogFingerprint(String value) { catalogFingerprint = value; }
+    public String getPurposeId() { return purposeId; }
+    public void setPurposeId(String value) { purposeId = value; }
+    public String getPurposeSnapshotJson() { return purposeSnapshotJson; }
+    public void setPurposeSnapshotJson(String value) { purposeSnapshotJson = value; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime value) { createdAt = value; }
 }

@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.hermitix.muse.mapper.MuseDrawMapper;
 import com.hermitix.muse.mapper.MuseMaterialMapper;
+import com.hermitix.muse.mapper.MusePurposeMapper;
 import com.hermitix.muse.model.MuseCategory;
 import com.hermitix.muse.model.MuseDraw;
 import com.hermitix.muse.model.MuseDrawGroup;
@@ -13,6 +14,8 @@ import com.hermitix.muse.model.MuseDrawRequest;
 import com.hermitix.muse.model.MuseDrawResult;
 import com.hermitix.muse.model.MuseMaterial;
 import com.hermitix.muse.model.MuseMaterialInput;
+import com.hermitix.muse.model.MusePurpose;
+import com.hermitix.muse.model.MusePurposeInput;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -27,6 +30,7 @@ import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -159,6 +163,147 @@ public final class MuseService implements AutoCloseable {
         }
     }
 
+    // ---- 抽卡目的与词条组合配置 ----
+
+    /** 列出当前用户的抽卡目的（含词条 ID 列表），供桌面端动态构建选择器。 */
+    public List<Map<String, Object>> purposes(String userId) {
+        String owner = normalizeUser(userId);
+        List<Map<String, Object>> result = new ArrayList<>();
+        int limit = setting("purpose.list.limit.max");
+        for (MusePurpose purpose : repository.mapper(MusePurposeMapper.class).listByOwner(owner, limit)) {
+            result.add(purposeApi(purpose));
+        }
+        return result;
+    }
+
+    public Map<String, Object> createPurpose(MusePurposeInput input, String userId) {
+        String owner = normalizeUser(userId);
+        List<String> terms = validatedTerms(input, owner);
+        String name = purposeName(input, owner, null);
+        MusePurposeMapper mapper = repository.mapper(MusePurposeMapper.class);
+        if (mapper.findByName(name, owner) != null) {
+            throw new IllegalArgumentException("抽卡目的名称已存在: " + name);
+        }
+        MusePurpose purpose = new MusePurpose();
+        purpose.setId(UUID.randomUUID().toString());
+        purpose.setOwnerUserId(owner);
+        purpose.setName(name);
+        purpose.setDescription(purposeDescription(input));
+        purpose.setEnabled(input.enabled() == null || input.enabled());
+        purpose.setCreatedAt(LocalDateTime.now());
+        purpose.setUpdatedAt(purpose.getCreatedAt());
+        try {
+            mapper.insert(purpose);
+            saveTerms(mapper, purpose.getId(), terms);
+        } catch (RuntimeException failure) {
+            if (isDuplicateKey(failure)) throw new IllegalArgumentException("抽卡目的名称已存在: " + name);
+            throw failure;
+        }
+        return purposeApi(purpose);
+    }
+
+    public Map<String, Object> updatePurpose(String id, MusePurposeInput input, String userId) {
+        String owner = normalizeUser(userId);
+        MusePurposeMapper mapper = repository.mapper(MusePurposeMapper.class);
+        MusePurpose existing = requirePurpose(id, owner);
+        List<String> terms = validatedTerms(input, owner);
+        String name = purposeName(input, owner, id);
+        MusePurpose conflict = mapper.findByName(name, owner);
+        if (conflict != null && !conflict.getId().equals(id)) {
+            throw new IllegalArgumentException("抽卡目的名称已存在: " + name);
+        }
+        existing.setName(name);
+        existing.setDescription(purposeDescription(input));
+        existing.setEnabled(input.enabled() == null || input.enabled());
+        existing.setUpdatedAt(LocalDateTime.now());
+        try {
+            if (mapper.update(existing) != 1) throw new IllegalArgumentException("抽卡目的不存在或无权修改: " + id);
+            mapper.deleteTerms(id);
+            saveTerms(mapper, id, terms);
+        } catch (RuntimeException failure) {
+            if (isDuplicateKey(failure)) throw new IllegalArgumentException("抽卡目的名称已存在: " + name);
+            throw failure;
+        }
+        return purposeApi(existing);
+    }
+
+    public void deletePurpose(String id, String userId) {
+        String owner = normalizeUser(userId);
+        requirePurpose(id, owner);
+        MusePurposeMapper mapper = repository.mapper(MusePurposeMapper.class);
+        mapper.deleteTerms(id);
+        if (mapper.deleteById(id, owner) != 1) {
+            throw new IllegalArgumentException("抽卡目的不存在或无权删除: " + id);
+        }
+    }
+
+    private MusePurpose requirePurpose(String id, String owner) {
+        if (id == null || id.isBlank()) throw new IllegalArgumentException("抽卡目的 ID 不能为空");
+        MusePurpose purpose = repository.mapper(MusePurposeMapper.class).findById(id.trim(), owner);
+        if (purpose == null) throw new IllegalArgumentException("抽卡目的不存在或无权访问: " + id);
+        return purpose;
+    }
+
+    private String purposeName(MusePurposeInput input, String owner, String selfId) {
+        if (input == null || input.name() == null || input.name().isBlank()) {
+            throw new IllegalArgumentException("抽卡目的名称不能为空");
+        }
+        String name = input.name().trim();
+        int max = setting("purpose.name.max.length");
+        if (name.length() > max) throw new IllegalArgumentException("抽卡目的名称最多 " + max + " 个字符");
+        return name;
+    }
+
+    private String purposeDescription(MusePurposeInput input) {
+        if (input == null || input.description() == null || input.description().isBlank()) return null;
+        int max = setting("purpose.description.max.length");
+        String clean = input.description().trim();
+        if (clean.length() > max) throw new IllegalArgumentException("抽卡目的说明最多 " + max + " 个字符");
+        return clean;
+    }
+
+    /** 词条组合校验：至少一个、去重、存在且当前用户可访问（内置/缓存全局，自定义按 owner 隔离）。 */
+    private List<String> validatedTerms(MusePurposeInput input, String owner) {
+        if (input == null || input.materialIds() == null || input.materialIds().isEmpty()) {
+            throw new IllegalArgumentException("抽卡目的至少要选择一个词条");
+        }
+        int max = setting("purpose.terms.max");
+        if (input.materialIds().size() > max) throw new IllegalArgumentException("单个抽卡目的最多关联 " + max + " 个词条");
+        Set<String> unique = new LinkedHashSet<>();
+        for (String id : input.materialIds()) {
+            if (id == null || id.isBlank()) throw new IllegalArgumentException("词条 ID 不能为空");
+            if (!unique.add(id.trim())) throw new IllegalArgumentException("词条不能重复选择: " + id);
+        }
+        for (String id : unique) {
+            MuseMaterial material = repository.mapper(MuseMaterialMapper.class).findById(id);
+            if (material == null || ("custom".equals(material.getSource())
+                    && !ownerUser(material.getOwnerUserId()).equals(ownerUser(owner)))) {
+                throw new IllegalArgumentException("词条不存在或无权访问: " + id);
+            }
+        }
+        return new ArrayList<>(unique);
+    }
+
+    private static String ownerUser(String value) { return value == null || value.isBlank() ? "local" : value.trim(); }
+
+    private void saveTerms(MusePurposeMapper mapper, String purposeId, List<String> terms) {
+        for (int index = 0; index < terms.size(); index++) {
+            mapper.insertTerm(purposeId, terms.get(index), index);
+        }
+    }
+
+    private Map<String, Object> purposeApi(MusePurpose purpose) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("id", purpose.getId());
+        item.put("name", purpose.getName());
+        item.put("description", purpose.getDescription());
+        item.put("enabled", purpose.isEnabled());
+        item.put("termIds", repository.mapper(MusePurposeMapper.class).listTermIds(purpose.getId()));
+        item.put("createdAt", purpose.getCreatedAt());
+        item.put("updatedAt", purpose.getUpdatedAt());
+        return item;
+    }
+
     public Map<String, Object> refresh(List<String> categoryIds, String query, int limit) {
         List<MuseCategory> categories = categoryIds == null || categoryIds.isEmpty()
                 ? catalog.categories() : validateCategories(categoryIds);
@@ -187,7 +332,41 @@ public final class MuseService implements AutoCloseable {
     public MuseDrawResult draw(MuseDrawRequest request, String userId) {
         if (request == null) throw new IllegalArgumentException("请求体不能为空");
         String owner = normalizeUser(userId);
-        List<MuseCategory> categories = validateCategories(request.categories());
+        String purposeId = request.purposeId() == null || request.purposeId().isBlank()
+                ? null : request.purposeId().trim();
+        boolean directCategories = request.categories() != null && !request.categories().isEmpty();
+        if (purposeId != null && directCategories) {
+            throw new IllegalArgumentException("抽卡目的与分类选择不能同时使用：请二选一");
+        }
+        if (purposeId == null && !directCategories) {
+            throw new IllegalArgumentException("请选择抽卡分类或指定抽卡目的");
+        }
+
+        // 目的通道：分类与候选池均来自目的的词条组合（顺序即消费顺序）。
+        MusePurpose purpose = null;
+        Map<String, List<MuseMaterial>> purposePool = new LinkedHashMap<>();
+        List<MuseCategory> categories;
+        if (purposeId != null) {
+            purpose = repository.mapper(MusePurposeMapper.class).findById(purposeId, owner);
+            if (purpose == null || !purpose.isEnabled()) {
+                throw new IllegalArgumentException("抽卡目的不存在或已停用: " + purposeId);
+            }
+            List<MuseMaterial> terms = repository.mapper(MusePurposeMapper.class).listTerms(purposeId);
+            if (terms.isEmpty()) {
+                throw new IllegalArgumentException("抽卡目的「" + purpose.getName() + "」未配置任何词条");
+            }
+            Set<String> seen = new HashSet<>();
+            for (MuseMaterial term : terms) {
+                if (!seen.add(term.getId())) {
+                    throw new IllegalArgumentException("抽卡目的包含重复词条: " + term.getId());
+                }
+                purposePool.computeIfAbsent(term.getCategory(), key -> new ArrayList<>()).add(term);
+            }
+            List<String> categoryIds = new ArrayList<>(purposePool.keySet());
+            categories = validateCategories(categoryIds);
+        } else {
+            categories = validateCategories(request.categories());
+        }
         int minCount = setting("draw.count.min");
         int maxCount = setting("draw.count.max");
         if (request.count() < minCount || request.count() > maxCount) {
@@ -208,13 +387,15 @@ public final class MuseService implements AutoCloseable {
         Map<String, List<MuseMaterial>> pools = new LinkedHashMap<>();
         Map<String, List<MuseMaterial>> selected = new LinkedHashMap<>();
         for (MuseCategory category : categories) {
-            List<MuseMaterial> pool = new ArrayList<>(allMaterials(category.id(), owner));
+            List<MuseMaterial> pool = purposePool.containsKey(category.id())
+                    ? new ArrayList<>(purposePool.get(category.id()))
+                    : new ArrayList<>(allMaterials(category.id(), owner));
             pool.sort(Comparator.comparing(MuseMaterial::getId));
-            // 预埋机制「缺失回退」：虚构分类池不足时由词库+模板生成补足；真实分类给出可读错误
-            generation.ensurePoolCapacity(category, pool, request.count());
+            // 目的通道已显式选定词条，不再触发生成回退（生成的词条不属于该目的）。
+            if (purpose == null) generation.ensurePoolCapacity(category, pool, request.count());
             if (pool.size() < request.count()) {
                 throw new IllegalArgumentException("分类「" + category.label() + "」当前只有 " + pool.size()
-                        + " 张素材，无法无重复抽取 " + request.count() + " 轮；请减少数量或开启联网补全");
+                        + " 个候选词条，无法无重复抽取 " + request.count() + " 轮；请减少数量或更换词条组合");
             }
             pools.put(category.id(), List.copyOf(pool));
             List<MuseMaterial> shuffled = new ArrayList<>(pool);
@@ -244,10 +425,19 @@ public final class MuseService implements AutoCloseable {
         history.setFavorite(false);
         history.setAlgorithm(DRAW_ALGORITHM);
         history.setCatalogFingerprint(fingerprint);
+        history.setPurposeId(purposeId);
+        if (purpose != null) {
+            Map<String, Object> snapshot = new LinkedHashMap<>();
+            snapshot.put("id", purpose.getId());
+            snapshot.put("name", purpose.getName());
+            snapshot.put("categories", categories.stream().map(MuseCategory::id).toList());
+            snapshot.put("terms", repository.mapper(MusePurposeMapper.class).listTermIds(purposeId));
+            history.setPurposeSnapshotJson(writeJson(snapshot));
+        }
         history.setCreatedAt(createdAt);
         repository.mapper(MuseDrawMapper.class).insert(history);
         return new MuseDrawResult(id, groups, format, content, List.copyOf(warnings), createdAt, seed,
-                false, null, DRAW_ALGORITHM, fingerprint);
+                false, null, DRAW_ALGORITHM, fingerprint, purposeId, history.getPurposeSnapshotJson());
     }
 
     public List<Map<String, Object>> history(String userId, int limit) { return history(userId, limit, false); }
@@ -310,6 +500,8 @@ public final class MuseService implements AutoCloseable {
         item.put("note", draw.getNote());
         item.put("algorithm", draw.getAlgorithm());
         item.put("catalogFingerprint", draw.getCatalogFingerprint());
+        item.put("purposeId", draw.getPurposeId());
+        item.put("purposeSnapshot", draw.getPurposeSnapshotJson() == null ? null : readJson(draw.getPurposeSnapshotJson()));
         item.put("createdAt", draw.getCreatedAt());
         return item;
     }

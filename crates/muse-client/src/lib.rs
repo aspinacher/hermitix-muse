@@ -1,4 +1,4 @@
-use muse_core::{Bootstrap, Category, DeleteResponse, DrawRequest, DrawResponse, HistoryPatch, Material, MaterialInput, RefreshRequest, RefreshResponse};
+use muse_core::{Bootstrap, Category, DeleteResponse, DrawRequest, DrawResponse, HistoryPatch, Material, MaterialInput, Purpose, PurposeInput, RefreshRequest, RefreshResponse};
 use reqwest::blocking::{Client, RequestBuilder};
 use reqwest::{Method, StatusCode};
 use serde::de::DeserializeOwned;
@@ -48,6 +48,17 @@ impl MuseClient {
     }
     pub fn draw(&self, request: &DrawRequest) -> Result<DrawResponse, MuseClientError> {
         self.post("/api/muse/draws", request)
+    }
+    /// 当前用户的抽卡目的（含词条组合）。
+    pub fn purposes(&self) -> Result<Vec<Purpose>, MuseClientError> { self.get("/api/muse/purposes") }
+    pub fn create_purpose(&self, input: &PurposeInput) -> Result<Purpose, MuseClientError> {
+        self.post("/api/muse/purposes", input)
+    }
+    pub fn update_purpose(&self, id: &str, input: &PurposeInput) -> Result<Purpose, MuseClientError> {
+        self.put(&format!("/api/muse/purposes/{id}"), input)
+    }
+    pub fn delete_purpose(&self, id: &str) -> Result<DeleteResponse, MuseClientError> {
+        self.delete(&format!("/api/muse/purposes/{id}"))
     }
     pub fn refresh(&self, request: &RefreshRequest) -> Result<RefreshResponse, MuseClientError> {
         self.post("/api/muse/materials/refresh", request)
@@ -160,7 +171,7 @@ mod tests {
         let client = MuseClient::new(format!("http://127.0.0.1:{port}/"), "token").unwrap();
         let response = client.draw(&DrawRequest {
             categories: vec!["character".into()], count: 1, format: OutputFormat::Json,
-            online: false, query: None, seed: Some(42),
+            online: false, query: None, seed: Some(42), purpose_id: None,
         }).unwrap();
         assert_eq!(response.seed, 42);
         assert_eq!(response.id, "d1");

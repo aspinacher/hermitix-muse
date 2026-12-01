@@ -148,6 +148,33 @@ try {
     if ($onlineOnly[0].summary -match 'searchmatch') { throw 'Online summary contains search markup' }
     $onlineStatus = 'passed'
     }
+    # 抽卡目的通道：创建目的 -> 按目的抽卡 -> 结果仅来自该目的的词条组合；互斥与空组合必须被拒绝。
+    $purposeItems = Invoke-Api -Path '/api/muse/materials?category=character&limit=5'
+    $purposeTermIds = @($purposeItems.data | Select-Object -First 3 | ForEach-Object { $_.id })
+    if ($purposeTermIds.Count -ne 3) { throw 'Need 3 builtin character terms for purpose e2e' }
+    $purposePayload = @{ name = 'e2e-purpose'; description = 'e2e'; enabled = $true; materialIds = $purposeTermIds } | ConvertTo-Json -Compress
+    $purpose = Invoke-Api -Method POST -Path '/api/muse/purposes' -Body $purposePayload
+    if ([string]::IsNullOrEmpty($purpose.data.id)) { throw 'Purpose create failed' }
+    $purposeDrawBody = @{ purposeId = $purpose.data.id; count = 2; format = 'json' } | ConvertTo-Json -Compress
+    $purposeDraw = Invoke-Api -Method POST -Path '/api/muse/draws' -Body $purposeDrawBody
+    if ($purposeDraw.data.groups.Count -ne 2) { throw 'Purpose draw group count mismatch' }
+    foreach ($item in $purposeDraw.data.groups.items) {
+        if ($purposeTermIds -notcontains $item.id) { throw "Purpose draw returned item outside composition: $($item.id)" }
+    }
+    if ($purposeDraw.data.purposeId -ne $purpose.data.id) { throw 'Purpose not recorded on draw result' }
+    $mixedRejected = $false
+    try {
+        $mixed = @{ purposeId = $purpose.data.id; categories = @('character'); count = 1; format = 'json' } | ConvertTo-Json -Compress
+        Invoke-Api -Method POST -Path '/api/muse/draws' -Body $mixed | Out-Null
+    } catch { $mixedRejected = $true }
+    if (-not $mixedRejected) { throw 'purposeId + categories must be rejected' }
+    $emptyRejected = $false
+    try {
+        $empty = @{ name = 'e2e-empty'; materialIds = @() } | ConvertTo-Json -Compress
+        Invoke-Api -Method POST -Path '/api/muse/purposes' -Body $empty | Out-Null
+    } catch { $emptyRejected = $true }
+    if (-not $emptyRejected) { throw 'Purpose with zero terms must be rejected' }
+
     $report = [ordered]@{
         status = 'passed'
         scope = $scope
@@ -172,6 +199,7 @@ try {
         algorithm = $first.data.algorithm
         fingerprintMatched = ($first.data.catalogFingerprint -eq $second.data.catalogFingerprint)
         customCrud = $true
+        purposeChannel = 'passed'
         favoriteFilter = $true
         originalReadWithoutDuplicate = $true
         startedAt = $startedAt.ToString('o')
