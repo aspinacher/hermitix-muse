@@ -1,4 +1,4 @@
-use muse_core::{Bootstrap, Category, DeleteResponse, DrawRequest, DrawResponse, HistoryPatch, Material, MaterialInput, Preference, PreferenceInput, Project, ProjectInput, Purpose, PurposeInput, RefreshRequest, RefreshResponse, Tag, TagInput};
+use muse_core::{Bootstrap, Category, DeleteResponse, DrawRequest, DrawResponse, HistoryPatch, Material, MaterialInput, MaterialPage, Preference, PreferenceInput, Project, ProjectInput, Purpose, PurposeInput, RefreshRequest, RefreshResponse, Tag, TagInput};
 use reqwest::blocking::{Client, RequestBuilder};
 use reqwest::{Method, StatusCode};
 use serde::de::DeserializeOwned;
@@ -41,11 +41,23 @@ impl MuseClient {
     pub fn bootstrap(&self) -> Result<Bootstrap, MuseClientError> {
         self.get("/api/muse/bootstrap")
     }
-    pub fn materials(&self, category: &str, query: &str, limit: u32) -> Result<Vec<Material>, MuseClientError> {
-        let path = format!("/api/muse/materials?category={}&q={}&limit={}",
-            url_component(category), url_component(query), limit.clamp(1, 200));
-        self.get(&path)
-    }
+    /// 词条管理分页检索（V12）：category/keyword/status 传 None 表示不筛；sort 白名单 recent|name；size=0 取服务端设置默认。
+pub fn materials_page(&self, category: Option<&str>, keyword: Option<&str>, status: Option<&str>,
+                      sort: &str, page: u32, size: u32) -> Result<MaterialPage, MuseClientError> {
+    let mut query: Vec<String> = Vec::new();
+    if let Some(category) = category { query.push(format!("category={}", url_component(category))); }
+    if let Some(keyword) = keyword { query.push(format!("q={}", url_component(keyword))); }
+    if let Some(status) = status { query.push(format!("status={}", url_component(status))); }
+    query.push(format!("sort={}", url_component(sort)));
+    query.push(format!("page={}", page.max(1)));
+    query.push(format!("size={}", size));
+    self.get(&format!("/api/muse/materials?{}", query.join("&")))
+}
+/// 词条状态切换（V12）：enable=启用 / disable=停用；对所有来源词条开放（管理操作）。
+pub fn set_material_status(&self, id: &str, enable: bool) -> Result<Material, MuseClientError> {
+    let action = if enable { "enable" } else { "disable" };
+    self.post(&format!("/api/muse/materials/{id}?action={action}"), &serde_json::json!({}))
+}
     pub fn draw(&self, request: &DrawRequest) -> Result<DrawResponse, MuseClientError> {
         self.post("/api/muse/draws", request)
     }

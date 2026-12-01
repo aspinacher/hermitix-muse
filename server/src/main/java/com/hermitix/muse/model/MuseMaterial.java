@@ -13,6 +13,8 @@ public final class MuseMaterial {
     private String source;
     private String sourceUrl;
     private String tags;
+    /** 词条状态（V12）：ENABLED=可参与抽卡池；DISABLED=停用（装载过滤，内容仍可查看）。对所有来源词条开放切换。 */
+    private String status = "ENABLED";
     private String ownerUserId = "";
     private String seedBatch;
     private String appearance;
@@ -39,6 +41,8 @@ public final class MuseMaterial {
     public void setSourceUrl(String value) { sourceUrl = value; }
     @JsonIgnore public String getTags() { return tags; }
     @JsonIgnore public void setTags(String value) { tags = value; }
+    public String getStatus() { return status; }
+    public void setStatus(String value) { status = value; }
     @JsonProperty("tags") public List<String> getTagList() {
         if (tags == null || tags.isBlank()) return List.of();
         return java.util.Arrays.stream(tags.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
@@ -74,7 +78,8 @@ public final class MuseMaterial {
         return java.util.Objects.equals(id, material.id) && java.util.Objects.equals(category, material.category)
                 && java.util.Objects.equals(name, material.name) && java.util.Objects.equals(summary, material.summary)
                 && java.util.Objects.equals(source, material.source) && java.util.Objects.equals(sourceUrl, material.sourceUrl)
-                && java.util.Objects.equals(tags, material.tags) && java.util.Objects.equals(ownerUserId, material.ownerUserId)
+                && java.util.Objects.equals(tags, material.tags) && java.util.Objects.equals(status, material.status)
+                && java.util.Objects.equals(ownerUserId, material.ownerUserId)
                 && java.util.Objects.equals(seedBatch, material.seedBatch)
                 && java.util.Objects.equals(appearance, material.appearance) && java.util.Objects.equals(personality, material.personality)
                 && java.util.Objects.equals(background, material.background) && java.util.Objects.equals(abilities, material.abilities)
@@ -83,7 +88,7 @@ public final class MuseMaterial {
                 && java.util.Objects.equals(createdAt, material.createdAt) && java.util.Objects.equals(updatedAt, material.updatedAt);
     }
     @Override public int hashCode() {
-        return java.util.Objects.hash(id, category, name, summary, source, sourceUrl, tags, ownerUserId,
+        return java.util.Objects.hash(id, category, name, summary, source, sourceUrl, tags, status, ownerUserId,
                 seedBatch, appearance, personality, background, abilities, habits, relations, currentStatus, createdAt, updatedAt);
     }
 }

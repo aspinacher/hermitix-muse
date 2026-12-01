@@ -1,70 +1,120 @@
 use crate::run_bg;
-use crate::ui::{client, Ui};
+use crate::ui::{append_log, archive_fields, category_display, client, set_bar_status, LogLevel, Ui};
 use gtk::prelude::*;
-use muse_core::{Material, MaterialInput};
-use std::cell::RefCell;
+use muse_core::{Material, MaterialInput, MaterialPage};
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+/// 卡片视图每行列数：固定 3 列均匀网格（set_column_homogeneous，避免 FlowBox 列宽抖动）。
+const CARDS_PER_ROW: i32 = 3;
+
+/// 词条管理页状态：筛选与分页参数常驻控件（切换布局不重建、不重查），
+/// `current` 为当前页数据快照，三种布局（列表/卡片/表格）共用同一份数据渲染。
 #[derive(Clone)]
 struct LibraryUi {
     root: Ui,
-    category: gtk::DropDown,
+    category: gtk::DropDown,      // 0 = 全部分类；其余与 catalog 一一对应
+    status_filter: gtk::DropDown, // 全部 / 启用 / 停用
+    sort: gtk::DropDown,          // 最新优先 / 名称升序
     search: gtk::Entry,
-    list: gtk::Box,
+    size: gtk::DropDown,          // 每页条数（选项来自 bootstrap 的 materials.page.size.*）
+    list: gtk::Box,               // 列表视图容器（置于 ScrolledWindow 内）
+    cards: gtk::Grid,             // 卡片视图容器（3 列均匀网格）
+    table: gtk::Box,              // 表格视图容器（表头独立常驻，仅数据行刷新）
+    page_prev: gtk::Button,
+    page_next: gtk::Button,
+    page_info: gtk::Label,
     name: gtk::Entry,
     summary: gtk::TextView,
     tags: gtk::Entry,
-    /// 档案输入行（field_key, label, Entry)：标题与顺序随所选分类、来自服务端 category_fields 下发，
-    /// 切换分类时整组重建；读写按 field_key 索引，不依赖行位置。
     archive_box: gtk::Box,
     archives: Rc<RefCell<Vec<(String, String, gtk::Entry)>>>,
-    selected: Rc<RefCell<Option<String>>>,
-    /// 已应用过的分类下拉标签：与 catalog 一致时跳过重建，避免 set_model 触发多余的选中通知。
-    catalog_labels: Rc<RefCell<Vec<String>>>,
+    confirm: gtk::Box,
     status: gtk::Label,
+    feedback: gtk::Label,
+    selected: Rc<RefCell<Option<String>>>,
+    current: Rc<RefCell<Vec<Material>>>,
+    page: Rc<Cell<u32>>,
+    total: Rc<Cell<u64>>,
+    size_options: Rc<RefCell<Vec<u32>>>,
+    catalog_labels: Rc<RefCell<Vec<String>>>,
 }
 
 thread_local! {
-    /// 词条管理页实例：页面常驻主页面栈，进入页面时刷新（重建分类下拉 + 重载列表）。
+    /// 词条管理页实例：页面常驻主页面栈，进入页面时刷新（重建分类下拉 + 重载当前页）。
     static ACTIVE_PAGE: RefCell<Option<LibraryUi>> = const { RefCell::new(None) };
 }
 
-/// 构建词条管理页（词条管理模块的完整内容区）：检索 + 素材列表 + 自定义表单，全部页内完成、无弹窗。
-/// 宽屏为「列表 | 表单」双栏，窄屏自动纵向堆叠（由 Responsive 按窗口宽度驱动）。
+/// 构建词条管理页：筛选（分类/状态/排序/关键词/每页）→ 三布局视图 → 分页 → 自定义表单与删除确认。
+/// 三布局共用同一份当前页数据，切换布局只重排不重查，筛选与排序状态完整保留。
 pub(crate) fn build_page(root: &Ui) -> gtk::Box {
     let page = gtk::Box::new(gtk::Orientation::Vertical, 8);
 
     let header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let header_title = gtk::Label::new(Some("素材库"));
+    let header_title = gtk::Label::new(Some("词条管理"));
     header_title.add_css_class("section-title"); header_title.set_halign(gtk::Align::Start);
-    let header_sub = gtk::Label::new(Some("内置 / 联网 / 自定义；仅自定义素材可编辑或删除"));
+    let header_sub = gtk::Label::new(Some("内置 / 联网 / 自定义词条：检索、筛选、分页浏览、状态切换与详情查看；仅自定义可编辑或删除"));
     header_sub.add_css_class("dim-label"); header_sub.set_valign(gtk::Align::Center);
-    header_sub.set_hexpand(true);
+    header_sub.set_hexpand(true); header_sub.set_wrap(true);
     header.append(&header_title); header.append(&header_sub);
     page.append(&header);
 
     let filters = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let category = gtk::DropDown::from_strings(&["（等待连接服务）"]);
+    category.set_tooltip_text(Some("按分类筛选；「全部分类」浏览全部"));
+    let status_filter = gtk::DropDown::from_strings(&["全部状态", "启用中", "已停用"]);
+    status_filter.set_tooltip_text(Some("停用词条不参与抽卡，但可在此管理与恢复"));
+    let sort = gtk::DropDown::from_strings(&["最新优先", "名称升序"]);
+    sort.set_tooltip_text(Some("排序方式；切换布局后保持"));
     let search = gtk::Entry::new();
     search.set_placeholder_text(Some("搜索名称、描述或标签")); search.set_hexpand(true);
     let search_button = gtk::Button::with_label("检索"); search_button.add_css_class("btn-soft");
-    filters.append(&category); filters.append(&search); filters.append(&search_button);
+    let size = gtk::DropDown::from_strings(&["每页 20 条"]);
+    size.set_tooltip_text(Some("每页条数；上限来自服务端设置 materials.page.size.max"));
+    filters.append(&category); filters.append(&status_filter); filters.append(&sort);
+    filters.append(&search); filters.append(&search_button); filters.append(&size);
     page.append(&filters);
 
-    // 列表 | 表单：宽屏双栏、窄屏堆叠（双栏阈值 960，宽于抽卡页的 880）。
-    let paned = gtk::Paned::new(gtk::Orientation::Horizontal);
-    paned.set_hexpand(true); paned.set_vexpand(true);
-    paned.set_position(460);
-    paned.set_shrink_start_child(false);
-    root.responsive.register_paned(&paned, 960, 460, 380);
-
+    // 三布局切换：StackSwitcher 驱动可见子页；三视图各自渲染 current 快照，数据一致。
+    let view_stack = gtk::Stack::new();
+    view_stack.set_hexpand(true); view_stack.set_vexpand(true);
+    view_stack.set_transition_type(gtk::StackTransitionType::Crossfade);
     let list = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    let list_panel = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    let list_title = gtk::Label::new(Some("素材列表"));
-    list_title.add_css_class("config-label"); list_title.set_halign(gtk::Align::Start);
-    list_panel.append(&list_title);
-    list_panel.append(&scrolled(&list, true));
-    paned.set_start_child(Some(&list_panel));
+    set_margins(&list, 4);
+    view_stack.add_titled(&scrolled(&list, true), Some("list"), "列表视图");
+    let cards = gtk::Grid::new();
+    cards.set_column_homogeneous(true); cards.set_row_spacing(8); cards.set_column_spacing(8);
+    view_stack.add_titled(&scrolled(&cards, true), Some("cards"), "卡片视图");
+    let table_head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    set_margins(&table_head, 4);
+    table_head.append(&table_cell("名称", 220, true));
+    table_head.append(&table_cell("分类", 120, true));
+    table_head.append(&table_cell("来源", 80, true));
+    table_head.append(&table_cell("状态", 84, true));
+    table_head.append(&table_cell("更新时间", 150, true));
+    table_head.append(&table_cell("操作", 0, true));
+    let table = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    set_margins(&table, 4);
+    let table_wrap = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    table_wrap.append(&table_head); table_wrap.append(&scrolled(&table, true));
+    view_stack.add_titled(&table_wrap, Some("table"), "表格视图");
+    let switcher = gtk::StackSwitcher::new();
+    switcher.set_stack(Some(&view_stack)); switcher.set_halign(gtk::Align::Start);
+    let switcher_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    switcher_row.append(&switcher); switcher_row.set_hexpand(true);
+    page.append(&switcher_row);
+    page.append(&view_stack);
+
+    let pagination = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let page_prev = gtk::Button::with_label("上一页"); page_prev.add_css_class("btn-soft");
+    page_prev.set_sensitive(false);
+    let page_info = gtk::Label::new(Some("第 1 / 1 页 · 共 0 条"));
+    page_info.set_hexpand(true); page_info.set_halign(gtk::Align::Center);
+    page_info.add_css_class("dim-label");
+    let page_next = gtk::Button::with_label("下一页"); page_next.add_css_class("btn-soft");
+    page_next.set_sensitive(false);
+    pagination.append(&page_prev); pagination.append(&page_info); pagination.append(&page_next);
+    page.append(&pagination);
 
     let form = gtk::Box::new(gtk::Orientation::Vertical, 8);
     let form_title = gtk::Label::new(Some("自定义素材（描述 20～2000 字，标签最多 8 个）"));
@@ -88,135 +138,381 @@ pub(crate) fn build_page(root: &Ui) -> gtk::Box {
     let delete_button = gtk::Button::with_label("删除所选"); delete_button.add_css_class("btn-soft");
     actions.append(&new_button); actions.append(&save_button); actions.append(&delete_button);
     form.append(&actions);
-    // 行内删除确认：不用弹窗；默认隐藏，点「删除所选」后就地展开。
+    // 行内删除确认：不用系统弹窗；点「删除所选」后就地展开，二次确认后执行删除并即时刷新列表。
     let confirm = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let confirm_text = gtk::Label::new(Some("确认删除所选自定义素材？不可恢复；内置与联网素材不受影响。"));
-    confirm_text.set_halign(gtk::Align::Start); confirm_text.set_hexpand(true);
+    let confirm_text = gtk::Label::new(Some("确认删除所选自定义素材？删除不可恢复；内置与联网词条不受影响。"));
+    confirm_text.set_halign(gtk::Align::Start); confirm_text.set_hexpand(true); confirm_text.set_wrap(true);
     let confirm_yes = gtk::Button::with_label("确认删除"); confirm_yes.add_css_class("btn-soft");
     let confirm_no = gtk::Button::with_label("取消"); confirm_no.add_css_class("btn-soft");
     confirm.append(&confirm_text); confirm.append(&confirm_yes); confirm.append(&confirm_no);
     confirm.set_visible(false);
     form.append(&confirm);
-    let status = gtk::Label::new(Some("正在加载素材…"));
+    let status = gtk::Label::new(Some("正在加载词条…"));
     status.set_halign(gtk::Align::Start); status.set_wrap(true);
     form.append(&status);
-    paned.set_end_child(Some(&form));
-    page.append(&paned);
+    let feedback = gtk::Label::new(None);
+    feedback.set_halign(gtk::Align::Start); feedback.set_wrap(true); feedback.set_selectable(true);
+    form.append(&feedback);
+    page.append(&form);
 
-    let library = LibraryUi { root: root.clone(), category, search, list, name, summary, tags, archive_box,
-        archives: Rc::new(RefCell::new(Vec::new())), selected: Rc::new(RefCell::new(None)),
-        catalog_labels: Rc::new(RefCell::new(Vec::new())), status };
+    let size_options: Rc<RefCell<Vec<u32>>> = Rc::new(RefCell::new(Vec::new()));
+    let library = LibraryUi {
+        root: root.clone(), category, status_filter, sort, search, size,
+        list: list.clone(), cards: cards.clone(), table: table.clone(),
+        page_prev: page_prev.clone(), page_next: page_next.clone(), page_info, name, summary, tags, archive_box,
+        archives: Rc::new(RefCell::new(Vec::new())), confirm, status, feedback,
+        selected: Rc::new(RefCell::new(None)), current: Rc::new(RefCell::new(Vec::new())),
+        page: Rc::new(Cell::new(1)), total: Rc::new(Cell::new(0)), size_options, catalog_labels: Rc::new(RefCell::new(Vec::new())),
+    };
     rebuild_archive_rows(&library);
     ACTIVE_PAGE.with(|cell| *cell.borrow_mut() = Some(library.clone()));
     library.category.connect_selected_notify({ let library = library.clone(); move |_| {
         *library.selected.borrow_mut() = None;
         rebuild_archive_rows(&library);
+        library.page.set(1);
         load(&library);
     }});
-    search_button.connect_clicked({ let library = library.clone(); move |_| load(&library) });
-    library.search.connect_activate({ let library = library.clone(); move |_| load(&library) });
+    library.status_filter.connect_selected_notify({ let library = library.clone(); move |_| {
+        library.page.set(1); load(&library);
+    }});
+    library.sort.connect_selected_notify({ let library = library.clone(); move |_| load(&library) });
+    library.size.connect_selected_notify({ let library = library.clone(); move |_| {
+        library.page.set(1); load(&library);
+    }});
+    search_button.connect_clicked({ let library = library.clone(); move |_| {
+        library.page.set(1); load(&library);
+    }});
+    library.search.connect_activate({ let library = library.clone(); move |_| {
+        library.page.set(1); load(&library);
+    }});
     new_button.connect_clicked({ let library = library.clone(); move |_| clear_form(&library) });
     save_button.connect_clicked({ let library = library.clone(); move |_| save(&library) });
-    delete_button.connect_clicked({ let confirm = confirm.clone(); move |_| confirm.set_visible(true) });
-    confirm_no.connect_clicked({ let confirm = confirm.clone(); move |_| confirm.set_visible(false) });
-    confirm_yes.connect_clicked({ let library = library.clone(); let confirm = confirm.clone(); move |_| {
+    delete_button.connect_clicked({ let confirm = library.confirm.clone(); move |_| confirm.set_visible(true) });
+    confirm_no.connect_clicked({ let confirm = library.confirm.clone(); move |_| confirm.set_visible(false) });
+    confirm_yes.connect_clicked({ let library = library.clone(); let confirm = library.confirm.clone(); move |_| {
         let Some(id) = library.selected.borrow().clone() else {
-            library.status.set_text("请先点击一条自定义素材的「编辑」按钮，再进行删除。"); return;
+            library.status.set_text("请先点击一条自定义词条的「编辑」按钮，再进行删除。"); return;
         };
-        let client = match client(&library.root) { Ok(value) => value, Err(error) => { library.status.set_text(&error); return; } };
+        let client = match client(&library.root) { Ok(value) => value, Err(error) => { library.feedback.set_text(&format!("✘ 删除失败：{error}")); return; } };
+        library.status.set_text("正在删除所选自定义词条…");
         run_bg(move || client.delete_material(&id), {
             let library = library.clone(); let confirm = confirm.clone();
             move |result: Result<muse_core::DeleteResponse, _>| match result {
-                Ok(_) => { confirm.set_visible(false); clear_form(&library); load(&library); }
-                Err(error) => library.status.set_text(&format!("删除失败：{error}")),
+                Ok(_) => {
+                    confirm.set_visible(false);
+                    library.feedback.set_text("✔ 删除成功：列表已即时更新。");
+                    append_log(&library.root, LogLevel::Success, "自定义词条删除成功，列表已刷新");
+                    clear_form(&library);
+                    load(&library);
+                }
+                Err(error) => {
+                    library.feedback.set_text(&format!("✘ 删除失败：{error}"));
+                    append_log(&library.root, LogLevel::Error, &format!("词条删除失败：{error}"));
+                }
             }
         });
+    }});
+    page_prev.connect_clicked({ let library = library.clone(); move |_| {
+        library.page.set(library.page.get().saturating_sub(1).max(1)); load(&library);
+    }});
+    page_next.connect_clicked({ let library = library.clone(); move |_| {
+        library.page.set(library.page.get() + 1); load(&library);
     }});
     page
 }
 
-/// 每次进入词条管理页：按最新 bootstrap 重建分类下拉，并重载素材列表。
+/// 每次进入词条管理页：按最新 bootstrap 重建分类下拉与每页选项，并重载当前筛选条件的分页数据。
 pub(crate) fn refresh_page() {
     ACTIVE_PAGE.with(|cell| {
         let binding = cell.borrow();
         let Some(library) = binding.as_ref() else { return };
         refresh_categories(library);
+        refresh_size_options(library);
         load(library);
     });
 }
 
 fn load(library: &LibraryUi) {
-    let client = match client(&library.root) { Ok(value) => value, Err(error) => { library.status.set_text(&error); return; } };
-    let category = selected_category(library);
-    let query = library.search.text().to_string();
-    library.status.set_text("正在检索素材…");
-    run_bg(move || client.materials(&category, &query, 200), {
+    let client = match client(&library.root) {
+        Ok(value) => value,
+        Err(error) => { library.status.set_text(&error); library.feedback.set_text(&format!("✘ {error}")); return; }
+    };
+    let category = selected_category_filter(library);
+    let keyword = library.search.text().to_string();
+    let keyword = (!keyword.trim().is_empty()).then(|| keyword.trim().to_string());
+    let status = match library.status_filter.selected() {
+        1 => Some("ENABLED".to_string()),
+        2 => Some("DISABLED".to_string()),
+        _ => None,
+    };
+    let sort = if library.sort.selected() == 1 { "name".to_string() } else { "recent".to_string() };
+    let size = selected_size(library);
+    let page = library.page.get().max(1);
+    library.status.set_text("正在检索词条…");
+    run_bg(move || client.materials_page(category.as_deref(), keyword.as_deref(), status.as_deref(), &sort, page, size), {
         let library = library.clone();
-        move |result: Result<Vec<Material>, _>| match result {
-            Ok(items) => {
-                clear_list(&library.list);
-                if items.is_empty() { library.list.append(&gtk::Label::new(Some("没有匹配素材，可在右侧新建自定义素材。"))); }
-                for item in &items { add_material_row(&library, item.clone()); }
-                library.status.set_text(&format!("当前显示 {} 条素材；只有 custom 来源可编辑或删除。", items.len()));
+        move |result: Result<MaterialPage, _>| match result {
+            Ok(data) => {
+                *library.current.borrow_mut() = data.items.clone();
+                library.total.set(data.total);
+                library.page.set(data.page);
+                render_views(&library);
+                update_pagination(&library);
+                library.status.set_text(&format!("共 {} 条匹配；每页 {} 条；仅 custom 来源可编辑或删除。", data.total, data.size));
+                append_log(&library.root, LogLevel::Info,
+                    &format!("词条检索：匹配 {} 条（第 {} 页 / 每页 {}，分类={}，状态={}，排序={}）",
+                        data.total, data.page, data.size,
+                        selected_category_filter(&library).unwrap_or_else(|| "全部".to_string()),
+                        match library.status_filter.selected() { 1 => "启用", 2 => "停用", _ => "全部" },
+                        if library.sort.selected() == 1 { "名称" } else { "最新" }));
             }
-            Err(error) => library.status.set_text(&format!("素材加载失败：{error}")),
+            Err(error) => {
+                *library.current.borrow_mut() = Vec::new();
+                render_views(&library);
+                update_pagination(&library);
+                library.status.set_text(&format!("词条加载失败：{error}"));
+                library.feedback.set_text(&format!("✘ 检索失败：{error}"));
+                append_log(&library.root, LogLevel::Error, &format!("词条检索失败：{error}"));
+            }
         }
     });
 }
 
-fn add_material_row(library: &LibraryUi, item: Material) {
+/// 三布局同源渲染：清空三种容器后按当前页快照依次渲染；卡片视图按 CARDS_PER_ROW 列均匀铺排；
+/// 空数据显示占位（三种布局一致）。
+fn render_views(library: &LibraryUi) {
+    clear_list(&library.list);
+    clear_grid(&library.cards);
+    clear_list(&library.table);
+    let items = library.current.borrow().clone();
+    if items.is_empty() {
+        let hint = "没有匹配词条：调整筛选条件或关键词后重试；自定义词条可在下方表单新建。";
+        library.list.append(&empty_label(hint));
+        library.cards.attach(&empty_label(hint), 0, 0, 1, 1);
+        library.table.append(&empty_label(hint));
+        return;
+    }
+    for (index, item) in items.iter().enumerate() {
+        library.list.append(&render_row(library, item));
+        let card = render_card(library, item);
+        library.cards.attach(&card, index as i32 % CARDS_PER_ROW, index as i32 / CARDS_PER_ROW, 1, 1);
+        library.table.append(&render_table_row(library, item));
+    }
+}
+
+fn render_row(library: &LibraryUi, item: &Material) -> gtk::Frame {
     let frame = gtk::Frame::new(None);
     let row = gtk::Box::new(gtk::Orientation::Vertical, 4);
     set_margins(&row, 8);
-    let title = gtk::Label::new(Some(&format!("{} · {} · {}",
-        crate::ui::category_display(&library.root, &item.category), item.name, item.source)));
+    let title = gtk::Label::new(Some(&format!("{} · {}", category_display(&library.root, &item.category), item.name)));
     title.set_halign(gtk::Align::Start); title.add_css_class("heading");
+    let meta = gtk::Label::new(Some(&item_meta(item)));
+    meta.set_halign(gtk::Align::Start); meta.add_css_class("dim-label");
     let summary = gtk::Label::new(Some(&item.summary));
     summary.set_halign(gtk::Align::Start); summary.set_wrap(true); summary.set_xalign(0.0);
-    row.append(&title); row.append(&summary);
+    summary.set_max_width_chars(72);
+    row.append(&title); row.append(&meta); row.append(&summary);
+    row.append(&row_actions(library, item));
+    frame.set_child(Some(&row));
+    frame
+}
+
+fn render_card(library: &LibraryUi, item: &Material) -> gtk::Frame {
+    let frame = gtk::Frame::new(None);
+    frame.set_size_request(220, -1);
+    let card = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    set_margins(&card, 10);
+    let title = gtk::Label::new(Some(&item.name));
+    title.set_halign(gtk::Align::Start); title.add_css_class("heading"); title.set_wrap(true);
+    let meta = gtk::Label::new(Some(&item_meta(item)));
+    meta.set_halign(gtk::Align::Start); meta.add_css_class("dim-label"); meta.set_wrap(true);
+    let summary = gtk::Label::new(Some(&item.summary));
+    summary.set_halign(gtk::Align::Start); summary.set_wrap(true); summary.set_xalign(0.0);
+    summary.set_max_width_chars(40);
+    card.append(&title); card.append(&meta); card.append(&summary);
+    card.append(&row_actions(library, item));
+    frame.set_child(Some(&card));
+    frame
+}
+
+fn render_table_row(library: &LibraryUi, item: &Material) -> gtk::Box {
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    row.append(&table_cell(&item.name, 220, false));
+    row.append(&table_cell(&category_display(&library.root, &item.category), 120, false));
+    row.append(&table_cell(&source_label(&item.source), 80, false));
+    row.append(&table_cell(&status_label(item), 84, false));
+    row.append(&table_cell(&updated_label(item), 150, false));
+    let actions = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    actions.set_hexpand(true); actions.set_halign(gtk::Align::Start);
+    actions.append(&row_actions(library, item));
+    row.append(&actions);
+    row
+}
+
+/// 行内操作：详情（全部来源）/ 编辑（custom）/ 启用·停用切换（全部来源）/ 删除（custom，二次确认）。
+fn row_actions(library: &LibraryUi, item: &Material) -> gtk::Box {
+    let actions = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    actions.set_halign(gtk::Align::Start);
+    let detail = gtk::Button::with_label("详情"); detail.add_css_class("tool-btn");
+    detail.set_tooltip_text(Some("查看词条完整信息与档案"));
+    detail.connect_clicked({ let root = library.root.clone(); let item = item.clone(); move |_| show_detail(&root, &item) });
+    actions.append(&detail);
     if item.source == "custom" {
-        let edit = gtk::Button::with_label("编辑");
-        edit.set_halign(gtk::Align::Start); edit.add_css_class("btn-soft");
+        let edit = gtk::Button::with_label("编辑"); edit.add_css_class("tool-btn");
         edit.connect_clicked({
             let library = library.clone(); let item = item.clone();
+            move |_| fill_form(&library, &item)
+        });
+        actions.append(&edit);
+    }
+    let enable = item.status != "DISABLED";
+    let toggle = gtk::Button::with_label(if enable { "停用" } else { "启用" });
+    toggle.add_css_class("tool-btn");
+    toggle.set_tooltip_text(Some(if enable { "停用后该词条不再参与抽卡，可随时重新启用" } else { "重新启用后该词条回到抽卡池" }));
+    toggle.connect_clicked({
+        let library = library.clone(); let id = item.id.clone(); let name = item.name.clone();
+        move |_| {
+            let id = id.clone();
+            let client = match client(&library.root) {
+                Ok(value) => value,
+                Err(error) => { library.feedback.set_text(&format!("✘ {error}")); return; }
+            };
+            library.status.set_text(&format!("正在{}「{}」…", if enable { "停用" } else { "启用" }, name));
+            run_bg(move || client.set_material_status(&id, !enable), {
+                let library = library.clone(); let name = name.clone();
+                move |result: Result<Material, _>| match result {
+                    Ok(updated) => {
+                        let stopped = updated.status == "DISABLED";
+                        library.feedback.set_text(&format!(
+                            "✔ 已{}「{}」：{}。", if stopped { "停用" } else { "启用" }, name,
+                            if stopped { "该词条不再参与抽卡" } else { "该词条已回到抽卡池" }));
+                        set_bar_status(&library.root, &format!("词条{}：{name}", if stopped { "停用" } else { "启用" }));
+                        append_log(&library.root, if stopped { LogLevel::Warn } else { LogLevel::Success },
+                            &format!("词条{}：{name}", if stopped { "停用" } else { "启用" }));
+                        load(&library);
+                    }
+                    Err(error) => {
+                        library.feedback.set_text(&format!("✘ {}失败：{error}", if enable { "停用" } else { "启用" }));
+                        append_log(&library.root, LogLevel::Error, &format!("词条状态切换失败：{error}"));
+                    }
+                }
+            });
+        }
+    });
+    actions.append(&toggle);
+    if item.source == "custom" {
+        let delete = gtk::Button::with_label("删除"); delete.add_css_class("tool-btn");
+        delete.connect_clicked({
+            let library = library.clone(); let item = item.clone();
             move |_| {
-                set_category(&library, &item.category);
                 *library.selected.borrow_mut() = Some(item.id.clone());
-                library.name.set_text(&item.name);
-                library.summary.buffer().set_text(&item.summary);
-                library.tags.set_text(&item.tags.join(","));
-                set_archive_text(&library, "appearance", &item.appearance);
-                set_archive_text(&library, "personality", &item.personality);
-                set_archive_text(&library, "background", &item.background);
-                set_archive_text(&library, "abilities", &item.abilities);
-                set_archive_text(&library, "habits", &item.habits);
-                set_archive_text(&library, "relations", &item.relations);
-                set_archive_text(&library, "current_status", &item.current_status);
-                library.status.set_text("正在编辑自定义素材；保存将更新原记录。");
+                library.confirm.set_visible(true);
+                library.status.set_text(&format!("已选中「{}」，请在下方确认删除。", item.name));
             }
         });
-        row.append(&edit);
+        actions.append(&delete);
     }
-    frame.set_child(Some(&row)); library.list.append(&frame);
+    actions
+}
+
+/// 详情弹窗（非模态、跟随主窗口）：完整档案 + 来源/状态/时间，文本可选中复制。
+fn show_detail(root: &Ui, item: &Material) {
+    let dialog = gtk::Window::new();
+    dialog.set_title(Some(&format!("词条详情 · {}", item.name)));
+    dialog.set_default_size(560, 540);
+    dialog.set_transient_for(Some(&root.window));
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    set_margins(&content, 12);
+    let mut text = String::new();
+    text.push_str(&format!("名称：{}\n", item.name));
+    text.push_str(&format!("分类：{}\n", category_display(root, &item.category)));
+    text.push_str(&format!("来源：{}\n", source_label(&item.source)));
+    text.push_str(&format!("状态：{}\n", status_label(item)));
+    if !item.tags.is_empty() { text.push_str(&format!("标签：{}\n", item.tags.join("、"))); }
+    if let Some(owner) = &item.owner_user_id { if !owner.is_empty() { text.push_str(&format!("所有者：{}\n", owner)); } }
+    if let Some(batch) = &item.seed_batch { if !batch.is_empty() { text.push_str(&format!("预埋批次：{}\n", batch)); } }
+    if let Some(updated) = &item.updated_at { text.push_str(&format!("更新时间：{}\n", updated.replace('T', " ").trim_end_matches('Z').chars().take(19).collect::<String>())); }
+    text.push_str(&format!("\n描述：\n{}\n", item.summary));
+    for (field_key, label) in archive_fields(root, &item.category) {
+        let value = match field_key.as_str() {
+            "appearance" => &item.appearance,
+            "personality" => &item.personality,
+            "background" => &item.background,
+            "abilities" => &item.abilities,
+            "habits" => &item.habits,
+            "relations" => &item.relations,
+            "current_status" => &item.current_status,
+            _ => &None,
+        };
+        match value {
+            Some(value) if !value.trim().is_empty() => text.push_str(&format!("\n{}：\n{}\n", label, value.trim())),
+            _ => text.push_str(&format!("\n{}：未提供\n", label)),
+        }
+    }
+    let label = gtk::Label::new(Some(&text));
+    label.set_wrap(true); label.set_xalign(0.0); label.set_yalign(0.0); label.set_selectable(true);
+    let scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .vexpand(true).child(&label).build();
+    content.append(&scroll);
+    let close = gtk::Button::with_label("关闭"); close.add_css_class("btn-soft");
+    close.connect_clicked({ let dialog = dialog.clone(); move |_| dialog.close() });
+    let footer = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    footer.set_halign(gtk::Align::End); footer.append(&close);
+    content.append(&footer);
+    dialog.set_child(Some(&content));
+    dialog.present();
+}
+
+fn fill_form(library: &LibraryUi, item: &Material) {
+    set_category(library, &item.category);
+    *library.selected.borrow_mut() = Some(item.id.clone());
+    library.name.set_text(&item.name);
+    library.summary.buffer().set_text(&item.summary);
+    library.tags.set_text(&item.tags.join(","));
+    set_archive_text(library, "appearance", &item.appearance);
+    set_archive_text(library, "personality", &item.personality);
+    set_archive_text(library, "background", &item.background);
+    set_archive_text(library, "abilities", &item.abilities);
+    set_archive_text(library, "habits", &item.habits);
+    set_archive_text(library, "relations", &item.relations);
+    set_archive_text(library, "current_status", &item.current_status);
+    library.confirm.set_visible(false);
+    library.status.set_text(&format!("正在编辑「{}」：保存将更新原记录。", item.name));
 }
 
 fn save(library: &LibraryUi) {
     let input = input_from(library);
     if input.name.trim().is_empty() || input.summary.trim().is_empty() {
-        library.status.set_text("名称和描述不能为空；描述需为 20～2000 字。"); return;
+        library.status.set_text("名称和描述不能为空；描述需为 20～2000 字。");
+        library.feedback.set_text("✘ 保存失败：名称和描述不能为空。");
+        return;
     }
-    let client = match client(&library.root) { Ok(value) => value, Err(error) => { library.status.set_text(&error); return; } };
+    let client = match client(&library.root) {
+        Ok(value) => value,
+        Err(error) => { library.feedback.set_text(&format!("✘ 保存失败：{error}")); return; }
+    };
     let selected = library.selected.borrow().clone();
     let updating = selected.is_some();
-    library.status.set_text(if updating { "正在更新自定义素材…" } else { "正在创建自定义素材…" });
+    let label = input.name.clone();
+    library.status.set_text(if updating { "正在更新自定义词条…" } else { "正在创建自定义词条…" });
     run_bg(move || match selected {
         Some(id) => client.update_material(&id, &input),
         None => client.create_material(&input),
     }, {
         let library = library.clone();
         move |result: Result<Material, _>| match result {
-            Ok(_) => { clear_form(&library); load(&library); }
-            Err(error) => library.status.set_text(&format!("保存失败：{error}")),
+            Ok(_) => {
+                library.feedback.set_text(&format!("✔ {}成功：「{}」。", if updating { "更新" } else { "新建" }, label));
+                append_log(&library.root, LogLevel::Success, &format!("自定义词条{}：{}", if updating { "更新" } else { "新建" }, label));
+                clear_form(&library);
+                load(&library);
+            }
+            Err(error) => {
+                library.feedback.set_text(&format!("✘ 保存失败：{error}"));
+                library.status.set_text(&format!("保存失败：{error}"));
+                append_log(&library.root, LogLevel::Error, &format!("词条保存失败：{error}"));
+            }
         }
     });
 }
@@ -229,13 +525,13 @@ fn input_from(library: &LibraryUi) -> MaterialInput {
         name: library.name.text().trim().to_string(),
         summary: summary.text(&summary.start_iter(), &summary.end_iter(), false).trim().to_string(),
         tags: tags.split(',').map(str::trim).filter(|tag| !tag.is_empty()).map(str::to_string).collect(),
-        appearance: archive_text(&library, "appearance"),
-        personality: archive_text(&library, "personality"),
-        background: archive_text(&library, "background"),
-        abilities: archive_text(&library, "abilities"),
-        habits: archive_text(&library, "habits"),
-        relations: archive_text(&library, "relations"),
-        current_status: archive_text(&library, "current_status"),
+        appearance: archive_text(library, "appearance"),
+        personality: archive_text(library, "personality"),
+        background: archive_text(library, "background"),
+        abilities: archive_text(library, "abilities"),
+        habits: archive_text(library, "habits"),
+        relations: archive_text(library, "relations"),
+        current_status: archive_text(library, "current_status"),
     }
 }
 /// 按当前所选分类重建档案输入行：标题与顺序来自服务端 category_fields（ui::archive_fields），
@@ -244,8 +540,8 @@ fn input_from(library: &LibraryUi) -> MaterialInput {
 fn rebuild_archive_rows(library: &LibraryUi) {
     while let Some(child) = library.archive_box.first_child() { library.archive_box.remove(&child); }
     let mut rows: Vec<(String, String, gtk::Entry)> = Vec::new();
-    let category_id = selected_category(library);
-    for (field_key, label) in crate::ui::archive_fields(&library.root, &category_id) {
+    let category_id = selected_category_filter(library).unwrap_or_default();
+    for (field_key, label) in archive_fields(&library.root, &category_id) {
         let hint = if field_key == "current_status" { "当前状态 / 现状（留空即未提供）" } else { label.as_str() };
         rows.push((field_key, label.clone(), archive_entry_row(library, &label, hint)));
     }
@@ -275,30 +571,101 @@ fn clear_form(library: &LibraryUi) {
     *library.selected.borrow_mut() = None;
     library.name.set_text(""); library.summary.buffer().set_text(""); library.tags.set_text("");
     for (_, _, entry) in library.archives.borrow().iter() { entry.set_text(""); }
-    library.status.set_text("已清空表单，将创建新素材。");
+    library.confirm.set_visible(false);
+    library.status.set_text("已清空表单，将创建新词条。");
 }
-/// 分类下拉与 catalog 顺序一一对应；catalog 为空（未连接）时下拉保持占位，由服务端返回全部素材。
+/// 分类筛选值：下拉第 0 项 = 全部分类（None）；其余与 bootstrap catalog 一一对应。
+fn selected_category_filter(library: &LibraryUi) -> Option<String> {
+    let index = library.category.selected() as usize;
+    if index == 0 { return None; }
+    library.root.catalog.borrow().get(index - 1).map(|category| category.id.clone())
+}
+/// 表单落库分类：未连接/「全部分类」时退回 catalog 首项，避免空分类写入。
 fn selected_category(library: &LibraryUi) -> String {
-    let catalog = library.root.catalog.borrow();
-    catalog.get(library.category.selected() as usize)
-        .map(|category| category.id.clone())
-        .unwrap_or_default()
+    selected_category_filter(library).unwrap_or_else(|| {
+        library.root.catalog.borrow().first().map(|category| category.id.clone()).unwrap_or_default()
+    })
 }
-/// 用最新 bootstrap 的分类重建下拉模型；标签集合未变化时跳过，避免 set_model 触发多余的选中通知。
+fn set_category(library: &LibraryUi, id: &str) {
+    if let Some(index) = library.root.catalog.borrow().iter().position(|category| category.id == id) {
+        library.category.set_selected(index as u32 + 1);
+    }
+}
+/// 用最新 bootstrap 的分类重建下拉模型（首项固定「全部分类」）；标签集合未变化时跳过。
 fn refresh_categories(library: &LibraryUi) {
     let labels: Vec<String> = {
         let catalog = library.root.catalog.borrow();
         catalog.iter().map(|category| format!("{} {}", category.icon, category.label)).collect()
     };
-    if labels.is_empty() || *library.catalog_labels.borrow() == labels { return; }
-    *library.catalog_labels.borrow_mut() = labels.clone();
-    let model = gtk::StringList::new(&labels.iter().map(String::as_str).collect::<Vec<_>>());
+    if labels.is_empty() { return; }
+    let mut all = vec!["全部分类".to_string()];
+    all.extend(labels);
+    if *library.catalog_labels.borrow() == all { return; }
+    *library.catalog_labels.borrow_mut() = all.clone();
+    let model = gtk::StringList::new(&all.iter().map(String::as_str).collect::<Vec<_>>());
     library.category.set_model(Some(&model));
+    library.category.set_selected(0);
 }
-fn set_category(library: &LibraryUi, id: &str) {
-    if let Some(index) = library.root.catalog.borrow().iter().position(|category| category.id == id) {
-        library.category.set_selected(index as u32);
+/// 每页条数选项：默认值（设置 materials.page.size.default）+ 常用档位，全部夹取在服务端上限内并去重。
+fn refresh_size_options(library: &LibraryUi) {
+    let limits = library.root.limits.borrow();
+    let max = limits.page_size_max.max(1);
+    let mut options: Vec<u32> = Vec::new();
+    for option in [limits.page_size_default.clamp(1, max), 50, 100, max] {
+        if option >= 1 && option <= max && !options.contains(&option) { options.push(option); }
     }
+    if options.is_empty() { options.push(1); }
+    *library.size_options.borrow_mut() = options.clone();
+    let labels: Vec<String> = options.iter().map(|value| format!("每页 {value} 条")).collect();
+    let model = gtk::StringList::new(&labels.iter().map(String::as_str).collect::<Vec<_>>());
+    library.size.set_model(Some(&model));
+    library.size.set_selected(0);
+}
+fn selected_size(library: &LibraryUi) -> u32 {
+    let options = library.size_options.borrow();
+    options.get(library.size.selected() as usize).copied().unwrap_or(20)
+}
+/// 分页状态：总数与每页大小推算最大页；上一页/下一页可用性由当前页与总数推导。
+fn update_pagination(library: &LibraryUi) {
+    let page = library.page.get().max(1);
+    let size = selected_size(library).max(1) as u64;
+    let total = library.total.get();
+    let max_page = total.div_ceil(size).max(1) as u32;
+    library.page_prev.set_sensitive(page > 1);
+    library.page_next.set_sensitive(page as u64 * size < total);
+    library.page_info.set_text(&format!("第 {page} / {max_page} 页 · 共 {total} 条"));
+}
+
+fn item_meta(item: &Material) -> String {
+    format!("{} · 状态：{}", source_label(&item.source), status_label(item))
+}
+fn source_label(source: &str) -> String {
+    match source {
+        "builtin" => "内置".to_string(),
+        "wikipedia" => "联网缓存".to_string(),
+        "custom" => "自定义".to_string(),
+        other => other.to_string(),
+    }
+}
+fn status_label(item: &Material) -> String {
+    if item.status == "DISABLED" { "已停用".to_string() } else { "启用中".to_string() }
+}
+fn updated_label(item: &Material) -> String {
+    item.updated_at.as_ref().map(|value| value.replace('T', " ").trim_end_matches('Z').chars().take(19).collect::<String>())
+        .unwrap_or_else(|| "—".to_string())
+}
+fn table_cell(text: &str, width: i32, header: bool) -> gtk::Label {
+    let label = gtk::Label::new(Some(text));
+    if width > 0 { label.set_width_request(width); }
+    label.set_halign(gtk::Align::Start); label.set_wrap(true); label.set_xalign(0.0);
+    label.set_max_width_chars(30);
+    if header { label.add_css_class("config-label"); }
+    label
+}
+fn empty_label(text: &str) -> gtk::Label {
+    let label = gtk::Label::new(Some(text));
+    label.add_css_class("empty-state"); label.set_wrap(true); label.set_xalign(0.0);
+    label
 }
 fn set_margins<W: IsA<gtk::Widget>>(widget: &W, margin: i32) {
     widget.set_margin_top(margin); widget.set_margin_bottom(margin);
@@ -308,3 +675,4 @@ fn scrolled<W: IsA<gtk::Widget>>(widget: &W, expand: bool) -> gtk::ScrolledWindo
     gtk::ScrolledWindow::builder().hexpand(true).vexpand(expand).child(widget).build()
 }
 fn clear_list(container: &gtk::Box) { while let Some(child) = container.first_child() { container.remove(&child); } }
+fn clear_grid(grid: &gtk::Grid) { while let Some(child) = grid.first_child() { grid.remove(&child); } }

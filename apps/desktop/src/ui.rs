@@ -135,10 +135,14 @@ pub(crate) struct Limits {
     pub(crate) max_count: u32,
     /// 标签筛选数上限（V11，来自 draw.tags.max.count；0 = 服务端禁用标签筛选）。
     pub(crate) max_tags: u32,
+    /// 词条管理默认每页条数（V12，来自 materials.page.size.default）。
+    pub(crate) page_size_default: u32,
+    /// 词条管理每页条数上限（V12，来自 materials.page.size.max）。
+    pub(crate) page_size_max: u32,
 }
 impl Default for Limits {
     fn default() -> Self {
-        Self { max_categories: 8, max_count: 20, max_tags: 8 }
+        Self { max_categories: 8, max_count: 20, max_tags: 8, page_size_default: 20, page_size_max: 200 }
     }
 }
 
@@ -1100,11 +1104,13 @@ fn load_purpose_terms(ui: &Rc<Ui>) {
     } else { selected };
     if categories.is_empty() { ui.purpose_status.set_text("请先连接服务加载分类。"); return; }
     let client = match client(ui) { Ok(value) => value, Err(error) => { ui.purpose_status.set_text(&error); return; } };
+    let max_size = ui.limits.borrow().page_size_max.max(1);
     run_bg(move || {
         let mut rows = Vec::new();
         for category in categories {
-            if let Ok(items) = client.materials(&category, "", 200) {
-                for item in items { rows.push((item.id, format!("{} · {}", category, item.name))); }
+            // 仅列启用词条（V12）：停用词条不应再被新目的引用；size 取服务端每页上限，一页覆盖整个分类。
+            if let Ok(page) = client.materials_page(Some(&category), None, Some("ENABLED"), "recent", 1, max_size) {
+                for item in page.items { rows.push((item.id, format!("{} · {}", category, item.name))); }
             }
         }
         rows
@@ -1187,16 +1193,17 @@ fn load_pref_terms(ui: &Rc<Ui>) {
         return;
     };
     let Some(client) = client(ui).ok() else { ui.pref_status.set_text("请先连接服务。"); return; };
-    run_bg(move || client.materials(&category, "", 200).map(|items| {
-        items.into_iter().map(|item| (item.id, format!("{} · {}", category, item.name))).collect::<Vec<_>>()
-    }), {
+    let max_size = ui.limits.borrow().page_size_max.max(1);
+    let category_label = category.clone();
+    // 仅列启用词条（V12）：停用词条不再作为偏好白名单候选；size 取服务端每页上限，一页覆盖整个分类。
+    run_bg(move || client.materials_page(Some(&category), None, Some("ENABLED"), "recent", 1, max_size), {
         let ui = ui.clone();
-        move |rows: Result<Vec<(String, String)>, _>| match rows {
-            Ok(rows) => {
-                let total = rows.len();
-                for (id, label) in rows {
-                    let check = gtk::CheckButton::with_label(&label);
-                    check.set_widget_name(&id);
+        move |rows: Result<muse_core::MaterialPage, _>| match rows {
+            Ok(page) => {
+                let total = page.items.len();
+                for item in page.items {
+                    let check = gtk::CheckButton::with_label(&format!("{} · {}", category_label, item.name));
+                    check.set_widget_name(&item.id);
                     ui.pref_terms.append(&check);
                 }
                 ui.pref_status.set_text(&format!("共 {total} 个候选项；勾选词条与标签规则可并存（取并集）。"));
@@ -1417,6 +1424,8 @@ fn apply_bootstrap(ui: &Ui, bootstrap: &Bootstrap) {
         max_categories: bootstrap.settings.get("draw.categories.max").copied().unwrap_or(8).max(1) as u32,
         max_count: max_count as u32,
         max_tags,
+        page_size_default: bootstrap.settings.get("materials.page.size.default").copied().unwrap_or(20).clamp(1, 2000) as u32,
+        page_size_max: bootstrap.settings.get("materials.page.size.max").copied().unwrap_or(200).clamp(1, 2000) as u32,
     };
 }
 fn connect_service(ui: &Rc<Ui>) {

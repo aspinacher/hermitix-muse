@@ -32,7 +32,7 @@ class MuseRuntimeCatalogTest {
         assertEquals(20, catalog.settingInt("draw.count.max"));
         assertEquals(8, catalog.settingInt("draw.categories.max"));
         Map<String, Long> snapshot = catalog.settings();
-        assertEquals(33, snapshot.size(), "V7 目的 4 键 + V8 项目 3 键 + V9 偏好 9 键 + V11 标签 2 键");
+        assertEquals(35, snapshot.size(), "V7 目的 4 键 + V8 项目 3 键 + V9 偏好 9 键 + V11 标签 2 键 + V12 分页 2 键");
         assertEquals(2_000_000L, snapshot.get("http.max.request.body"));
         Map<String, Object> bootstrap = service.bootstrap("local");
         assertEquals(12, ((List<?>) bootstrap.get("categories")).size());

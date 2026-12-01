@@ -113,4 +113,38 @@ java -jar server/target/hermitix-muse-server.jar
 
 ### 6.5 结论与后续
 
-**MIG-06 在 V11 版本上关闭。** H2 与 MySQL 双库零差异，递归 CTE 方言风险消除。V10（风格/保底）实施后只需增量验证（V10 迁移 + 既有全序列抽查），无需再跑本次完整定位流程。V11 修复版 SQL 以独立提交入库（`487fbab` 中为旧版，见 git 历史）。证据留存：`artifacts/mig06/`（分布清单、bootstrap 快照、功能结果）+ `artifacts/execution-logs/mig06-server.*.log`。
+**MIG-06 在 V11 版本上关闭。** H2 与 MySQL 双库零差异，递归 CTE 方言风险消除。V10（风格/保底）实施后只需增量验证（V10 迁移 + 既有全序列抽查），无需再跑本次完整定位流程。V11 修复版 SQL 以独立提交入库（`487fbab` 中为旧版，见 git 历史）。证据留存：`artifacts/mig06/`（分布清单、bootstrap 快照、功能结果）+ `artifacts/execution-logs/mig06-server.*.log`。## 7. MIG-12 双库全序列验证（2026-12-01 追加，V12 词条状态与分页）
+
+### 7.1 环境与方法
+
+- 容器 `muse-mysql-v12`（`mysql:8.4`，MySQL **8.4.13**，utf8mb4/utf8mb4_unicode_ci，库 `muse`，宿主端口 3308，即用即毁；完成验证后 `docker rm -f` 销毁）。
+- 服务端：`server/target/hermitix-muse-server.jar`（fat jar，JDK 25.0.5+8，`MUSE_PORT=18902`、`MUSE_API_TOKEN=mysql-verify-token`、`MUSE_DB_USER=root`、`MUSE_DB_PASSWORD` 为容器一次性口令）。
+- JDBC：`jdbc:mysql://127.0.0.1:3308/muse?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true`（⚠️ `allowPublicKeyRetrieval=true` 必带：caching_sha2_password 插件在 SSL=false 时缺它即 `Public Key Retrieval is not allowed`；§5 runbook 遗漏该参数，本次补齐）。
+- 功能脚本 `artifacts/migV12/mysql-v12-channel.py`（23 项断言，镜像 e2e `entryChannel`），证据 `artifacts/migV12/`。
+
+### 7.2 迁移与数据核对（生产启动路径）
+
+| 核对项 | 结果 |
+|--------|------|
+| Flyway 历史 | `flyway_schema_history_muse` **11 行全部 `success=1`**（V1–V9 + V11 + **V12 `material status`**），now at version v12（启动耗时 6.5s） |
+| 新列 | `muse_material.status` varchar(16) NOT NULL DEFAULT 'ENABLED'，索引 `idx_muse_material_status` 建成 |
+| 设置键 | `muse_setting` 33→**35**（新增 `materials.page.size.default=20`、`materials.page.size.max=200`，bootstrap 同步下发 35 键） |
+| 存量数据 | V4 预埋 2438 条全部回填 `ENABLED`（列表默认状态断言通过；默认列生效，无 NULL 残留） |
+
+### 7.3 功能链路 23/23 全 PASS（`artifacts/migV12/mysql-v12-channel-results.json`）
+
+- **分页信封**：`page/size/items/total` 四字段正确；第 1、2 页 id 集合**零交叠**；total=203（character 分类可访问词条）。
+- **筛选白名单**：`status=UNKNOWN`/`sort=unknown` 均 400；`sort=name` 200。
+- **状态切换**：新建自定义素材默认 ENABLED → `?action=disable` → DISABLED → `status=DISABLED` 筛选中在、`status=ENABLED` 筛选中不在；`?action=freeze` 未知动作 400。
+- **抽卡池语义（V12 核心）**：停用词条退出启用池——真实分类 `plant` 的标签装载池仅剩停用词条时抽卡 **400「无法无重复抽取」**（同态切换幂等仍 400）；重新启用后同种子抽卡**命中该词条**且两次 group 逐项一致（fingerprint 相同）。
+- **检索与清理**：`q=` LIKE 字面命中；删除处于停用态的自定义素材 200；删除后池空抽卡 400。
+- 服务端 stderr **0 ERROR**（`artifacts/migV12/mysql-v12-server.stderr.log`）。
+
+### 7.4 结论与语义边界（重要）
+
+**MIG-12 在 V12 版本上关闭。** H2 与 MySQL 双库零差异。一个必须写明的语义边界：
+
+- **停用词条一律退出抽卡启用池（`listAccessibleEnabled`），管理视图与查重仍走全量（`listAccessibleAll`）**——筛选断言（DISABLED 在 / ENABLED 不在）是"退出池"的直接证据。
+- **真实分类（real）池空 ⇒ 400 拒绝；虚构分类（fiction）池空 ⇒ V4 生成回退**。因此"停用后抽卡被拒"的验收断言必须像 Java `MaterialStatusTest` 一样选用 real 分类（plant）；character 等 fiction 分类会用词库**生成新素材**补足池（并非该停用词条参与抽卡），这是 V4 既定语义而非 V12 缺陷。
+- 同库两次抽卡指纹一致；跨库（H2 vs MySQL）指纹不同属预期。
+- V10（风格/保底）实施后增量验证 V10 迁移 + V12 既有断言抽查即可。

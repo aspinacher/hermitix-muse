@@ -6,6 +6,7 @@ fn material(category: &str, name: &str) -> Material {
         id: name.into(), category: category.into(), name: name.into(),
         summary: "一段可用于创作的素材描述".into(), source: "builtin".into(),
         source_url: None, tags: vec!["灵感".into()],
+        status: "ENABLED".into(),
         owner_user_id: None, seed_batch: None,
         appearance: None, personality: None, background: None,
         abilities: None, habits: None, relations: None,

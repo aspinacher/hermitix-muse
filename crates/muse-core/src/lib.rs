@@ -83,6 +83,9 @@ pub struct Material {
     pub source: String,
     pub source_url: Option<String>,
     pub tags: Vec<String>,
+    /// 词条状态（V12）：ENABLED=可参与抽卡池，DISABLED=停用；旧记录无此字段反序列化为 ENABLED。
+    #[serde(default = "default_enabled_status")]
+    pub status: String,
     #[serde(default)]
     pub owner_user_id: Option<String>,
     #[serde(default)]
@@ -107,6 +110,24 @@ pub struct Material {
     pub created_at: Option<String>,
     #[serde(default)]
     pub updated_at: Option<String>,
+}
+
+/// 词条状态缺省值：旧记录（无 status 字段）按启用处理。
+fn default_enabled_status() -> String { "ENABLED".to_string() }
+
+impl Material {
+    /// 是否可参与抽卡池（V12）：DISABLED 停用词条不参与装载。
+    pub fn is_enabled(&self) -> bool { self.status != "DISABLED" }
+}
+
+/// 词条管理分页页（V12）：items 当前页、total 全量命中数、page/size 生效分页回声。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MaterialPage {
+    pub items: Vec<Material>,
+    pub total: u64,
+    pub page: u32,
+    pub size: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

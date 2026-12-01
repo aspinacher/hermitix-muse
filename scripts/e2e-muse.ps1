@@ -56,6 +56,7 @@ try {
     if ($bootstrap.data.categories.Count -ne 12) { throw 'Bootstrap expected 12 categories' }
     if ($bootstrap.data.settings.'draw.count.max' -ne 20) { throw 'Bootstrap draw.count.max expected 20' }
     if ($bootstrap.data.settings.'draw.categories.max' -ne 8) { throw 'Bootstrap draw.categories.max expected 8' }
+    if ($bootstrap.data.settings.PSObject.Properties.Name.Count -ne 35) { throw "Bootstrap settings expected 35 keys (V12 分页 2 键), got $($bootstrap.data.settings.PSObject.Properties.Name.Count)" }
     $shortBuiltins = @($bootstrap.data.categories | Where-Object { $_.builtinCount -lt 20 })
     if ($shortBuiltins.Count -gt 0) { throw "Categories with fewer than 20 builtin materials: $($shortBuiltins.id -join ',')" }
     $fictionCategories = @($bootstrap.data.categories | Where-Object { $_.contentKind -eq 'fiction' })
@@ -109,8 +110,8 @@ try {
     $updatePayload = @{ category = 'character'; name = 'Harbor clockmaker'; summary = 'A clockmaker who repairs broken clocks and hears a different future inside every mechanism.'; tags = @('custom', 'updated') } | ConvertTo-Json -Compress
     $updated = Invoke-Api -Method 'PUT' -Path "/api/muse/materials/$customId" -Body $updatePayload
     if ($updated.data.name -ne 'Harbor clockmaker') { throw 'Custom material update failed' }
-    $found = Invoke-Api -Path '/api/muse/materials?category=character&q=Harbor&limit=200'
-    if (@($found.data | Where-Object { $_.id -eq $customId }).Count -ne 1) { throw 'Updated custom material not found' }
+    $found = Invoke-Api -Path '/api/muse/materials?category=character&q=Harbor&page=1&size=200'
+    if (@($found.data.items | Where-Object { $_.id -eq $customId }).Count -ne 1) { throw 'Updated custom material not found' }
 
     $managementDraw = Invoke-Api -Method 'POST' -Path '/api/muse/draws' -Body (@{ categories = @('event'); count = 1; format = 'markdown'; online = $false; seed = 99 } | ConvertTo-Json -Compress)
     $managementId = $managementDraw.data.id
@@ -124,8 +125,8 @@ try {
     if ($afterOriginalRead.data.Count -ne 6) { throw 'Reading original history created a duplicate' }
     Invoke-Api -Method 'DELETE' -Path "/api/muse/draws/$managementId" | Out-Null
     Invoke-Api -Method 'DELETE' -Path "/api/muse/materials/$customId" | Out-Null
-    $afterDelete = Invoke-Api -Path '/api/muse/materials?category=character&q=Harbor&limit=200'
-    if (@($afterDelete.data | Where-Object { $_.id -eq $customId }).Count -ne 0) { throw 'Custom material delete failed' }
+    $afterDelete = Invoke-Api -Path '/api/muse/materials?category=character&q=Harbor&page=1&size=200'
+    if (@($afterDelete.data.items | Where-Object { $_.id -eq $customId }).Count -ne 0) { throw 'Custom material delete failed' }
     $scope = if ($OfflineOnly) { 'offline' } else { 'full' }
     $onlineFetched = $null
     $onlineStored = $null
@@ -140,8 +141,8 @@ try {
     $onlineFetched = $refresh.data.categories[0].fetched
     $onlineStored = $refresh.data.refreshedCount
     $encodedChineseQuery = [uri]::EscapeDataString($chineseQuery)
-    $onlineMaterials = Invoke-Api -Path "/api/muse/materials?category=plant&q=$encodedChineseQuery&limit=200"
-    $onlineOnly = @($onlineMaterials.data | Where-Object { $_.source -eq 'wikipedia' })
+    $onlineMaterials = Invoke-Api -Path "/api/muse/materials?category=plant&q=$encodedChineseQuery&page=1&size=200"
+    $onlineOnly = @($onlineMaterials.data.items | Where-Object { $_.source -eq 'wikipedia' })
     if ($onlineOnly.Count -lt 1) { throw 'No accessible online material after refresh' }
     $onlineSummaryLength = $onlineOnly[0].summary.Length
     if ($onlineSummaryLength -lt 20) { throw 'Online summary is too short to be a full introduction' }
@@ -159,8 +160,8 @@ try {
     if ($projectRestored.data.status -ne 'ACTIVE') { throw 'Project restore failed' }
 
     # 抽卡目的通道：创建目的 -> 按目的抽卡 -> 结果仅来自该目的的词条组合；互斥与空组合必须被拒绝。
-    $purposeItems = Invoke-Api -Path '/api/muse/materials?category=character&limit=5'
-    $purposeTermIds = @($purposeItems.data | Select-Object -First 3 | ForEach-Object { $_.id })
+    $purposeItems = Invoke-Api -Path '/api/muse/materials?category=character&page=1&size=5'
+    $purposeTermIds = @($purposeItems.data.items | Select-Object -First 3 | ForEach-Object { $_.id })
     if ($purposeTermIds.Count -ne 3) { throw 'Need 3 builtin character terms for purpose e2e' }
     $purposePayload = @{ projectId = $project.data.id; name = 'e2e-purpose'; description = 'e2e'; enabled = $true; materialIds = $purposeTermIds } | ConvertTo-Json -Compress
     $purpose = Invoke-Api -Method POST -Path '/api/muse/purposes' -Body $purposePayload
@@ -250,6 +251,42 @@ try {
     } catch { $purposeTagExclusiveRejected = $true }
     if (-not $purposeTagExclusiveRejected) { throw 'Tag filter and purpose must be exclusive' }
 
+    # 词条状态与分页通道（V12）：默认启用 -> 停用/启用切换 -> 抽卡装载池过滤 -> 筛选/白名单校验 -> 分页信封。
+    $pageOne = Invoke-Api -Path '/api/muse/materials?category=character&page=1&size=5'
+    $pageTwo = Invoke-Api -Path '/api/muse/materials?category=character&page=2&size=5'
+    if ($pageOne.data.items.Count -ne 5 -or $pageTwo.data.items.Count -ne 5) { throw 'Pagination envelope item count mismatch' }
+    if ($pageOne.data.page -ne 1 -or $pageOne.data.size -ne 5 -or $pageTwo.data.page -ne 2) { throw 'Pagination envelope fields mismatch' }
+    if ($pageOne.data.total -lt 10) { throw 'Character pool too small for pagination check' }
+    $overlap = @($pageOne.data.items | Where-Object { $pageTwo.data.items.id -contains $_.id })
+    if ($overlap.Count -ne 0) { throw 'Pagination pages must not overlap' }
+    $statusTag = Invoke-Api -Method POST -Path '/api/muse/tags' -Body '{"name":"e2e-status-tag"}'
+    if ([string]::IsNullOrEmpty($statusTag.data.id)) { throw 'Status tag create failed' }
+    $statusEntry = Invoke-Api -Method POST -Path '/api/muse/materials' -Body '{"category":"plant","name":"e2e-status-entry","summary":"用于状态切换与分页通道验收的自定义素材描述文本，长度满足服务端校验要求。","tags":["e2e-status-tag"]}'
+    if ([string]::IsNullOrEmpty($statusEntry.data.id)) { throw 'Status entry create failed' }
+    if ($statusEntry.data.status -ne 'ENABLED') { throw 'New material must default to ENABLED' }
+    $stopped = Invoke-Api -Method POST -Path "/api/muse/materials/$($statusEntry.data.id)?action=disable" -Body '{}'
+    if ($stopped.data.status -ne 'DISABLED') { throw 'Material disable failed' }
+    $disabledView = Invoke-Api -Path '/api/muse/materials?category=plant&status=DISABLED&page=1&size=200'
+    if (@($disabledView.data.items | Where-Object { $_.id -eq $statusEntry.data.id }).Count -ne 1) { throw 'Disabled material missing from DISABLED filter' }
+    $enabledView = Invoke-Api -Path '/api/muse/materials?category=plant&status=ENABLED&page=1&size=200'
+    if (@($enabledView.data.items | Where-Object { $_.id -eq $statusEntry.data.id }).Count -ne 0) { throw 'Disabled material must leave ENABLED pool' }
+    # plant 为真实分类（无生成回退）：装载池仅剩停用词条时必须拒绝，而非回退生成。
+    $disabledDrawBody = @{ categories = @('plant'); tags = @('e2e-status-tag'); count = 1; format = 'json'; seed = 11 } | ConvertTo-Json -Compress
+    $disabledDrawRejected = $false
+    try { Invoke-Api -Method POST -Path '/api/muse/draws' -Body $disabledDrawBody | Out-Null } catch { $disabledDrawRejected = $true }
+    if (-not $disabledDrawRejected) { throw 'Disabled material must leave the draw pool' }
+    $badStatusRejected = $false
+    try { Invoke-Api -Path '/api/muse/materials?status=UNKNOWN' | Out-Null } catch { $badStatusRejected = $true }
+    if (-not $badStatusRejected) { throw 'Unknown status filter must be rejected' }
+    $badSortRejected = $false
+    try { Invoke-Api -Path '/api/muse/materials?sort=unknown' | Out-Null } catch { $badSortRejected = $true }
+    if (-not $badSortRejected) { throw 'Unknown sort must be rejected' }
+    $restoredEntry = Invoke-Api -Method POST -Path "/api/muse/materials/$($statusEntry.data.id)?action=enable" -Body '{}'
+    if ($restoredEntry.data.status -ne 'ENABLED') { throw 'Material enable failed' }
+    $restoredDraw = Invoke-Api -Method POST -Path '/api/muse/draws' -Body $disabledDrawBody
+    if (-not ($restoredDraw.data.groups.items | Where-Object { $_.id -eq $statusEntry.data.id })) { throw 'Re-enabled material must return to the draw pool' }
+    Invoke-Api -Method DELETE -Path "/api/muse/materials/$($statusEntry.data.id)" | Out-Null
+
     $report = [ordered]@{
         status = 'passed'
         scope = $scope
@@ -279,6 +316,7 @@ try {
         preferenceChannel = 'passed'
         projectChannel = 'passed'
         tagChannel = 'passed'
+        entryChannel = 'passed'
         favoriteFilter = $true
         originalReadWithoutDuplicate = $true
         startedAt = $startedAt.ToString('o')

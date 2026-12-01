@@ -103,8 +103,8 @@ class MuseHttpServerTest {
         assertEquals("雾港钟表匠", updated.get("data").get("name").asText());
         // V6 词条池中包含其他「钟表匠」维度词条，断言按 id 精确命中本次新建条目。
         JsonNode search = envelope(send("GET", "/api/muse/materials?category=character&q=钟表匠", null, true));
-        assertTrue(search.get("data").size() >= 1);
-        assertTrue(java.util.stream.StreamSupport.stream(search.get("data").spliterator(), false)
+        assertTrue(search.get("data").get("items").size() >= 1);
+        assertTrue(java.util.stream.StreamSupport.stream(search.get("data").get("items").spliterator(), false)
                 .anyMatch(node -> materialId.equals(node.get("id").asText())), "检索须包含本次新建自定义素材");
 
         JsonNode draw = envelope(send("POST", "/api/muse/draws", "{\"categories\":[\"event\"],\"count\":1,\"seed\":88}", true));
@@ -117,9 +117,40 @@ class MuseHttpServerTest {
         envelope(send("DELETE", "/api/muse/draws/" + drawId, null, true));
         assertTrue(java.util.stream.StreamSupport.stream(
                         envelope(send("GET", "/api/muse/materials?category=character&q=钟表匠", null, true))
-                                .get("data").spliterator(), false)
+                                .get("data").get("items").spliterator(), false)
                 .noneMatch(node -> materialId.equals(node.get("id").asText())), "删除后检索不得再包含该自定义素材");
         assertEquals(0, envelope(send("GET", "/api/muse/draws", null, true)).get("data").size());
+    }
+
+    @Test void materialStatusTogglePaginationAndFilters() throws Exception {
+        JsonNode created = envelope(send("POST", "/api/muse/materials", """
+                {"category":"character","name":"停用开关词条","summary":"这条自定义词条用于验证停用与分页检索在 HTTP 层的完整链路。"}
+                """, true));
+        String id = created.get("data").get("id").asText();
+        assertEquals("ENABLED", created.get("data").get("status").asText(), "新建词条默认启用");
+        JsonNode page = envelope(send("GET", "/api/muse/materials?category=character&q=停用开关&page=1&size=1", null, true));
+        assertEquals(1, page.get("data").get("items").size(), "size=1 时当前页至多 1 条");
+        assertTrue(page.get("data").get("total").asLong() >= 1, "总数独立于分页");
+        assertEquals(1, page.get("data").get("page").asInt());
+        assertEquals(400, send("GET", "/api/muse/materials?status=UNKNOWN", null, true).statusCode(), "状态筛选白名单");
+        assertEquals(400, send("GET", "/api/muse/materials?sort=unknown", null, true).statusCode(), "排序白名单");
+        assertEquals("DISABLED", envelope(send("POST", "/api/muse/materials/" + id + "?action=disable", "{}", true))
+                .get("data").get("status").asText());
+        assertEquals("DISABLED", envelope(send("POST", "/api/muse/materials/" + id + "?action=disable", "{}", true))
+                .get("data").get("status").asText(), "同态切换幂等");
+        assertTrue(java.util.stream.StreamSupport.stream(envelope(
+                        send("GET", "/api/muse/materials?q=停用开关&status=DISABLED", null, true))
+                        .get("data").get("items").spliterator(), false)
+                .anyMatch(node -> id.equals(node.get("id").asText())), "停用词条管理端仍可检索");
+        assertTrue(java.util.stream.StreamSupport.stream(envelope(
+                        send("GET", "/api/muse/materials?q=停用开关&status=ENABLED", null, true))
+                        .get("data").get("items").spliterator(), false)
+                .noneMatch(node -> id.equals(node.get("id").asText())), "启用过滤不含停用词条");
+        assertEquals(400, send("POST", "/api/muse/materials/" + id + "?action=unknown", "{}", true).statusCode());
+        assertEquals(404, send("POST", "/api/muse/materials/a/b?action=disable", "{}", true).statusCode());
+        assertEquals("ENABLED", envelope(send("POST", "/api/muse/materials/" + id + "?action=enable", "{}", true))
+                .get("data").get("status").asText());
+        envelope(send("DELETE", "/api/muse/materials/" + id, null, true));
     }
 
     @Test void knownPathsRejectUnsupportedMethodsAndUnknownPathsReturn404() throws Exception {
@@ -136,9 +167,9 @@ class MuseHttpServerTest {
         // 目的前置：项目 + 目的 + 两个词条
         String projectId = envelope(send("POST", "/api/muse/projects", "{\"name\":\"偏好项目\"}", true))
                 .get("data").get("id").asText();
-        JsonNode materials = envelope(send("GET", "/api/muse/materials?category=character&limit=5", null, true));
-        String first = materials.get("data").get(0).get("id").asText();
-        String second = materials.get("data").get(1).get("id").asText();
+        JsonNode materials = envelope(send("GET", "/api/muse/materials?category=character&page=1&size=5", null, true));
+        String first = materials.get("data").get("items").get(0).get("id").asText();
+        String second = materials.get("data").get("items").get(1).get("id").asText();
         String purposeId = envelope(send("POST", "/api/muse/purposes", """
                 {"projectId":"%s","name":"偏好目的","enabled":true,"materialIds":["%s","%s"]}
                 """.formatted(projectId, first, second), true)).get("data").get("id").asText();

@@ -160,6 +160,6 @@ class TagTest {
         @SuppressWarnings("unchecked")
         Map<String, Object> settings = (Map<String, Object>) bootstrap.get("settings");
         assertEquals(8, ((Number) settings.get("draw.tags.max.count")).intValue());
-        assertEquals(33, settings.size(), "V11 后设置键总数 31 → 33");
+        assertEquals(35, settings.size(), "V12 词条管理分页 2 键后设置键总数 33 → 35");
     }
 }

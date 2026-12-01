@@ -8,6 +8,7 @@ import com.hermitix.muse.model.MuseDrawGroup;
 import com.hermitix.muse.model.MuseDrawRequest;
 import com.hermitix.muse.model.MuseDrawResult;
 import com.hermitix.muse.model.MuseMaterial;
+import com.hermitix.muse.model.MuseMaterialQuery;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
@@ -81,7 +82,7 @@ class MuseServiceTest {
         String original = service.allMaterials("character", "local").stream()
                 .filter(item -> id.equals(item.getId())).findFirst().orElseThrow().getName();
         data.executeStatement("UPDATE muse_material SET name = '改名后的星图师' WHERE id = '" + id + "'");
-        assertTrue(service.materials("character", "改名后的星图师", 50, "local").stream()
+        assertTrue(service.materialsPage(new MuseMaterialQuery("character", "改名后的星图师", null, "recent", 1, 50), "local").getItems().stream()
                 .anyMatch(item -> id.equals(item.getId())), "直接改库后检索应立即可见");
         assertTrue(service.allMaterials("character", "local").stream()
                 .anyMatch(item -> id.equals(item.getId()) && "改名后的星图师".equals(item.getName())),

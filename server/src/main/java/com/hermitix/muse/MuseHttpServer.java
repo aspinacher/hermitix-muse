@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.hermitix.muse.model.MuseDrawRequest;
 import com.hermitix.muse.model.MuseMaterialInput;
+import com.hermitix.muse.model.MuseMaterialQuery;
 import com.hermitix.muse.model.MusePreferenceInput;
 import com.hermitix.muse.model.MusePurposeInput;
 import com.hermitix.muse.model.MuseProjectInput;
@@ -209,14 +210,26 @@ public final class MuseHttpServer implements AutoCloseable {
             if ("GET".equals(method) && "/api/muse/categories".equals(path)) return success(service.categories("local"), traceId);
             if ("GET".equals(method) && "/api/muse/bootstrap".equals(path)) return success(service.bootstrap("local"), traceId);
             if ("GET".equals(method) && "/api/muse/materials".equals(path)) {
-                String category = parameter(query, "category", "character");
+                // 词条管理分页（V12）：category 可空=全部分类；q 关键词；status 过滤；sort 白名单；page/size 分页（size<=0 取设置默认）。
+                String category = parameter(query, "category", null);
                 String keyword = parameter(query, "q", "");
-                int limit = integer(parameter(query, "limit", "50"));
-                return success(service.materials(category, keyword, limit, "local"), traceId);
+                String status = parameter(query, "status", null);
+                String sort = parameter(query, "sort", "recent");
+                int page = integer(parameter(query, "page", "1"));
+                int size = integer(parameter(query, "size", "0"));
+                return success(service.materialsPage(
+                        new MuseMaterialQuery(category, keyword, status, sort, page, size), "local"), traceId);
             }
             if ("POST".equals(method) && "/api/muse/materials".equals(path)) {
                 MuseMaterialInput payload = json.readValue(body(request), MuseMaterialInput.class);
                 return success(service.createMaterial(payload, "local"), traceId);
+            }
+            if ("POST".equals(method) && path.startsWith("/api/muse/materials/")) {
+                String id = singlePathSegment(path, "/api/muse/materials/", "素材接口不存在");
+                String action = parameter(query, "action", "");
+                if ("enable".equals(action)) return success(service.setMaterialStatus(id, true, "local"), traceId);
+                if ("disable".equals(action)) return success(service.setMaterialStatus(id, false, "local"), traceId);
+                throw new IllegalArgumentException("词条操作仅支持 enable 或 disable");
             }
             if (("PUT".equals(method) || "DELETE".equals(method)) && path.startsWith("/api/muse/materials/")) {
                 String id = singlePathSegment(path, "/api/muse/materials/", "素材接口不存在");
@@ -352,7 +365,7 @@ public final class MuseHttpServer implements AutoCloseable {
     private static Set<String> allowedMethods(String path) {
         Set<String> exact = EXACT_API_METHODS.get(path);
         if (exact != null) return exact;
-        if (path.startsWith("/api/muse/materials/")) return Set.of("PUT", "DELETE");
+        if (path.startsWith("/api/muse/materials/")) return Set.of("PUT", "DELETE", "POST");
         if (path.startsWith("/api/muse/draws/")) return Set.of("GET", "PATCH", "DELETE");
         if (path.startsWith("/api/muse/purposes/")) return Set.of("PUT", "DELETE");
         if (path.startsWith("/api/muse/preferences/")) return Set.of("PUT", "DELETE");

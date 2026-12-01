@@ -7,6 +7,7 @@ import com.hermitix.muse.model.MuseDrawRequest;
 import com.hermitix.muse.model.MuseDrawResult;
 import com.hermitix.muse.model.MuseMaterial;
 import com.hermitix.muse.model.MuseMaterialInput;
+import com.hermitix.muse.model.MuseMaterialQuery;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -34,8 +35,10 @@ class MuseManagementTest {
                 "他能修复被时间损坏的机械，却必须用自己的记忆支付每次修理的代价。", List.of("自定义", "港口")), "local");
         assertEquals("custom", created.getSource());
         assertEquals("local", created.getOwnerUserId());
-        assertTrue(service.materials("character", "雾港", 50, "local").stream().anyMatch(m -> m.getId().equals(created.getId())));
-        assertFalse(service.materials("character", "雾港", 50, "other").stream().anyMatch(m -> m.getId().equals(created.getId())));
+        assertTrue(service.materialsPage(new MuseMaterialQuery("character", "雾港", null, "recent", 1, 200), "local").getItems()
+                .stream().anyMatch(m -> m.getId().equals(created.getId())));
+        assertFalse(service.materialsPage(new MuseMaterialQuery("character", "雾港", null, "recent", 1, 200), "other").getItems()
+                .stream().anyMatch(m -> m.getId().equals(created.getId())));
 
         MuseMaterial updated = service.updateMaterial(created.getId(), new MuseMaterialInput("character", "雾港钟表匠",
                 "他修理被时间损坏的机械，也在每次修理后失去一段与自己有关的记忆。", List.of("自定义", "修改")), "local");
@@ -46,7 +49,8 @@ class MuseManagementTest {
                 "其他用户不能修改这条素材，即使知道素材标识和全部字段。", List.of()), "other"));
         assertThrows(IllegalArgumentException.class, () -> service.deleteMaterial(created.getId(), "other"));
         service.deleteMaterial(created.getId(), "local");
-        assertFalse(service.materials("character", "雾港", 50, "local").stream().anyMatch(m -> m.getId().equals(created.getId())));
+        assertFalse(service.materialsPage(new MuseMaterialQuery("character", "雾港", null, "recent", 1, 200), "local").getItems()
+                .stream().anyMatch(m -> m.getId().equals(created.getId())));
     }
 
     @Test void duplicateNameOnWriteReturnsClientErrorInsteadOfInternalError() {

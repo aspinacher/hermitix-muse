@@ -20,6 +20,8 @@ import com.hermitix.muse.model.MuseDrawRequest;
 import com.hermitix.muse.model.MuseDrawResult;
 import com.hermitix.muse.model.MuseMaterial;
 import com.hermitix.muse.model.MuseMaterialInput;
+import com.hermitix.muse.model.MuseMaterialPage;
+import com.hermitix.muse.model.MuseMaterialQuery;
 import com.hermitix.muse.model.MusePreference;
 import com.hermitix.muse.model.MusePreferenceInput;
 import com.hermitix.muse.model.MusePurpose;
@@ -131,18 +133,70 @@ public final class MuseService implements AutoCloseable {
         return result;
     }
 
-    public List<MuseMaterial> materials(String categoryId, String query, int limit) {
-        return materials(categoryId, query, limit, "local");
-    }
-    public List<MuseMaterial> materials(String categoryId, String query, int limit, String userId) {
+    /**
+     * 词条管理分页查询（V12）：分类/关键词/状态筛选 + 排序 + 分页。
+     * 关键词匹配名称/描述/标签（字面包含，LIKE 转义模式），排序与分页参数白名单校验后落 SQL。
+     */
+    public MuseMaterialPage materialsPage(MuseMaterialQuery query, String userId) {
         String owner = normalizeUser(userId);
-        MuseCategory category = catalog.category(categoryId);
-        String needle = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
-        int capped = Math.max(1, Math.min(setting("materials.search.limit.max"), limit));
-        return allMaterials(category.id(), owner).stream()
-                .filter(item -> needle.isEmpty() || (item.getName() + " " + item.getSummary() + " " + item.getTags())
-                        .toLowerCase(Locale.ROOT).contains(needle))
-                .limit(capped).toList();
+        if (query == null) throw new IllegalArgumentException("分页查询参数不能为空");
+        int sizeDefault = setting("materials.page.size.default");
+        int sizeMax = setting("materials.page.size.max");
+        int page = Math.max(1, query.page());
+        int size = Math.max(1, Math.min(sizeMax, query.size() <= 0 ? sizeDefault : query.size()));
+        String sort = validatedSort(query.sort());
+        String status = query.status() == null || query.status().isBlank() ? null : validatedStatus(query.status());
+        String category = query.category() == null || query.category().isBlank()
+                ? null : catalog.category(query.category()).id();
+        String pattern = likePattern(query.keyword());
+        MuseMaterialMapper mapper = repository.mapper(MuseMaterialMapper.class);
+        long total = mapper.countPageAccessible(owner, category, pattern, status);
+        List<MuseMaterial> items = mapper.pageAccessible(owner, category, pattern, status, sort,
+                size, (long) (page - 1) * size);
+        return new MuseMaterialPage(items, total, page, size);
+    }
+
+    /** 排序白名单：recent=创建时间倒序（默认，与历史列表一致）；name=名称升序。 */
+    private static String validatedSort(String sort) {
+        if (sort == null || sort.isBlank() || "recent".equals(sort)) return "recent";
+        if ("name".equals(sort)) return "name";
+        throw new IllegalArgumentException("词条排序仅支持 recent 或 name");
+    }
+
+    /** 状态筛选白名单（V12）。 */
+    private static String validatedStatus(String status) {
+        if ("ENABLED".equals(status) || "DISABLED".equals(status)) return status;
+        throw new IllegalArgumentException("词条状态筛选仅支持 ENABLED 或 DISABLED");
+    }
+
+    /** 关键词 LIKE 模式：trim + 小写 + 通配符转义（|→||、%→|%、_→|_，ESCAPE '|'），保持字面包含语义。 */
+    private static String likePattern(String keyword) {
+        if (keyword == null || keyword.isBlank()) return null;
+        String needle = keyword.trim().toLowerCase(Locale.ROOT)
+                .replace("|", "||").replace("%", "|%").replace("_", "|_");
+        return "%" + needle + "%";
+    }
+
+    /**
+     * 词条状态切换（V12）：对所有可见来源开放（内置 owner='' 或自有自定义）；
+     * 停用即退出抽卡池（装载过滤），内容编辑/删除权限不变。同态切换直接返回不写库。
+     */
+    public MuseMaterial setMaterialStatus(String id, boolean enabled, String userId) {
+        String owner = normalizeUser(userId);
+        if (id == null || id.isBlank()) throw new IllegalArgumentException("素材 ID 不能为空");
+        MuseMaterial material = repository.mapper(MuseMaterialMapper.class).findById(id);
+        if (material == null || ("custom".equals(material.getSource())
+                && !ownerUser(material.getOwnerUserId()).equals(ownerUser(owner)))) {
+            throw new IllegalArgumentException("词条不存在或无权切换状态: " + id);
+        }
+        String status = enabled ? "ENABLED" : "DISABLED";
+        if (status.equals(material.getStatus())) return material;
+        LocalDateTime now = LocalDateTime.now();
+        int affected = repository.mapper(MuseMaterialMapper.class).updateStatus(id, owner, status, now);
+        if (affected != 1) throw new IllegalArgumentException("词条不存在或无权切换状态: " + id);
+        material.setStatus(status);
+        material.setUpdatedAt(now);
+        return material;
     }
 
     public MuseMaterial createMaterial(MuseMaterialInput input, String userId) {
@@ -1089,8 +1143,14 @@ public final class MuseService implements AutoCloseable {
             if (terms.isEmpty()) {
                 throw new IllegalArgumentException("抽卡目的「" + purpose.getName() + "」未配置任何词条");
             }
+            // 停用词条不参与抽卡（V12）：目的词条组合同样过滤 DISABLED，与 legacy 装载语义一致。
+            List<MuseMaterial> liveTerms = terms.stream()
+                    .filter(term -> !"DISABLED".equals(term.getStatus())).toList();
+            if (liveTerms.isEmpty()) {
+                throw new IllegalArgumentException("抽卡目的「" + purpose.getName() + "」的词条均已停用，无法抽卡");
+            }
             Set<String> seen = new HashSet<>();
-            for (MuseMaterial term : terms) {
+            for (MuseMaterial term : liveTerms) {
                 if (!seen.add(term.getId())) {
                     throw new IllegalArgumentException("抽卡目的包含重复词条: " + term.getId());
                 }
@@ -1132,7 +1192,7 @@ public final class MuseService implements AutoCloseable {
         for (MuseCategory category : categories) {
             List<MuseMaterial> pool = purposePool.containsKey(category.id())
                     ? new ArrayList<>(purposePool.get(category.id()))
-                    : new ArrayList<>(allMaterials(category.id(), owner));
+                    : new ArrayList<>(enabledMaterials(category.id(), owner));
             // 标签筛选（V11）：仅 legacy 通道（目的词条组合已定池且与标签互斥）。
             if (purposePool.isEmpty() && !tagFilterGroups.isEmpty()) {
                 applyTagFilter(pool, tagFilterGroups, category);
@@ -1364,9 +1424,14 @@ public final class MuseService implements AutoCloseable {
         if (duplicate) throw new IllegalArgumentException("同一分类已存在同名素材: " + candidate.getName());
     }
 
-    /** 当前用户可见的完整素材池：内置（owner=''）+ 联网缓存（owner=''）+ 自有自定义素材，全部来自数据库。 */
+    /** 当前用户可见的完整素材池：内置（owner=''）+ 联网缓存（owner=''）+ 自有自定义素材，全部来自数据库（含停用，供查重与管理视图）。 */
     List<MuseMaterial> allMaterials(String categoryId, String owner) {
         return repository.mapper(MuseMaterialMapper.class).listAccessibleAll(categoryId, owner);
+    }
+
+    /** 抽卡装载池：与全量池同可见域，但过滤 status='DISABLED'（V12 停用词条不参与抽卡）。 */
+    List<MuseMaterial> enabledMaterials(String categoryId, String owner) {
+        return repository.mapper(MuseMaterialMapper.class).listAccessibleEnabled(categoryId, owner);
     }
 
     private List<RefreshOutcome> refreshInParallel(List<MuseCategory> categories, String query, int limit, boolean force) {
