@@ -1,6 +1,18 @@
 # 发布与回退说明
 
-当前状态：仅完成本地开发验证，**未发布、未灰度、未部署生产**。
+当前状态：0.3.0 已正式发布（Gitee Release id 1394247）；0.4.0 开发态。
+
+## 一键发版
+
+`scripts/release-muse.ps1` 把发版链收敛为一条命令（版本四处统一 → CHANGELOG 切段 → 门禁三连 → 提交/打 tag/推送 → G7 干净克隆复验 → 制品构建与 SHA-256 → Gitee Release 创建 + 制品附件上传 → 删旧 Release（只保留最新版策略）→ 制品冒烟）：
+
+```powershell
+$env:GITEE_TOKEN = '<私人令牌>'   # 令牌经环境变量或 -Token 传入，脚本不落盘
+powershell -File scripts\release-muse.ps1 -Version 0.4.0          # 全链
+powershell -File scripts\release-muse.ps1 -Version 0.4.0 -DryRun  # 干跑：跳过 push/tag/API/删旧
+```
+
+可选开关：`-SkipGates` / `-SkipG7` / `-SkipSmoke` / `-KeepOldReleases`。前置条件：工作区干净、CHANGELOG 存在 `[未发布]` 段且无目标版本段、四处版本一致（脚本会从旧版本统一 bump 并刷新双 Cargo.lock）。脚本不替换本地部署态进程，冒烟用独立随机端口内存库实例。
 
 ## 本地候选制品
 

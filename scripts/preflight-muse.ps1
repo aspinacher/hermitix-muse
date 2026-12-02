@@ -11,7 +11,8 @@ $java = Join-Path $JavaHome 'bin\java.exe'
 $scripts = @(
     (Join-Path $PSScriptRoot 'preflight-muse.ps1'),
     (Join-Path $PSScriptRoot 'verify-muse.ps1'),
-    (Join-Path $PSScriptRoot 'e2e-muse.ps1')
+    (Join-Path $PSScriptRoot 'e2e-muse.ps1'),
+    (Join-Path $PSScriptRoot 'release-muse.ps1')
 )
 $missing = @()
 foreach ($path in @($java, $Maven) + $scripts) {
