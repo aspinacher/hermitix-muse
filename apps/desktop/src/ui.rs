@@ -314,6 +314,12 @@ pub(crate) struct Ui {
     /// 工作区内目的 chips 的独立注册表（与抽卡页 scenes 分开，避免互斥串台）。
     pub(crate) workspace_scenes: Rc<RefCell<Vec<gtk::ToggleButton>>>,
     pub(crate) project_ws_purpose_add: gtk::Button,
+    /// 目的编辑态（P1 验收③）：Some(id) = 工作区表单处于该目的的编辑模式（PUT 全量更新）；None = 新建。
+    pub(crate) purpose_editing: Rc<RefCell<Option<String>>>,
+    /// 目的表单保存按钮引用：新建（保存目的）与编辑（保存修改）共用一件，按模式切换文案。
+    pub(crate) purpose_save_btn: gtk::Button,
+    /// 工作区目的删除两步确认（P1 验收③）：Some((id, 按钮)) = 已进入确认态，持按钮引用以便复位文案；列表重建即解除。
+    pub(crate) purpose_delete_armed: Rc<RefCell<Option<(String, gtk::Button)>>>,
     /// 组合一级页（V13/P4）：组合是多槽位抽卡配方，CRUD 与组合抽卡入口成页管理。
     pub(crate) nav_combos: gtk::Button,
     pub(crate) combos_slot: gtk::Box,
@@ -814,6 +820,9 @@ pub fn build(app: &gtk::Application) {
         workspace_purposes: gtk::Box::new(gtk::Orientation::Vertical, 4),
         workspace_scenes: Rc::new(RefCell::new(Vec::new())),
         project_ws_purpose_add: gtk::Button::with_label("＋ 定义目的"),
+        purpose_editing: Rc::new(RefCell::new(None)),
+        purpose_save_btn: gtk::Button::with_label("保存目的"),
+        purpose_delete_armed: Rc::new(RefCell::new(None)),
         nav_combos: nav_combos.clone(),
         combos_slot: combos_slot.clone(), combos_built: Rc::new(std::cell::Cell::new(false)),
         combos_list: gtk::Box::new(gtk::Orientation::Vertical, 8),
@@ -1184,10 +1193,12 @@ fn load_projects(ui: &Rc<Ui>) {
                 labels.extend(projects.iter().map(|p| format!("{}［{}］", p.name, if p.status == "ARCHIVED" { "已归档" } else { "进行中" })));
                 let refs = labels.iter().map(String::as_str).collect::<Vec<_>>();
                 let pending = ui.project_pending_select.borrow_mut().take();
+                // D6 归档即冻结语境：语境延续分支与自动选择分支都不落 ARCHIVED 工程——
+                // 当前工程在他端被归档后重载时强制退出语境，而不是继续带着已冻结工程抽卡。
                 let chosen = pending.as_deref()
                     .and_then(|id| projects.iter().position(|project| project.id == id))
                     .or_else(|| ui.active_project.borrow().as_ref()
-                        .and_then(|(id, _)| projects.iter().position(|project| &project.id == id)))
+                        .and_then(|(id, _)| projects.iter().position(|project| &project.id == id && project.status != "ARCHIVED")))
                     .or_else(|| projects.iter().position(|project| project.status != "ARCHIVED"));
                 // 装载守卫：set_model/set_selected 会触发 selected_notify，抑制回调避免中间态清零抖动。
                 ui.project_ctx_loading.set(true);
@@ -1205,6 +1216,7 @@ fn load_projects(ui: &Rc<Ui>) {
                     }
                 }
                 ui.project_ctx_loading.set(false);
+                sync_active_purpose_to_project(&ui);
                 refresh_project_context(&ui);
                 refresh_purpose_chips(&ui);
                 if ui.projects_built.get() { load_projects_page(&ui); }
@@ -1226,6 +1238,22 @@ pub(crate) fn refresh_project_context(ui: &Ui) {
 fn refresh_purpose_chips(ui: &Rc<Ui>) {
     let purposes = ui.purposes_cache.borrow().clone();
     render_draw_purposes(ui, &purposes);
+}
+
+/// 当前项目语境下选中目的的一致性（P1 验收④）：active_purpose_id 不属于当前项目、
+/// 已停用或语境为空时清空——切换/退出语境后不得携带他项目或停用目的发起抽卡。
+fn sync_active_purpose_to_project(ui: &Rc<Ui>) {
+    let active = ui.active_purpose_id.borrow().clone();
+    let Some(active_id) = active else { return };
+    let project_id = ui.active_project.borrow().as_ref().map(|(id, _)| id.clone());
+    let valid = match project_id.as_deref() {
+        Some(project) => ui.purposes_cache.borrow().iter().any(|purpose| {
+            purpose.id == active_id && purpose.enabled
+                && purpose.project_id.as_deref() == Some(project)
+        }),
+        None => false,
+    };
+    if !valid { *ui.active_purpose_id.borrow_mut() = None; }
 }
 
 // ===== 项目一级页：项目是抽卡目的的唯一归属（Project 1..* Purpose），有独立管理入口，不藏在目的表单里 =====
@@ -1308,9 +1336,8 @@ fn build_projects_page(ui: &Rc<Ui>) {
     terms_scroll.set_min_content_height(150);
     terms_scroll.set_max_content_height(240);
     purpose_form.append(&terms_scroll);
-    let purpose_save = gtk::Button::with_label("保存目的");
-    purpose_save.add_css_class("btn-primary");
-    purpose_form.append(&purpose_save);
+    ui.purpose_save_btn.add_css_class("btn-primary");
+    purpose_form.append(&ui.purpose_save_btn);
     ui.purpose_status.set_text("勾选至少一个词条后保存；重复勾选不会生效。");
     ui.purpose_status.set_wrap(true); ui.purpose_status.set_halign(gtk::Align::Start);
     purpose_form.append(&ui.purpose_status);
@@ -1336,17 +1363,17 @@ fn build_projects_page(ui: &Rc<Ui>) {
         let Some(project) = project else { ui.project_page_status.set_text("请先点选一个项目卡。"); return; };
         if project.status == "ARCHIVED" { ui.project_page_status.set_text("已归档项目冻结抽卡：请先恢复。"); return; }
         *ui.active_project.borrow_mut() = Some((project.id.clone(), project.name.clone()));
+        sync_active_purpose_to_project(&ui);
         refresh_project_context(&ui);
         refresh_purpose_chips(&ui);
         show_page(&ui, "draw");
         draw_cards_with_seed(&ui, None, true);
     }});
     ui.project_ws_purpose_add.connect_clicked({ let ui = ui.clone(); move |_| {
-        let open = !ui.purpose_revealer.reveals_child();
-        ui.purpose_revealer.set_reveal_child(open);
-        if open { load_purpose_terms(&ui); }
+        // ＋ 定义目的 = 打开新建模式表单；再次点击收起并复位编辑态（编辑/新建共用一件表单）。
+        if ui.purpose_revealer.reveals_child() { close_purpose_form(&ui); } else { open_purpose_form_create(&ui); }
     }});
-    purpose_save.connect_clicked({ let ui = ui.clone(); move |_| save_purpose(&ui) });
+    ui.purpose_save_btn.connect_clicked({ let ui = ui.clone(); move |_| save_purpose(&ui) });
 }
 
 /// 项目页数据装载：拉取项目全量（purpose_count 由服务端下发），重建项目卡列表。
@@ -1419,6 +1446,7 @@ fn render_project_cards(ui: &Rc<Ui>, projects: &[muse_core::Project]) {
                 // 点选项目卡 = 选定当前创作工程（与抽卡页上下文行同源），并展开其工作区。
                 *ui.project_page_selected.borrow_mut() = Some(id.clone());
                 *ui.active_project.borrow_mut() = Some((id.clone(), name.clone()));
+                sync_active_purpose_to_project(&ui);
                 refresh_project_context(&ui);
                 sync_project_archive_button(&ui);
                 refresh_project_workspace(&ui);
@@ -1469,12 +1497,18 @@ fn refresh_project_workspace(ui: &Rc<Ui>) {
     render_workspace_purposes(ui);
 }
 
-/// 工作区目的渲染（P1 容器视图）：列出选中项目名下目的；点击 chip = 选用该目的并回抽卡页。
+/// 工作区目的渲染（P1 容器视图，验收③）：每行 = 选用 chip + 编辑 / 停用启用 / 删除（两步确认）；
+/// 停用目的不可选用；归档工程冻结名下目的的全部管理操作；列表重建即解除删除确认态。
 fn render_workspace_purposes(ui: &Rc<Ui>) {
     while let Some(child) = ui.workspace_purposes.first_child() { ui.workspace_purposes.remove(&child); }
     ui.workspace_scenes.borrow_mut().clear();
+    disarm_purpose_delete(ui);
     let selected = ui.project_page_selected.borrow().clone();
     let purposes = ui.purposes_cache.borrow().clone();
+    let project_archived = selected.as_deref()
+        .and_then(|id| ui.projects_cache.borrow().iter().find(|project| project.id == id)
+            .map(|project| project.status == "ARCHIVED"))
+        .unwrap_or(false);
     let owned: Vec<&muse_core::Purpose> = match selected {
         Some(id) => purposes.iter().filter(|purpose| purpose.project_id.as_deref() == Some(id.as_str())).collect(),
         None => Vec::new(),
@@ -1487,18 +1521,22 @@ fn render_workspace_purposes(ui: &Rc<Ui>) {
         ui.workspace_purposes.append(&hint);
         return;
     }
-    let flow = gtk::FlowBox::new();
-    flow.set_selection_mode(gtk::SelectionMode::None);
-    flow.set_max_children_per_line(2);
-    flow.set_column_spacing(6); flow.set_row_spacing(6);
-    flow.add_css_class("purpose-chips");
     let mut group: Option<gtk::ToggleButton> = None;
     for purpose in sorted {
-        let button = gtk::ToggleButton::with_label(&purpose.name);
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        let disabled = !purpose.enabled;
+        let chip_label = if disabled { format!("{}（已停用）", purpose.name) } else { purpose.name.clone() };
+        let button = gtk::ToggleButton::with_label(&chip_label);
         button.add_css_class("chip"); button.set_hexpand(true);
-        button.set_tooltip_text(Some(&format!("{} 个词条组合；点击选用该目的并回抽卡页", purpose.term_ids.len())));
+        let chip_tip = if disabled {
+            "停用目的不参与抽卡：点「启用」恢复后可选用".to_string()
+        } else {
+            format!("{} 个词条组合；点击选用该目的并回抽卡页", purpose.term_ids.len())
+        };
+        button.set_tooltip_text(Some(&chip_tip));
+        if disabled { button.set_sensitive(false); }
         if let Some(first) = group.as_ref() { button.set_group(Some(first)); } else { group = Some(button.clone()); }
-        if ui.active_purpose_id.borrow().as_deref() == Some(purpose.id.as_str()) { button.set_active(true); }
+        if !disabled && ui.active_purpose_id.borrow().as_deref() == Some(purpose.id.as_str()) { button.set_active(true); }
         let pid = purpose.id.clone(); let name = purpose.name.clone();
         button.connect_toggled({
             let ui = ui.clone();
@@ -1512,9 +1550,162 @@ fn render_workspace_purposes(ui: &Rc<Ui>) {
             }
         });
         ui.workspace_scenes.borrow_mut().push(button.clone());
-        flow.insert(&button, -1);
+        row.append(&button);
+        // 行内管理操作：编辑（表单回填全量）/ 停用启用（PUT 保原配置）/ 删除（两步确认）。
+        let edit_btn = gtk::Button::with_label("编辑");
+        edit_btn.add_css_class("tool-btn");
+        let status_btn = gtk::Button::with_label(if disabled { "启用" } else { "停用" });
+        status_btn.add_css_class("tool-btn");
+        let delete_btn = gtk::Button::with_label("删除");
+        delete_btn.add_css_class("tool-btn");
+        if project_archived {
+            for (widget, tip) in [(&edit_btn, "已归档项目冻结名下目的：请先恢复项目"),
+                                  (&status_btn, "已归档项目冻结名下目的：请先恢复项目"),
+                                  (&delete_btn, "已归档项目冻结名下目的：请先恢复项目")] {
+                widget.set_sensitive(false);
+                widget.set_tooltip_text(Some(tip));
+            }
+        } else {
+            edit_btn.set_tooltip_text(Some("回填该目的的名称与词条勾选态，全量修改（保存后整体替换）"));
+            status_btn.set_tooltip_text(Some(if disabled { "启用后恢复参与抽卡" } else { "停用后退出抽卡选择与偏好挂靠" }));
+            delete_btn.set_tooltip_text(Some("删除该目的及其词条组合配置：首次点击进入确认态，再次点击执行"));
+            let purpose_id = purpose.id.clone();
+            edit_btn.connect_clicked({ let ui = ui.clone(); move |_| {
+                if let Some(target) = ui.purposes_cache.borrow().iter().find(|p| p.id == purpose_id).cloned() {
+                    open_purpose_form_edit(&ui, &target);
+                }
+            }});
+            let purpose_id = purpose.id.clone();
+            let enabled = purpose.enabled;
+            status_btn.connect_clicked({ let ui = ui.clone(); move |_| toggle_purpose_enabled(&ui, purpose_id.clone(), enabled) });
+            let purpose_id = purpose.id.clone();
+            let purpose_name = purpose.name.clone();
+            let armed_button = delete_btn.clone();
+            delete_btn.connect_clicked({ let ui = ui.clone(); move |_| {
+                delete_purpose_from_workspace(&ui, purpose_id.clone(), purpose_name.clone(), &armed_button);
+            }});
+        }
+        row.append(&edit_btn); row.append(&status_btn); row.append(&delete_btn);
+        ui.workspace_purposes.append(&row);
     }
-    ui.workspace_purposes.append(&flow);
+}
+
+/// 解除工作区目的删除确认态：复位按钮文案并清空登记（编辑/停用操作与列表重建都会调用）。
+fn disarm_purpose_delete(ui: &Rc<Ui>) {
+    if let Some((_, button)) = ui.purpose_delete_armed.borrow_mut().take() { button.set_label("删除"); }
+}
+
+/// 打开新建模式目的表单：清空名称、清编辑态、词条列表不带预选，文案回到新建态。
+fn open_purpose_form_create(ui: &Rc<Ui>) {
+    *ui.purpose_editing.borrow_mut() = None;
+    ui.purpose_name.set_text("");
+    load_purpose_terms(ui, None);
+    ui.purpose_save_btn.set_label("保存目的");
+    ui.purpose_status.set_text("勾选至少一个词条后保存；重复勾选不会生效。");
+    ui.purpose_revealer.set_reveal_child(true);
+}
+
+/// 打开编辑模式目的表单（验收③）：回填名称与词条勾选态（含已不在启用池的停用词条，
+/// 保证 PUT 全量更新不丢配置），保存文案切「保存修改」。
+fn open_purpose_form_edit(ui: &Rc<Ui>, purpose: &muse_core::Purpose) {
+    disarm_purpose_delete(ui);
+    *ui.purpose_editing.borrow_mut() = Some(purpose.id.clone());
+    ui.purpose_name.set_text(&purpose.name);
+    load_purpose_terms(ui, Some(purpose.term_ids.clone()));
+    ui.purpose_save_btn.set_label("保存修改");
+    ui.purpose_status.set_text("编辑为全量更新：保存后名称与词条组合整体替换为当前表单内容。");
+    ui.purpose_revealer.set_reveal_child(true);
+}
+
+/// 收起目的表单并复位编辑态：保存按钮回到「保存目的」，下次展开即新建模式。
+fn close_purpose_form(ui: &Rc<Ui>) {
+    ui.purpose_revealer.set_reveal_child(false);
+    *ui.purpose_editing.borrow_mut() = None;
+    ui.purpose_save_btn.set_label("保存目的");
+}
+
+/// 工作区目的停用/启用（验收③）：PUT 全量保原名称/词条组合，仅翻转 enabled；
+/// 停用选中目的时同步清空抽卡页选中态（停用目的不可抽卡）。
+fn toggle_purpose_enabled(ui: &Rc<Ui>, id: String, enable: bool) {
+    disarm_purpose_delete(ui);
+    let Some(purpose) = ui.purposes_cache.borrow().iter().find(|purpose| purpose.id == id).cloned() else {
+        ui.purpose_status.set_text("目的已不存在，请刷新后重试。");
+        return;
+    };
+    let client = match client(ui) { Ok(value) => value, Err(error) => { ui.purpose_status.set_text(&error); return; } };
+    let input = muse_core::PurposeInput {
+        project_id: purpose.project_id.clone().unwrap_or_default(),
+        name: purpose.name.clone(),
+        description: purpose.description.clone(),
+        enabled: enable,
+        material_ids: purpose.term_ids.clone(),
+    };
+    ui.purpose_status.set_text(if enable { "正在启用目的…" } else { "正在停用目的…" });
+    run_bg(move || client.update_purpose(&id, &input), {
+        let ui = ui.clone();
+        move |result: Result<muse_core::Purpose, _>| match result {
+            Ok(updated) => {
+                let action = if updated.enabled { "启用" } else { "停用" };
+                if !updated.enabled && ui.active_purpose_id.borrow().as_deref() == Some(updated.id.as_str()) {
+                    *ui.active_purpose_id.borrow_mut() = None;
+                }
+                ui.purpose_status.set_text(&format!("目的「{}」已{}。", updated.name, action));
+                ui.project_page_status.set_text(&format!("抽卡目的「{}」已{}。", updated.name, action));
+                append_log(&ui, LogLevel::Success, &format!("抽卡目的「{}」已{}", updated.name, action));
+                load_purposes(&ui);
+                if ui.projects_built.get() { load_projects_page(&ui); }
+            }
+            Err(error) => {
+                ui.purpose_status.set_text(&format!("{}失败：{error}", if enable { "启用" } else { "停用" }));
+                append_log(&ui, LogLevel::Error, &format!("抽卡目的停用/启用失败：{error}"));
+            }
+        }
+    });
+}
+
+/// 工作区目的删除（验收③，两步确认）：首次点击进入确认态并警示，再次点击执行；
+/// 切换编辑/停用操作或列表重建自动解除确认态。删除选中目的时同步清空抽卡页选中态与编辑态。
+fn delete_purpose_from_workspace(ui: &Rc<Ui>, id: String, name: String, button: &gtk::Button) {
+    let mut armed = ui.purpose_delete_armed.borrow_mut();
+    if let Some((_, previous)) = armed.as_ref() { previous.set_label("删除"); }
+    if armed.as_ref().map(|(armed_id, _)| armed_id == &id).unwrap_or(false) {
+        *armed = None;
+        drop(armed);
+        let client = match client(ui) { Ok(value) => value, Err(error) => { ui.purpose_status.set_text(&error); return; } };
+        let deleted_id = id.clone();
+        let armed_button = button.clone();
+        ui.purpose_status.set_text(&format!("正在删除目的「{name}」…"));
+        run_bg(move || client.delete_purpose(&id), {
+            let ui = ui.clone();
+            move |result: Result<muse_core::DeleteResponse, _>| match result {
+                Ok(_) => {
+                    // 被删目的是当前选中目的 / 编辑目标时，同步清空对应语境。
+                    if ui.active_purpose_id.borrow().as_deref() == Some(deleted_id.as_str()) {
+                        *ui.active_purpose_id.borrow_mut() = None;
+                    }
+                    if ui.purpose_editing.borrow().as_deref() == Some(deleted_id.as_str()) {
+                        close_purpose_form(&ui);
+                    }
+                    ui.purpose_status.set_text(&format!("目的「{name}」已删除。"));
+                    ui.project_page_status.set_text(&format!("抽卡目的「{name}」已删除。"));
+                    append_log(&ui, LogLevel::Success, &format!("抽卡目的「{name}」已删除"));
+                    load_purposes(&ui);
+                    if ui.projects_built.get() { load_projects_page(&ui); }
+                }
+                Err(error) => {
+                    *ui.purpose_delete_armed.borrow_mut() = None;
+                    armed_button.set_label("删除");
+                    ui.purpose_status.set_text(&format!("删除失败：{error}"));
+                    append_log(&ui, LogLevel::Error, &format!("抽卡目的删除失败：{error}"));
+                }
+            }
+        });
+        return;
+    }
+    *armed = Some((id, button.clone()));
+    drop(armed);
+    button.set_label("确认删除");
+    ui.purpose_status.set_text(&format!("将删除目的「{name}」及其词条组合配置；再次点击「确认删除」执行。"));
 }
 
 /// 归档/恢复按钮随选中项目状态切换文案：无选中则置灰提示先选卡。
@@ -1591,6 +1782,9 @@ fn rename_project_page(ui: &Rc<Ui>) {
 }
 
 /// 项目页归档/恢复：作用于选中的项目卡；归档后名下目的冻结不可抽卡，恢复即解冻。
+/// D6 归档即冻结语境（验收④）：归档的正是当前抽卡工程时，强制退出抽卡语境——当前项目与
+/// 选中目的一并清空，上下文行/chips 随 load_projects 重载联动（语境延续与自动选择分支已排除
+/// ARCHIVED，不会回落到已归档工程）；工作区表单与删除确认态一并复位。
 fn toggle_project_status_page(ui: &Rc<Ui>) {
     let id = ui.project_page_selected.borrow().clone();
     let Some(id) = id else { ui.project_page_status.set_text("请先点选一个项目卡。"); return; };
@@ -1601,9 +1795,22 @@ fn toggle_project_status_page(ui: &Rc<Ui>) {
         let ui = ui.clone();
         move |result: Result<muse_core::Project, _>| match result {
             Ok(project) => {
-                let action = if project.status == "ARCHIVED" { "归档" } else { "恢复" };
+                let archived = project.status == "ARCHIVED";
+                let action = if archived { "归档" } else { "恢复" };
+                if archived {
+                    let was_active = ui.active_project.borrow().as_ref()
+                        .map(|(active_id, _)| active_id == &project.id).unwrap_or(false);
+                    if was_active {
+                        *ui.active_project.borrow_mut() = None;
+                        *ui.active_purpose_id.borrow_mut() = None;
+                        ui.status.set_text(&format!("当前项目「{}」已归档：抽卡语境已退出；请选择其他项目或恢复该项目后再抽卡。", project.name));
+                    }
+                    // 归档工程名下目的冻结：编辑表单与删除确认态复位，避免在冻结语境里继续操作。
+                    close_purpose_form(&ui);
+                    disarm_purpose_delete(&ui);
+                }
                 ui.project_page_status.set_text(&format!("项目「{}」已{}；名下目的同步{}。", project.name, action,
-                    if project.status == "ARCHIVED" { "冻结" } else { "解冻" }));
+                    if archived { "冻结" } else { "解冻" }));
                 append_log(&ui, LogLevel::Success, &format!("项目「{}」已{}", project.name, action));
                 load_projects_page(&ui);
                 load_projects(&ui);
@@ -2305,7 +2512,9 @@ fn purpose_chip(ui: &Rc<Ui>, purpose: &muse_core::Purpose) -> gtk::ToggleButton 
 }
 
 /// 加载当前已选分类下的词条，供目的配置表单勾选（每次展开/切换分类刷新）。
-fn load_purpose_terms(ui: &Rc<Ui>) {
+/// preselect：编辑模式回填勾选态（验收③）——目的原有词条中已不在启用池的（停用词条）
+/// 以受控勾选行保留，保证 PUT 全量更新不丢配置（服务端仅校验词条存在性与归属）。
+fn load_purpose_terms(ui: &Rc<Ui>, preselect: Option<Vec<String>>) {
     while let Some(child) = ui.purpose_terms.first_child() { ui.purpose_terms.remove(&child); }
     let selected: Vec<String> = ui.categories.borrow().iter()
         .filter(|(_, button)| button.is_active()).map(|(id, _)| id.clone()).collect();
@@ -2327,19 +2536,35 @@ fn load_purpose_terms(ui: &Rc<Ui>) {
     }, {
         let ui = ui.clone();
         move |rows: Vec<(String, String)>| {
-            let total = rows.len();
+            // 原有词条中不在启用池的部分（如已被停用）：单独成行并保持勾选，保存时随全量更新保留。
+            let missing: Vec<String> = match &preselect {
+                Some(ids) => ids.iter().filter(|id| !rows.iter().any(|(row_id, _)| row_id == *id)).cloned().collect(),
+                None => Vec::new(),
+            };
+            let total = rows.len() + missing.len();
             for (id, label) in rows {
                 let check = gtk::CheckButton::with_label(&label);
                 check.set_widget_name(&id);
+                if preselect.as_ref().map(|ids| ids.iter().any(|pid| pid == &id)).unwrap_or(false) {
+                    check.set_active(true);
+                }
                 ui.purpose_terms.append(&check);
             }
-            ui.purpose_status.set_text(&format!("勾选至少一个词条后保存；共 {total} 个候选项。"));
+            for id in &missing {
+                let check = gtk::CheckButton::with_label(&format!("（已停用词条）{id}"));
+                check.set_widget_name(id);
+                check.set_active(true);
+                ui.purpose_terms.append(&check);
+            }
+            let carry_note = if missing.is_empty() { String::new() } else { format!("；另保留 {} 个已停用词条引用", missing.len()) };
+            ui.purpose_status.set_text(&format!("勾选至少一个词条后保存；共 {total} 个候选项{carry_note}。"));
         }
     });
 }
 
-/// 保存目的（P1）：目的归属当前项目（创作工程）——不再从任何表单项目下拉取值；
-/// 收集勾选词条（顺序稳定、CheckButton 天然去重），校验后调用服务端。
+/// 保存目的（P1 验收③：新建/编辑共用一件表单）：编辑模式（purpose_editing = Some(id)）走
+/// update_purpose 全量更新——归属与启用态保持原值（归属不可变由服务端校验，启停走专门操作）；
+/// 新建模式归属当前项目（创作工程）。收集勾选词条（顺序稳定、CheckButton 天然去重），校验后调用服务端。
 fn save_purpose(ui: &Rc<Ui>) {
     let name = ui.purpose_name.text().trim().to_string();
     if name.is_empty() { ui.purpose_status.set_text("目的名称不能为空。"); return; }
@@ -2358,6 +2583,37 @@ fn save_purpose(ui: &Rc<Ui>) {
     }
     if ids.is_empty() { ui.purpose_status.set_text("请至少勾选一个词条。"); return; }
     let client = match client(ui) { Ok(value) => value, Err(error) => { ui.purpose_status.set_text(&error); return; } };
+    if let Some(edit_id) = ui.purpose_editing.borrow().clone() {
+        // 编辑模式：PUT 全量更新；目标失效（已被删除）时复位表单为新建模式，不静默改建。
+        let Some(existing) = ui.purposes_cache.borrow().iter().find(|purpose| purpose.id == edit_id).cloned() else {
+            close_purpose_form(ui);
+            ui.purpose_status.set_text("编辑目标已不存在（可能已被删除）：表单已复位为新建模式。");
+            return;
+        };
+        let input = muse_core::PurposeInput {
+            project_id: existing.project_id.clone().unwrap_or(project_id),
+            name,
+            description: existing.description.clone(),
+            enabled: existing.enabled,
+            material_ids: ids,
+        };
+        ui.purpose_status.set_text("正在保存修改…");
+        run_bg(move || client.update_purpose(&edit_id, &input), {
+            let ui = ui.clone();
+            move |result: Result<muse_core::Purpose, _>| match result {
+                Ok(purpose) => {
+                    close_purpose_form(&ui);
+                    ui.purpose_status.set_text(&format!("目的「{}」已更新（{} 个词条）。", purpose.name, purpose.term_ids.len()));
+                    ui.project_page_status.set_text(&format!("抽卡目的「{}」已更新（{} 个词条）。", purpose.name, purpose.term_ids.len()));
+                    append_log(&ui, LogLevel::Success, &format!("抽卡目的「{}」已更新", purpose.name));
+                    load_purposes(&ui);
+                    if ui.projects_built.get() { load_projects_page(&ui); }
+                }
+                Err(error) => ui.purpose_status.set_text(&format!("保存失败：{error}")),
+            }
+        });
+        return;
+    }
     let input = muse_core::PurposeInput { project_id, name, description: None, enabled: true, material_ids: ids };
     ui.purpose_status.set_text("正在保存目的…");
     run_bg(move || client.create_purpose(&input), {
