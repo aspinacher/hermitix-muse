@@ -40,6 +40,23 @@ function Assert-LastExit {
     if ($LASTEXITCODE -ne 0) { throw "$Name 失败（exit=$LASTEXITCODE）$Output" }
 }
 
+# PS 5.1 坑：原生命令 stderr 经 2>&1 重定向会变成 ErrorRecord，ErrorActionPreference=Stop 时
+# 首条 WARNING（如 mvn jansi/guava 噪声）即终止脚本。门禁/构建类调用统一局部降级 Continue，
+# 以 $LASTEXITCODE 为准（与 verify-muse.ps1 同款模式），返回退出码。
+function Invoke-NativeQuiet {
+    param([string]$FilePath, [string[]]$ArgumentList, [string]$Label)
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $FilePath @ArgumentList 2>&1 | Out-Null
+        $code = $LASTEXITCODE
+        Write-Verbose ("[{0}] exit={1}" -f $Label, $code)
+        return $code
+    } finally {
+        $ErrorActionPreference = $previous
+    }
+}
+
 # ---- 0. 前置校验：版本格式 / 令牌 / 工作区干净 / 远端 slug ----
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "版本号必须是 x.y.z 形式：$Version" }
 if (-not $DryRun -and [string]::IsNullOrWhiteSpace($Token)) { throw '缺少 Gitee 令牌：请设置环境变量 GITEE_TOKEN 或传 -Token（脚本不落盘凭据）' }
@@ -83,8 +100,10 @@ foreach ($file in $versionFiles) {
     [System.IO.File]::WriteAllText($file.Path, ($lines -join "`r`n") + "`r`n", $Utf8NoBom)
 }
 if ($oldVersion -ne $Version) {
-    & cargo check --quiet --manifest-path (Join-Path $root 'Cargo.toml') 2>&1 | Out-Null; Assert-LastExit 'cargo check（root workspace，刷新 Cargo.lock）'
-    & cargo check --quiet --manifest-path (Join-Path $root 'apps\desktop\Cargo.toml') 2>&1 | Out-Null; Assert-LastExit 'cargo check（desktop，刷新 Cargo.lock）'
+    $exit = Invoke-NativeQuiet -FilePath 'cargo' -ArgumentList @('check', '--quiet', '--manifest-path', (Join-Path $root 'Cargo.toml')) -Label 'cargo check root'
+    if ($exit -ne 0) { throw "cargo check（root workspace，刷新 Cargo.lock）失败（exit=$exit）" }
+    $exit = Invoke-NativeQuiet -FilePath 'cargo' -ArgumentList @('check', '--quiet', '--manifest-path', (Join-Path $root 'apps\desktop\Cargo.toml')) -Label 'cargo check desktop'
+    if ($exit -ne 0) { throw "cargo check（desktop，刷新 Cargo.lock）失败（exit=$exit）" }
 }
 Write-Step 'version-bump' 'passed' "$oldVersion -> $Version（pom / openapi / workspace Cargo.toml / desktop Cargo.toml + 双 Cargo.lock）"
 
@@ -111,8 +130,12 @@ if ($SkipGates) {
     )) {
         $gateArgs = $gate.Args
         $gateLog = Join-Path $logDir $gate.Script
+        $previous = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
         & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path (Join-Path $root 'scripts') $gate.Script) @gateArgs -JavaHome $JavaHome -Maven $Maven 2>&1 | Tee-Object -FilePath $gateLog | Out-Null
-        Assert-LastExit "gate:$($gate.Script)"
+        $gateExit = $LASTEXITCODE
+        $ErrorActionPreference = $previous
+        if ($gateExit -ne 0) { throw "gate:$($gate.Script) 失败（exit=$gateExit），日志 $gateLog" }
         Write-Step "gate:$($gate.Script)" 'passed'
     }
 }
@@ -144,8 +167,8 @@ if ($SkipG7 -or $DryRun) {
     try {
         & git clone --quiet $remoteUrl $g7Dir
         Assert-LastExit 'g7:git clone'
-        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $g7Dir 'scripts\install-muse-devtools.ps1') 2>&1 | Out-Null
-        Assert-LastExit 'g7:install-muse-devtools'
+        $exit = Invoke-NativeQuiet -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $g7Dir 'scripts\install-muse-devtools.ps1')) -Label 'g7:install-muse-devtools'
+        if ($exit -ne 0) { throw "g7:install-muse-devtools 失败（exit=$exit）" }
         foreach ($gate in @(
             @{ Script = 'preflight-muse.ps1'; Args = @() },
             @{ Script = 'verify-muse.ps1';    Args = @() },
@@ -153,8 +176,12 @@ if ($SkipG7 -or $DryRun) {
         )) {
             $gateArgs = $gate.Args
             $g7Log = Join-Path $logDir ("g7-" + $gate.Script)
+            $previous = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
             & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path (Join-Path $g7Dir 'scripts') $gate.Script) @gateArgs -JavaHome $JavaHome -Maven $Maven 2>&1 | Tee-Object -FilePath $g7Log | Out-Null
-            Assert-LastExit "g7:gate:$($gate.Script)"
+            $gateExit = $LASTEXITCODE
+            $ErrorActionPreference = $previous
+            if ($gateExit -ne 0) { throw "g7:gate:$($gate.Script) 失败（exit=$gateExit），日志 $g7Log" }
         }
         Write-Step 'g7-clone-verify' 'passed'
     } finally {
@@ -166,10 +193,12 @@ if ($SkipG7 -or $DryRun) {
 $jarSource = Join-Path $root 'server\target\hermitix-muse-server.jar'
 $exeSource = Join-Path $root 'apps\desktop\target\debug\hermitix-muse-desktop.exe'
 if (-not (Test-Path -LiteralPath $jarSource)) {
-    & $Maven -B -q package 2>&1 | Out-Null; Assert-LastExit 'mvn package'; 
+    $exit = Invoke-NativeQuiet -FilePath $Maven -ArgumentList @('-B', '-q', 'package') -Label 'mvn package'
+    if ($exit -ne 0) { throw "mvn package 失败（exit=$exit）" }
 }
 if (-not (Test-Path -LiteralPath $exeSource)) {
-    & cargo build --quiet --manifest-path (Join-Path $root 'apps\desktop\Cargo.toml') 2>&1 | Out-Null; Assert-LastExit 'cargo build（desktop）'
+    $exit = Invoke-NativeQuiet -FilePath 'cargo' -ArgumentList @('build', '--quiet', '--manifest-path', (Join-Path $root 'apps\desktop\Cargo.toml')) -Label 'cargo build desktop'
+    if ($exit -ne 0) { throw "cargo build（desktop）失败（exit=$exit）" }
 }
 $jarArtifact = Join-Path $releaseDir "hermitix-muse-server-$Version-shaded.jar"
 $exeArtifact = Join-Path $releaseDir "hermitix-muse-desktop-$Version.exe"
