@@ -4,7 +4,7 @@ use gtk::glib;
 use gtk::pango;
 use gtk::prelude::*;
 use muse_client::MuseClient;
-use muse_core::{validate_draw, Bootstrap, Category, DrawGroup, DrawRequest, DrawResponse, HistoryPatch, OutputFormat};
+use muse_core::{validate_draw, Bootstrap, Category, ComboInput, ComboSlotInput, DrawGroup, DrawRequest, DrawResponse, HistoryPatch, OutputFormat, PreferenceTagRule};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -29,12 +29,15 @@ window { background-color: #F6F8FD; }
 .module-card--draw { border-left: 4px solid #4C5FD7; }
 .module-card--manage { border-left: 4px solid #0E9E9E; }
 .module-card--projects { border-left: 4px solid #B45309; }
+.module-card--combos { border-left: 4px solid #7C5CD6; }
 .module-card--active { border-color: #C9D2F2; background: linear-gradient(90deg, #EEF1FD, #FFFFFF 70%); }
 .module-card--active .module-title { color: #33409E; }
 .module-card--manage.module-card--active { border-color: #BEE3E3; background: linear-gradient(90deg, #E9F6F6, #FFFFFF 70%); }
 .module-card--manage.module-card--active .module-title { color: #0B6464; }
 .module-card--projects.module-card--active { border-color: #F0D9BC; background: linear-gradient(90deg, #FDF3E7, #FFFFFF 70%); }
 .module-card--projects.module-card--active .module-title { color: #8A4B06; }
+.module-card--combos.module-card--active { border-color: #D8CCF2; background: linear-gradient(90deg, #F1ECFC, #FFFFFF 70%); }
+.module-card--combos.module-card--active .module-title { color: #5B3FA8; }
 .module-icon { font-size: 18px; }
 .module-title { font-size: 15px; font-weight: 700; color: #1F2536; }
 .module-sub { font-size: 11px; color: #4E5872; }
@@ -63,6 +66,22 @@ window { background-color: #F6F8FD; }
 .project-card.dim-group { background: #F4F5F8; border-style: dashed; }
 .project-card-title { font-size: 14px; font-weight: 700; color: #1F2536; }
 .project-card-meta { font-size: 11px; color: #5A6480; }
+/* 组合一级页（P4/V13）：整卡可选中（互斥组），停用组合虚线置灰不可抽卡。 */
+.combo-card { background: #ffffff; border: 1px solid #E2E7F3; border-radius: 12px; padding: 10px 14px; }
+.combo-card:hover { border-color: #A9B6EA; }
+.combo-card:checked { border: 2px solid #7C5CD6; background: #F7F4FE; }
+.combo-card.dim-group { background: #F4F5F8; border-style: dashed; }
+.combo-card-title { font-size: 14px; font-weight: 700; color: #1F2536; }
+.combo-card-meta { font-size: 11px; color: #5A6480; }
+/* 组合抽卡通道横幅：通道激活时置顶提示「分类/目的暂不参与」，一键退出。 */
+.combo-banner { background: linear-gradient(90deg, #F1ECFC, #FFFFFF 80%); border: 1px solid #D8CCF2; border-radius: 12px; padding: 8px 12px; }
+.combo-banner-text { font-size: 12px; font-weight: 700; color: #5B3FA8; }
+/* 组合卡内槽位分区：每槽一个小节头（槽位徽章 + 张数），其下逐词条渲染。 */
+.slot-badge { background: #7C5CD6; color: #ffffff; border-radius: 999px; padding: 2px 10px; font-size: 11px; font-weight: 700; }
+.slot-head { font-size: 11px; font-weight: 700; color: #5B3FA8; }
+/* 删除类操作：红边按钮，用于组合删除的第二步确认态。 */
+.btn-danger { background: #ffffff; color: #B42318; border: 1px solid #F3C2C2; border-radius: 10px; padding: 6px 12px; font-weight: 600; }
+.btn-danger:hover { background: #FEF3F2; border-color: #B42318; }
 .project-badge { font-size: 10px; font-weight: 700; color: #0B6464; background: #E6F4F1; border-radius: 999px; padding: 2px 8px; }
 .project-badge.badge-archived { color: #6B7280; background: #E5E7EB; }
 
@@ -155,10 +174,17 @@ pub(crate) struct Limits {
     pub(crate) page_size_default: u32,
     /// 词条管理每页条数上限（V12，来自 materials.page.size.max）。
     pub(crate) page_size_max: u32,
+    /// 组合槽位数量上限（V13/P4，来自 combo.slots.max）。
+    pub(crate) combo_slots_max: u32,
+    /// 组合单槽每槽张数上限（V13/P4，来自 combo.slot.count.max）。
+    pub(crate) combo_slot_count_max: u32,
+    /// 组合名称长度上限（V13/P4，来自 combo.name.max.length）。
+    pub(crate) combo_name_max: u32,
 }
 impl Default for Limits {
     fn default() -> Self {
-        Self { max_categories: 8, max_count: 20, max_tags: 8, page_size_default: 20, page_size_max: 200 }
+        Self { max_categories: 8, max_count: 20, max_tags: 8, page_size_default: 20, page_size_max: 200,
+            combo_slots_max: 8, combo_slot_count_max: 8, combo_name_max: 120 }
     }
 }
 
@@ -173,6 +199,21 @@ const LOG_DEFAULT_HEIGHT: i32 = 180;
 pub(crate) enum LogLevel { Info, Success, Warn, Error }
 
 pub(crate) struct LogEntry { time: String, level: LogLevel, message: String }
+
+/// 组合槽位编辑器的一行句柄（P4）：新建/编辑表单动态增删行，保存时逐行收集为 ComboSlotInput。
+pub(crate) struct ComboSlotRow {
+    row: gtk::Box,
+    name: gtk::Entry,
+    /// 来源下拉：0=分类池，1=指定词条。
+    source: gtk::DropDown,
+    /// 分类下拉（来源=分类池时可见）：选项来自 combo_form_categories（服务端分类目录）。
+    category: gtk::DropDown,
+    /// 词条 ID 输入（来源=指定词条时可见）：逗号分隔，来自词条管理页复制的 id。
+    entries: gtk::Entry,
+    count: gtk::SpinButton,
+    include: gtk::Entry,
+    exclude: gtk::Entry,
+}
 
 #[derive(Clone)]
 pub(crate) struct Ui {
@@ -255,6 +296,34 @@ pub(crate) struct Ui {
     pub(crate) project_page_status: gtk::Label,
     pub(crate) projects_cache: Rc<RefCell<Vec<muse_core::Project>>>,
     pub(crate) project_page_selected: Rc<RefCell<Option<String>>>,
+    /// 组合一级页（V13/P4）：组合是多槽位抽卡配方，CRUD 与组合抽卡入口成页管理。
+    pub(crate) nav_combos: gtk::Button,
+    pub(crate) combos_slot: gtk::Box,
+    pub(crate) combos_built: Rc<std::cell::Cell<bool>>,
+    pub(crate) combos_list: gtk::Box,
+    pub(crate) combos_cache: Rc<RefCell<Vec<muse_core::Combo>>>,
+    pub(crate) combo_page_selected: Rc<RefCell<Option<String>>>,
+    pub(crate) combo_page_status: gtk::Label,
+    /// 组合表单（新建 / 编辑共用）：Revealer 展开；combo_editing=None 为新建、Some(id) 为编辑（PUT 全量）。
+    pub(crate) combo_form: gtk::Revealer,
+    pub(crate) combo_editing: Rc<RefCell<Option<String>>>,
+    pub(crate) combo_name: gtk::Entry,
+    pub(crate) combo_desc: gtk::Entry,
+    /// 槽位编辑器：动态行容器 + 行句柄（新建/重填时整体重建）；分类下拉模型来自服务端分类目录。
+    pub(crate) combo_slot_rows: gtk::Box,
+    pub(crate) combo_slot_handles: Rc<RefCell<Vec<ComboSlotRow>>>,
+    pub(crate) combo_form_categories: Rc<RefCell<Vec<String>>>,
+    pub(crate) combo_form_save: gtk::Button,
+    /// 作用于选中组合卡的操作：抽卡入口 / 停用启用 / 删除（两步确认）。
+    pub(crate) combo_btn_draw: gtk::Button,
+    pub(crate) combo_btn_edit: gtk::Button,
+    pub(crate) combo_btn_status: gtk::Button,
+    pub(crate) combo_btn_delete: gtk::Button,
+    pub(crate) combo_delete_armed: Rc<std::cell::Cell<bool>>,
+    /// 组合抽卡通道：激活时抽卡请求走 comboId（与分类/目的互斥），横幅常驻提示。
+    pub(crate) combo_banner: gtk::Box,
+    pub(crate) combo_banner_label: gtk::Label,
+    pub(crate) active_combo: Rc<RefCell<Option<(String, String)>>>,
     /// 底部状态栏：左侧常驻摘要（连接态/当前页/最近操作），右侧日志折叠小按钮。
     pub(crate) bar_status: gtk::Label,
     pub(crate) log_toggle: gtk::Button,
@@ -322,7 +391,8 @@ pub fn build(app: &gtk::Application) {
     let (nav_draw, draw_sub) = nav_card("✨", "灵感抽卡", "选分类 → 随机抽卡 → 结果与历史", "module-card--draw");
     let (nav_manage, manage_sub) = nav_card("📚", "词条管理", "词条、分类与标签维护", "module-card--manage");
     let (nav_projects, projects_sub) = nav_card("🗂", "项目", "抽卡目的的归属：新建、归档与盘点", "module-card--projects");
-    module_bar.append(&nav_draw); module_bar.append(&nav_manage); module_bar.append(&nav_projects);
+    let (nav_combos, combos_sub) = nav_card("🧩", "组合", "多槽位配方：管理组合并按组合抽卡", "module-card--combos");
+    module_bar.append(&nav_draw); module_bar.append(&nav_manage); module_bar.append(&nav_projects); module_bar.append(&nav_combos);
     root.append(&module_bar);
 
     // 主页面栈：抽卡页（立即构建）+ 词条管理页（首次进入时惰性装配）。
@@ -487,6 +557,21 @@ pub fn build(app: &gtk::Application) {
     purpose_form.append(&purpose_status);
     purpose_revealer.set_child(Some(&purpose_form));
     config_body.append(&purpose_revealer);
+
+    // 组合抽卡通道横幅（P4）：从组合页「用此组合抽卡」激活；激活时分类/目的暂不参与，一键退出。
+    let combo_banner_label = gtk::Label::new(None);
+    combo_banner_label.add_css_class("combo-banner-text");
+    combo_banner_label.set_halign(gtk::Align::Start); combo_banner_label.set_hexpand(true);
+    combo_banner_label.set_wrap(true); combo_banner_label.set_valign(gtk::Align::Center);
+    let combo_banner_exit = gtk::Button::with_label("退出组合通道");
+    combo_banner_exit.add_css_class("tool-btn");
+    combo_banner_exit.set_valign(gtk::Align::Center);
+    combo_banner_exit.set_tooltip_text(Some("退出后恢复按分类/抽卡目的抽卡"));
+    let combo_banner = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    combo_banner.add_css_class("combo-banner");
+    combo_banner.append(&combo_banner_label); combo_banner.append(&combo_banner_exit);
+    combo_banner.set_visible(false);
+    config_body.append(&combo_banner);
 
     // 词条偏好（V9）：服务端偏好的列表与启用开关；「＋ 偏好」展开页内表单（无弹窗）。
     let pref_head = gtk::Box::new(gtk::Orientation::Horizontal, 6);
@@ -705,6 +790,11 @@ pub fn build(app: &gtk::Application) {
     projects_slot.set_hexpand(true); projects_slot.set_vexpand(true);
     stack.add_named(&projects_slot, Some("projects"));
 
+    // 组合一级页占位（V13/P4）：组合槽位配方管理 + 组合抽卡入口；惰性装配。
+    let combos_slot = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    combos_slot.set_hexpand(true); combos_slot.set_vexpand(true);
+    stack.add_named(&combos_slot, Some("combos"));
+
     window.set_child(Some(&root));
 
     let last_draw = Rc::new(RefCell::new(None));
@@ -725,12 +815,30 @@ pub fn build(app: &gtk::Application) {
         project_page_archive: gtk::Button::with_label("归档/恢复"),
         project_page_status: gtk::Label::new(None),
         projects_cache: Rc::new(RefCell::new(Vec::new())), project_page_selected: Rc::new(RefCell::new(None)),
+        nav_combos: nav_combos.clone(),
+        combos_slot: combos_slot.clone(), combos_built: Rc::new(std::cell::Cell::new(false)),
+        combos_list: gtk::Box::new(gtk::Orientation::Vertical, 8),
+        combos_cache: Rc::new(RefCell::new(Vec::new())), combo_page_selected: Rc::new(RefCell::new(None)),
+        combo_page_status: gtk::Label::new(None),
+        combo_form: gtk::Revealer::new(), combo_editing: Rc::new(RefCell::new(None)),
+        combo_name: gtk::Entry::new(), combo_desc: gtk::Entry::new(),
+        combo_slot_rows: gtk::Box::new(gtk::Orientation::Vertical, 6),
+        combo_slot_handles: Rc::new(RefCell::new(Vec::new())),
+        combo_form_categories: Rc::new(RefCell::new(Vec::new())),
+        combo_form_save: gtk::Button::with_label("保存组合"),
+        combo_btn_draw: gtk::Button::with_label("🎴 用此组合抽卡"),
+        combo_btn_edit: gtk::Button::with_label("编辑配方"),
+        combo_btn_status: gtk::Button::with_label("停用组合"),
+        combo_btn_delete: gtk::Button::with_label("删除组合"),
+        combo_delete_armed: Rc::new(std::cell::Cell::new(false)),
+        combo_banner: combo_banner.clone(), combo_banner_label: combo_banner_label.clone(),
+        active_combo: Rc::new(RefCell::new(None)),
         bar_status, log_toggle: log_toggle.clone(), log_panel, log_view, log_count, log_revealer, logs, log_open, log_height,
         responsive: Responsive::start(&window) });
     nav_draw.add_css_class("module-card--active");
     // 响应式：按窗口宽度切换 Paned 主轴并隐藏导航副标题——宽屏左右分栏，窄屏（移动端尺寸）纵向堆叠。
     ui.responsive.register_paned(&paned, 880, 352, 430);
-    for sub in [&draw_sub, &manage_sub, &projects_sub] { ui.responsive.register_nav_sub(sub); }
+    for sub in [&draw_sub, &manage_sub, &projects_sub, &combos_sub] { ui.responsive.register_nav_sub(sub); }
     connect.connect_clicked({ let ui = ui.clone(); move |_| connect_service(&ui) });
     log_toggle.connect_clicked({ let ui = ui.clone(); move |_| toggle_log_panel(&ui, None) });
     log_clear.connect_clicked({ let ui = ui.clone(); move |_| {
@@ -798,6 +906,8 @@ pub fn build(app: &gtk::Application) {
     nav_draw.connect_clicked({ let ui = ui.clone(); move |_| show_page(&ui, "draw") });
     nav_manage.connect_clicked({ let ui = ui.clone(); move |_| show_page(&ui, "manage") });
     nav_projects.connect_clicked({ let ui = ui.clone(); move |_| show_page(&ui, "projects") });
+    nav_combos.connect_clicked({ let ui = ui.clone(); move |_| show_page(&ui, "combos") });
+    combo_banner_exit.connect_clicked({ let ui = ui.clone(); move |_| set_combo_channel(&ui, None) });
     copy.connect_clicked({ let ui = ui.clone(); move |_| {
         let text = ui.output.buffer().text(&ui.output.buffer().start_iter(), &ui.output.buffer().end_iter(), false);
         if text.trim().is_empty() {
@@ -853,9 +963,11 @@ pub(crate) fn show_page(ui: &Ui, name: &str) {
     set_nav_active(&ui.nav_draw, name == "draw");
     set_nav_active(&ui.nav_manage, name == "manage");
     set_nav_active(&ui.nav_projects, name == "projects");
+    set_nav_active(&ui.nav_combos, name == "combos");
     set_bar_status(ui, match name {
         "manage" => "词条管理 · 维护词条、筛选与批量状态",
         "projects" => "项目 · 抽卡目的的归属管理：新建、重命名、归档与盘点",
+        "combos" => "组合 · 多槽位抽卡配方：定义、编辑与按组合抽卡",
         _ => "灵感抽卡 · 选分类与目的，随机组合抽取灵感",
     });
     if name == "manage" {
@@ -872,6 +984,14 @@ pub(crate) fn show_page(ui: &Ui, name: &str) {
             ui.projects_built.set(true);
         }
         load_projects_page(&ui);
+    }
+    if name == "combos" {
+        let ui = Rc::new(ui.clone());
+        if !ui.combos_built.get() {
+            build_combos_page(&ui);
+            ui.combos_built.set(true);
+        }
+        load_combos_page(&ui);
     }
 }
 fn set_nav_active(card: &gtk::Button, active: bool) {
@@ -1349,7 +1469,603 @@ fn toggle_project_status_page(ui: &Rc<Ui>) {
     });
 }
 
-/// 加载服务端目的与项目数据：目的按项目分组渲染（一个项目下可有多个目的），
+// ===== 组合一级页（V13/P4）：组合是多槽位抽卡配方；CRUD + 组合抽卡入口 + 按槽分区渲染 =====
+
+/// 构建组合页骨架：管理操作卡（新建表单开关 / 选中组合操作）+ 新建·编辑共用表单 + 组合卡列表。
+fn build_combos_page(ui: &Rc<Ui>) {
+    let page = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    let header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let title = gtk::Label::new(Some("组合"));
+    title.add_css_class("section-title"); title.set_halign(gtk::Align::Start);
+    let sub = gtk::Label::new(Some("组合 = 多槽位抽卡配方：每个槽位按分类池或指定词条取候选，一次抽出一组；停用组合不可抽卡"));
+    sub.add_css_class("dim-label"); sub.set_valign(gtk::Align::Center);
+    sub.set_hexpand(true); sub.set_wrap(true); sub.set_halign(gtk::Align::Start);
+    header.append(&title); header.append(&sub);
+    page.append(&header);
+
+    let actions = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    actions.add_css_class("panel-card");
+    // 行 1：新建组合表单开关 + 刷新。
+    let create_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let form_toggle = gtk::Button::with_label("＋ 新建组合");
+    form_toggle.add_css_class("btn-soft");
+    form_toggle.set_tooltip_text(Some("展开/收起组合表单；编辑选中组合时同一表单复用"));
+    let refresh_btn = gtk::Button::with_label("刷新");
+    refresh_btn.add_css_class("tool-btn");
+    create_row.append(&form_toggle); create_row.append(&refresh_btn);
+    // 行 2：作用于选中组合卡——抽卡入口 / 编辑配方 / 停用启用 / 删除（两步确认）。
+    let selected_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    ui.combo_btn_draw.add_css_class("btn-primary");
+    ui.combo_btn_edit.add_css_class("btn-soft");
+    ui.combo_btn_status.add_css_class("btn-soft");
+    ui.combo_btn_delete.add_css_class("btn-soft");
+    ui.combo_btn_draw.set_tooltip_text(Some("激活组合抽卡通道并抽一次：count 固定 1，分类/目的暂不参与"));
+    ui.combo_btn_edit.set_tooltip_text(Some("回填选中组合的槽位配方进行全量修改（保存后整套替换）"));
+    ui.combo_btn_status.set_tooltip_text(Some("停用组合不可抽卡；启用后恢复"));
+    ui.combo_btn_delete.set_tooltip_text(Some("删除选中组合：首次点击进入确认态，再次点击执行删除"));
+    selected_row.append(&ui.combo_btn_draw); selected_row.append(&ui.combo_btn_edit); selected_row.append(&ui.combo_btn_status); selected_row.append(&ui.combo_btn_delete);
+    actions.append(&create_row); actions.append(&selected_row); actions.append(&ui.combo_page_status);
+    page.append(&actions);
+
+    // 新建 / 编辑共用表单：名称 + 说明 + 槽位动态行 + 保存；槽位顺序即 slot_index（0 起）。
+    let form = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    form.add_css_class("panel-card");
+    let form_title = gtk::Label::new(Some("新建组合"));
+    form_title.add_css_class("config-label"); form_title.set_halign(gtk::Align::Start);
+    form_title.set_widget_name("combo-form-title");
+    form.append(&form_title);
+    let name_row = labeled("组合名称", &ui.combo_name);
+    ui.combo_name.set_placeholder_text(Some("组合名称，如「秘境探宝小队」"));
+    name_row.set_spacing(8); form.append(&name_row);
+    let desc_row = labeled("组合说明（可选）", &ui.combo_desc);
+    ui.combo_desc.set_placeholder_text(Some("这个组合用来抽什么"));
+    desc_row.set_spacing(8); form.append(&desc_row);
+    let slots_head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let slots_label = gtk::Label::new(Some("槽位（行序即抽取顺序；每槽独立取候选、互不重复）"));
+    slots_label.add_css_class("config-label"); slots_label.set_halign(gtk::Align::Start);
+    slots_label.set_hexpand(true); slots_label.set_wrap(true);
+    let add_slot = gtk::Button::with_label("＋ 添加槽位");
+    add_slot.add_css_class("tool-btn");
+    slots_head.append(&slots_label); slots_head.append(&add_slot);
+    form.append(&slots_head);
+    let slots_scroll = gtk::ScrolledWindow::new();
+    slots_scroll.set_child(Some(&ui.combo_slot_rows));
+    slots_scroll.set_min_content_height(150);
+    slots_scroll.set_max_content_height(320);
+    slots_scroll.set_vscrollbar_policy(gtk::PolicyType::Automatic);
+    form.append(&slots_scroll);
+    ui.combo_form_save.add_css_class("btn-primary");
+    form.append(&ui.combo_form_save);
+    ui.combo_form.set_transition_type(gtk::RevealerTransitionType::SlideDown);
+    ui.combo_form.set_reveal_child(false);
+    ui.combo_form.set_child(Some(&form));
+    page.append(&ui.combo_form);
+    ui.combo_page_status.add_css_class("dim-label");
+    ui.combo_page_status.set_halign(gtk::Align::Start);
+    ui.combo_page_status.set_wrap(true);
+
+    let scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .vscrollbar_policy(gtk::PolicyType::Automatic)
+        .hexpand(true).vexpand(true).child(&ui.combos_list).build();
+    page.append(&scroll);
+    ui.combos_slot.append(&page);
+
+    form_toggle.connect_clicked({ let ui = ui.clone(); move |_| {
+        let open = !ui.combo_form.reveals_child();
+        if open { open_combo_form_create(&ui); } else { close_combo_form(&ui); }
+    }});
+    refresh_btn.connect_clicked({ let ui = ui.clone(); move |_| load_combos_page(&ui) });
+    add_slot.connect_clicked({ let ui = ui.clone(); move |_| append_combo_slot_row(&ui, None) });
+    ui.combo_form_save.connect_clicked({ let ui = ui.clone(); move |_| save_combo_form(&ui) });
+    ui.combo_btn_draw.connect_clicked({ let ui = ui.clone(); move |_| combo_draw_entry(&ui) });
+    ui.combo_btn_edit.connect_clicked({ let ui = ui.clone(); move |_| open_combo_form_edit(&ui) });
+    ui.combo_btn_status.connect_clicked({ let ui = ui.clone(); move |_| toggle_combo_status_page(&ui) });
+    ui.combo_btn_delete.connect_clicked({ let ui = ui.clone(); move |_| delete_combo_page(&ui) });
+}
+
+/// 打开新建表单：清空名称/说明、重建槽位行（预置一个分类池空槽）、标题与保存文案回到新建态。
+fn open_combo_form_create(ui: &Rc<Ui>) {
+    *ui.combo_editing.borrow_mut() = None;
+    ui.combo_name.set_text(""); ui.combo_desc.set_text("");
+    rebuild_combo_form_rows(ui, None);
+    set_combo_form_title(ui, "新建组合");
+    ui.combo_form_save.set_label("保存组合");
+    ui.combo_form.set_reveal_child(true);
+    ui.combo_page_status.set_text("填写组合名称与至少一个槽位后保存；槽位顺序即抽取顺序。");
+}
+
+/// 打开编辑表单：以选中组合当前定义全量回填（PUT 为全量更新，必须带原槽位全套）。
+fn open_combo_form_edit(ui: &Rc<Ui>) {
+    let Some(combo) = selected_combo(ui) else {
+        ui.combo_page_status.set_text("请先点选一个组合卡，再编辑。");
+        return;
+    };
+    if combo.status == "DISABLED" {
+        ui.combo_page_status.set_text("停用组合不可编辑：请先启用。");
+        return;
+    }
+    *ui.combo_editing.borrow_mut() = Some(combo.id.clone());
+    ui.combo_name.set_text(&combo.name);
+    ui.combo_desc.set_text(combo.description.as_deref().unwrap_or(""));
+    let slots: Vec<ComboSlotInput> = combo.slots.iter().map(|slot| ComboSlotInput {
+        name: slot.name.clone(),
+        category_id: slot.category_id.clone(),
+        tag_filter: slot.tag_filter.clone(),
+        entry_ids: slot.entry_ids.clone(),
+        count: slot.count.max(1),
+    }).collect();
+    rebuild_combo_form_rows(ui, Some(slots));
+    set_combo_form_title(ui, &format!("编辑组合「{}」", combo.name));
+    ui.combo_form_save.set_label("保存修改");
+    ui.combo_form.set_reveal_child(true);
+    ui.combo_page_status.set_text("编辑为全量更新：保存后槽位整套替换为当前表单内容。");
+}
+
+fn close_combo_form(ui: &Rc<Ui>) {
+    ui.combo_form.set_reveal_child(false);
+    *ui.combo_editing.borrow_mut() = None;
+}
+
+fn set_combo_form_title(ui: &Ui, text: &str) {
+    // 标题 Label 由 build 时放入表单首行，按 widget 名在表单容器子级中定位。
+    let Some(container) = ui.combo_form.first_child() else { return };
+    let mut child = container.first_child();
+    while let Some(widget) = child {
+        if widget.widget_name().as_str() == "combo-form-title" {
+            if let Ok(label) = widget.downcast::<gtk::Label>() { label.set_text(text); }
+            return;
+        }
+        child = widget.next_sibling();
+    }
+}
+
+/// 重建槽位行容器：清空旧行与句柄，按分类目录刷新下拉模型，再逐槽装填（None = 一个空分类池槽）。
+fn rebuild_combo_form_rows(ui: &Rc<Ui>, slots: Option<Vec<ComboSlotInput>>) {
+    while let Some(child) = ui.combo_slot_rows.first_child() { ui.combo_slot_rows.remove(&child); }
+    ui.combo_slot_handles.borrow_mut().clear();
+    let ids: Vec<String> = ui.catalog.borrow().iter().map(|category| category.id.clone()).collect();
+    *ui.combo_form_categories.borrow_mut() = ids;
+    match slots {
+        Some(slots) => {
+            if slots.is_empty() { append_combo_slot_row(ui, None); }
+            for slot in slots { append_combo_slot_row(ui, Some(slot)); }
+        }
+        None => append_combo_slot_row(ui, None),
+    }
+}
+
+/// 追加一个槽位行：槽名 / 来源（分类池 | 指定词条）/ 分类下拉或词条 ID / 张数 / 标签含排 / 移除；
+/// 行数受服务端 combo.slots.max 约束（添加入口处即挡，保存时复核）。
+fn append_combo_slot_row(ui: &Rc<Ui>, prefill: Option<ComboSlotInput>) {
+    let limits = *ui.limits.borrow();
+    if ui.combo_slot_handles.borrow().len() as u32 >= limits.combo_slots_max {
+        ui.combo_page_status.set_text(&format!("槽位数量已达服务端上限 {} 个（combo.slots.max）。", limits.combo_slots_max));
+        return;
+    }
+    let row = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    row.add_css_class("panel-card");
+    let line1 = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let name = gtk::Entry::new();
+    name.set_placeholder_text(Some("槽位名称，如「探宝者」"));
+    name.set_hexpand(true);
+    let source = gtk::DropDown::from_strings(&["分类池", "指定词条"]);
+    source.set_tooltip_text(Some("分类池 = 该分类全部启用词条；指定词条 = 显式词条 ID 列表"));
+    let categories = ui.combo_form_categories.borrow().clone();
+    let category_labels: Vec<String> = ui.catalog.borrow().iter()
+        .map(|category| format!("{} {}", category.icon, category.label)).collect();
+    let refs = category_labels.iter().map(String::as_str).collect::<Vec<_>>();
+    let category = gtk::DropDown::new(None::<gtk::StringList>, None::<gtk::Expression>);
+    category.set_model(Some(&gtk::StringList::new(&refs)));
+    category.set_hexpand(true);
+    let entries = gtk::Entry::new();
+    entries.set_placeholder_text(Some("词条 ID，逗号分隔（词条管理页可复制）"));
+    entries.set_hexpand(true);
+    let count = gtk::SpinButton::with_range(1.0, limits.combo_slot_count_max as f64, 1.0);
+    count.set_value(1.0);
+    count.set_tooltip_text(Some(&format!("本槽抽取张数（上限 combo.slot.count.max = {}）", limits.combo_slot_count_max)));
+    let remove = gtk::Button::with_label("✕");
+    remove.add_css_class("tool-btn");
+    remove.set_tooltip_text(Some("移除本槽位"));
+    line1.append(&name); line1.append(&source); line1.append(&category); line1.append(&entries); line1.append(&count); line1.append(&remove);
+    let line2 = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let include = gtk::Entry::new();
+    include.set_placeholder_text(Some("命中标签（含），逗号分隔，可空"));
+    include.set_hexpand(true);
+    let exclude = gtk::Entry::new();
+    exclude.set_placeholder_text(Some("排除标签（排），逗号分隔，可空"));
+    exclude.set_hexpand(true);
+    line2.append(&include); line2.append(&exclude);
+    row.append(&line1); row.append(&line2);
+    category.set_widget_name("slot-category");
+    entries.set_widget_name("slot-entries");
+    ui.combo_slot_rows.append(&row);
+    ui.combo_slot_handles.borrow_mut().push(ComboSlotRow {
+        row: row.clone(), name, source: source.clone(), category: category.clone(), entries, count, include, exclude,
+    });
+    // 来源切换：分类池显分类下拉、指定词条显 ID 输入（互斥显示，两者不可能同时为空）。
+    let row_for_source = row.clone();
+    source.connect_selected_notify(move |dropdown| {
+        sync_slot_source_visibility(&row_for_source, dropdown.selected() == 1);
+    });
+    remove.connect_clicked({
+        let ui = ui.clone();
+        let row = row.clone();
+        move |_| {
+            ui.combo_slot_rows.remove(&row);
+            ui.combo_slot_handles.borrow_mut().retain(|handle| handle.row != row);
+        }
+    });
+    // 预填充：名称 / 来源 / 位置 / 张数 / 标签。
+    match prefill {
+        Some(slot) => {
+            if let Some(handle) = ui.combo_slot_handles.borrow().last() {
+                handle.name.set_text(&slot.name);
+                let entries_mode = !slot.entry_ids.is_empty();
+                handle.source.set_selected(if entries_mode { 1 } else { 0 });
+                if !entries_mode {
+                    if let Some(category_id) = slot.category_id.as_deref() {
+                        if let Some(position) = categories.iter().position(|id| id == category_id) {
+                            handle.category.set_selected(position as u32);
+                        }
+                    }
+                } else {
+                    handle.entries.set_text(&slot.entry_ids.join(", "));
+                }
+                handle.count.set_value(slot.count.max(1) as f64);
+                if let Some(rule) = &slot.tag_filter {
+                    handle.include.set_text(&rule.include.join(", "));
+                    handle.exclude.set_text(&rule.exclude.join(", "));
+                }
+            }
+        }
+        None => { source.set_selected(0); }
+    }
+    sync_slot_source_visibility(&row, source.selected() == 1);
+}
+
+/// 槽位行来源显隐：分类池 → 分类下拉可见、词条 ID 隐藏；指定词条反之。
+fn sync_slot_source_visibility(row: &gtk::Box, entries_mode: bool) {
+    for child in line_children(row, 0) {
+        if child.widget_name().as_str() == "slot-category" { child.set_visible(!entries_mode); }
+        if child.widget_name().as_str() == "slot-entries" { child.set_visible(entries_mode); }
+    }
+}
+
+/// 取行的第 index 个直接子行（line1/line2）：供来源切换显隐定位。
+fn line_children(row: &gtk::Box, index: usize) -> Vec<gtk::Widget> {
+    let mut children = Vec::new();
+    let mut child = row.first_child();
+    let mut position = 0usize;
+    while let Some(widget) = child {
+        if position == index {
+            let mut inner = widget.first_child();
+            while let Some(field) = inner { children.push(field.clone()); inner = field.next_sibling(); }
+            break;
+        }
+        position += 1;
+        child = widget.next_sibling();
+    }
+    children
+}
+
+/// 收集槽位表单：逐行读取并做客户端预校验（服务端为最终权威）；返回 ComboSlotInput（顺序即 slot_index）。
+fn collect_combo_slots(ui: &Rc<Ui>) -> Result<Vec<ComboSlotInput>, String> {
+    let limits = *ui.limits.borrow();
+    let categories = ui.combo_form_categories.borrow().clone();
+    let handles = ui.combo_slot_handles.borrow();
+    if handles.is_empty() { return Err("组合至少需要一个槽位。".to_string()); }
+    let mut slots = Vec::new();
+    for (index, handle) in handles.iter().enumerate() {
+        let name = handle.name.text().trim().to_string();
+        if name.is_empty() { return Err(format!("第 {} 个槽位名称为空。", index + 1)); }
+        let count = handle.count.value() as u32;
+        if count < 1 || count > limits.combo_slot_count_max {
+            return Err(format!("槽位「{}」每槽张数须在 1~{} 之间。", name, limits.combo_slot_count_max));
+        }
+        let entries_mode = handle.source.selected() == 1;
+        let category_id = if entries_mode { None } else {
+            let position = handle.category.selected() as usize;
+            match categories.get(position) {
+                Some(id) => Some(id.clone()),
+                None => return Err(format!("槽位「{}」未选择有效分类（请先连接服务加载分类目录）。", name)),
+            }
+        };
+        let entry_ids: Vec<String> = if entries_mode {
+            handle.entries.text().split([',', '，']).map(str::trim).filter(|value| !value.is_empty())
+                .map(str::to_string).collect()
+        } else { Vec::new() };
+        if entries_mode && entry_ids.is_empty() {
+            return Err(format!("槽位「{}」选择指定词条，但词条 ID 为空。", name));
+        }
+        let include = split_tags(handle.include.text().as_str());
+        let exclude = split_tags(handle.exclude.text().as_str());
+        let tag_filter = if include.is_empty() && exclude.is_empty() { None } else { Some(PreferenceTagRule { include, exclude }) };
+        slots.push(ComboSlotInput { name, category_id, tag_filter, entry_ids, count: count.max(1) });
+    }
+    if slots.len() as u32 > limits.combo_slots_max {
+        return Err(format!("槽位数量 {} 超过服务端上限 {}（combo.slots.max）。", slots.len(), limits.combo_slots_max));
+    }
+    Ok(slots)
+}
+
+fn split_tags(text: &str) -> Vec<String> {
+    text.split([',', '，']).map(str::trim).filter(|value| !value.is_empty()).map(str::to_string).collect()
+}
+
+/// 保存组合表单：新建走 create_combo；编辑走 update_combo（PUT 全量，槽位整套替换）。
+fn save_combo_form(ui: &Rc<Ui>) {
+    let name = ui.combo_name.text().trim().to_string();
+    if name.is_empty() { ui.combo_page_status.set_text("组合名称不能为空。"); return; }
+    let limits = *ui.limits.borrow();
+    if name.chars().count() as u32 > limits.combo_name_max {
+        ui.combo_page_status.set_text(&format!("组合名称超出长度上限 {} 字符。", limits.combo_name_max));
+        return;
+    }
+    let slots = match collect_combo_slots(ui) {
+        Ok(slots) => slots,
+        Err(error) => { ui.combo_page_status.set_text(&error); return; }
+    };
+    let description = { let text = ui.combo_desc.text().trim().to_string(); if text.is_empty() { None } else { Some(text) } };
+    let input = ComboInput { name: name.clone(), description, slots };
+    let editing = ui.combo_editing.borrow().clone();
+    let client = match client(ui) { Ok(value) => value, Err(error) => { ui.combo_page_status.set_text(&error); return; } };
+    match editing {
+        Some(id) => {
+            ui.combo_page_status.set_text("正在保存修改…");
+            run_bg(move || client.update_combo(&id, &input), {
+                let ui = ui.clone();
+                move |result: Result<muse_core::Combo, _>| match result {
+                    Ok(combo) => {
+                        ui.combo_page_status.set_text(&format!("组合「{}」已更新（{} 个槽位）。", combo.name, combo.slots.len()));
+                        append_log(&ui, LogLevel::Success, &format!("组合「{}」已更新（{} 个槽位）", combo.name, combo.slots.len()));
+                        close_combo_form(&ui);
+                        load_combos_page(&ui);
+                    }
+                    Err(error) => {
+                        ui.combo_page_status.set_text(&format!("保存失败：{error}"));
+                        append_log(&ui, LogLevel::Error, &format!("组合更新失败：{error}"));
+                    }
+                }
+            });
+        }
+        None => {
+            ui.combo_page_status.set_text("正在保存组合…");
+            run_bg(move || client.create_combo(&input), {
+                let ui = ui.clone();
+                move |result: Result<muse_core::Combo, _>| match result {
+                    Ok(combo) => {
+                        ui.combo_page_status.set_text(&format!("组合「{}」已创建（{} 个槽位）；选中它即可抽卡。", combo.name, combo.slots.len()));
+                        append_log(&ui, LogLevel::Success, &format!("组合「{}」已创建（{} 个槽位）", combo.name, combo.slots.len()));
+                        close_combo_form(&ui);
+                        load_combos_page(&ui);
+                    }
+                    Err(error) => {
+                        ui.combo_page_status.set_text(&format!("保存失败：{error}"));
+                        append_log(&ui, LogLevel::Error, &format!("组合创建失败：{error}"));
+                    }
+                }
+            });
+        }
+    }
+}
+
+/// 组合页数据装载：拉取组合全量（含槽位明细），重建组合卡列表。
+fn load_combos_page(ui: &Rc<Ui>) {
+    let client = match client(ui) { Ok(value) => value, Err(error) => { ui.combo_page_status.set_text(&error); return; } };
+    run_bg(move || client.combos(), {
+        let ui = ui.clone();
+        move |result: Result<Vec<muse_core::Combo>, _>| match result {
+            Ok(combos) => {
+                *ui.combos_cache.borrow_mut() = combos.clone();
+                render_combo_cards(&ui, &combos);
+            }
+            Err(error) => ui.combo_page_status.set_text(&format!("组合加载失败：{error}")),
+        }
+    });
+}
+
+/// 组合卡渲染：整卡可选（同组互斥），徽标区分「已启用 / 已停用」，meta 展示槽位摘要与创建日期。
+fn render_combo_cards(ui: &Ui, combos: &[muse_core::Combo]) {
+    while let Some(child) = ui.combos_list.first_child() { ui.combos_list.remove(&child); }
+    let mut sorted: Vec<&muse_core::Combo> = combos.iter().collect();
+    sorted.sort_by(|a, b| (a.status == "DISABLED").cmp(&(b.status == "DISABLED")).then(a.name.cmp(&b.name)));
+    let previous = ui.combo_page_selected.borrow().clone();
+    let still_there = previous.as_deref().map(|id| sorted.iter().any(|combo| combo.id == id)).unwrap_or(false);
+    if !still_there {
+        *ui.combo_page_selected.borrow_mut() = None;
+        ui.combo_delete_armed.set(false);
+    }
+    let mut group: Option<gtk::ToggleButton> = None;
+    for combo_ref in sorted {
+        let combo = combo_ref.clone();
+        let disabled = combo.status == "DISABLED";
+        let card = gtk::ToggleButton::new();
+        card.add_css_class("combo-card");
+        if disabled { card.add_css_class("dim-group"); }
+        if let Some(first) = group.as_ref() { card.set_group(Some(first)); } else { group = Some(card.clone()); }
+        let body = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        let title_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let name_label = gtk::Label::new(Some(&combo.name));
+        name_label.add_css_class("combo-card-title"); name_label.set_halign(gtk::Align::Start);
+        name_label.set_hexpand(true); name_label.set_ellipsize(pango::EllipsizeMode::End);
+        let badge = gtk::Label::new(Some(if disabled { "已停用" } else { "已启用" }));
+        badge.add_css_class("project-badge");
+        if disabled { badge.add_css_class("badge-archived"); }
+        badge.set_valign(gtk::Align::Center);
+        title_row.append(&name_label); title_row.append(&badge);
+        body.append(&title_row);
+        let slot_summary = combo.slots.iter()
+            .map(|slot| format!("{}×{}", slot.name, slot.count)).collect::<Vec<_>>().join("、");
+        let created = combo.created_at.as_deref().map(|stamp| stamp.get(..10).unwrap_or(stamp)).unwrap_or("—");
+        let meta = gtk::Label::new(Some(&format!("{} 个槽位（{}）· 创建于 {}", combo.slots.len(), slot_summary, created)));
+        meta.add_css_class("combo-card-meta"); meta.set_halign(gtk::Align::Start);
+        meta.set_wrap(true); meta.set_ellipsize(pango::EllipsizeMode::End);
+        if disabled { meta.add_css_class("dim-label"); }
+        body.append(&meta);
+        if let Some(desc) = combo.description.as_deref() {
+            if !desc.trim().is_empty() {
+                let desc_label = gtk::Label::new(Some(desc));
+                desc_label.add_css_class("combo-card-meta"); desc_label.set_halign(gtk::Align::Start);
+                desc_label.set_wrap(true); desc_label.set_ellipsize(pango::EllipsizeMode::End);
+                body.append(&desc_label);
+            }
+        }
+        card.set_child(Some(&body));
+        if previous.as_deref() == Some(combo.id.as_str()) && still_there { card.set_active(true); }
+        card.connect_toggled({
+            let ui = ui.clone(); let id = combo.id.clone();
+            move |button| {
+                if button.is_active() {
+                    *ui.combo_page_selected.borrow_mut() = Some(id.clone());
+                    ui.combo_delete_armed.set(false);
+                    sync_combo_buttons(&ui);
+                    ui.combo_page_status.set_text(&format!("已选中组合「{}」：可抽卡、停用/启用、编辑或删除。", combo.name));
+                }
+            }
+        });
+        ui.combos_list.append(&card);
+    }
+    if combos.is_empty() {
+        let hint = gtk::Label::new(Some("暂无组合：点「＋ 新建组合」定义第一个多槽位配方，再回到灵感抽卡页按组合抽卡。"));
+        hint.add_css_class("dim-label"); hint.set_wrap(true);
+        ui.combos_list.append(&hint);
+    }
+    sync_combo_buttons(ui);
+}
+
+fn selected_combo(ui: &Ui) -> Option<muse_core::Combo> {
+    let id = ui.combo_page_selected.borrow().clone()?;
+    ui.combos_cache.borrow().iter().find(|combo| combo.id == id).cloned()
+}
+
+/// 选中组合的操作按钮状态：无选中置灰；停用组合禁抽卡禁编辑（工具提示说明原因）；删除键复位两步确认。
+fn sync_combo_buttons(ui: &Ui) {
+    let armed = ui.combo_delete_armed.get();
+    match selected_combo(ui) {
+        Some(combo) => {
+            let disabled = combo.status == "DISABLED";
+            ui.combo_btn_draw.set_sensitive(!disabled);
+            ui.combo_btn_draw.set_tooltip_text(Some(if disabled {
+                "停用组合不可抽卡：请先启用"
+            } else {
+                "激活组合抽卡通道并抽一次：count 固定 1，分类/目的暂不参与"
+            }));
+            ui.combo_btn_edit.set_sensitive(!disabled);
+            ui.combo_btn_edit.set_tooltip_text(Some(if disabled {
+                "停用组合不可编辑：请先启用"
+            } else {
+                "回填选中组合的槽位配方进行全量修改（保存后整套替换）"
+            }));
+            ui.combo_btn_status.set_sensitive(true);
+            ui.combo_btn_status.set_label(if disabled { "启用组合" } else { "停用组合" });
+            ui.combo_btn_delete.set_sensitive(true);
+            if armed {
+                ui.combo_btn_delete.set_label("再次点击确认删除");
+                ui.combo_btn_delete.add_css_class("btn-danger");
+            } else {
+                ui.combo_btn_delete.set_label("删除组合");
+                ui.combo_btn_delete.remove_css_class("btn-danger");
+            }
+        }
+        None => {
+            ui.combo_btn_draw.set_sensitive(false);
+            ui.combo_btn_edit.set_sensitive(false);
+            ui.combo_btn_status.set_sensitive(false);
+            ui.combo_btn_delete.set_sensitive(false);
+            ui.combo_btn_delete.set_label("删除组合");
+            ui.combo_btn_delete.remove_css_class("btn-danger");
+        }
+    }
+}
+
+/// 停用 / 启用选中组合：DISABLED 组合不可抽卡（服务端 P2 引擎约束）。
+fn toggle_combo_status_page(ui: &Rc<Ui>) {
+    let Some(combo) = selected_combo(ui) else { ui.combo_page_status.set_text("请先点选一个组合卡。"); return; };
+    let enable = combo.status == "DISABLED";
+    let client = match client(ui) { Ok(value) => value, Err(error) => { ui.combo_page_status.set_text(&error); return; } };
+    run_bg(move || client.set_combo_status(&combo.id, enable), {
+        let ui = ui.clone();
+        move |result: Result<muse_core::Combo, _>| match result {
+            Ok(updated) => {
+                let action = if updated.status == "DISABLED" { "停用" } else { "启用" };
+                ui.combo_page_status.set_text(&format!("组合「{}」已{}。", updated.name, action));
+                append_log(&ui, LogLevel::Success, &format!("组合「{}」已{}", updated.name, action));
+                load_combos_page(&ui);
+            }
+            Err(error) => {
+                ui.combo_page_status.set_text(&format!("操作失败：{error}"));
+                append_log(&ui, LogLevel::Error, &format!("组合停用/启用失败：{error}"));
+            }
+        }
+    });
+}
+
+/// 删除选中组合（两步确认：首次点击进入确认态并警示，再次点击执行；选中变更或翻页自动复位）。
+fn delete_combo_page(ui: &Rc<Ui>) {
+    let Some(combo) = selected_combo(ui) else { ui.combo_page_status.set_text("请先点选一个组合卡。"); return; };
+    if !ui.combo_delete_armed.get() {
+        ui.combo_delete_armed.set(true);
+        sync_combo_buttons(ui);
+        ui.combo_page_status.set_text(&format!("将删除组合「{}」及其全部 {} 个槽位定义；再次点击「确认删除」执行。", combo.name, combo.slots.len()));
+        return;
+    }
+    let client = match client(ui) { Ok(value) => value, Err(error) => { ui.combo_page_status.set_text(&error); return; } };
+    let name = combo.name.clone();
+    run_bg(move || client.delete_combo(&combo.id), {
+        let ui = ui.clone();
+        move |result: Result<muse_core::DeleteResponse, _>| match result {
+            Ok(_) => {
+                ui.combo_delete_armed.set(false);
+                *ui.combo_page_selected.borrow_mut() = None;
+                ui.combo_page_status.set_text(&format!("组合「{}」已删除。", name));
+                append_log(&ui, LogLevel::Success, &format!("组合「{}」已删除", name));
+                load_combos_page(&ui);
+            }
+            Err(error) => {
+                ui.combo_delete_armed.set(false);
+                ui.combo_page_status.set_text(&format!("删除失败：{error}"));
+                append_log(&ui, LogLevel::Error, &format!("组合删除失败：{error}"));
+                sync_combo_buttons(&ui);
+            }
+        }
+    });
+}
+
+/// 组合抽卡入口：激活组合通道（横幅 + 分类/目的置灰）→ 跳抽卡页 → 直接发起一次组合抽卡。
+fn combo_draw_entry(ui: &Rc<Ui>) {
+    let Some(combo) = selected_combo(ui) else { ui.combo_page_status.set_text("请先点选一个组合卡。"); return; };
+    if combo.status == "DISABLED" { ui.combo_page_status.set_text("停用组合不可抽卡：请先启用。"); return; }
+    set_combo_channel(ui, Some((combo.id.clone(), combo.name.clone())));
+    show_page(ui, "draw");
+    draw_cards_with_seed(ui, None, true);
+}
+
+/// 组合抽卡通道开关：通道激活时抽卡请求走 comboId（与分类/目的互斥），配置区横幅常驻；
+/// None = 退出通道，恢复分类 chips 与目的 chips 交互。
+pub(crate) fn set_combo_channel(ui: &Ui, channel: Option<(String, String)>) {
+    match channel {
+        Some((id, name)) => {
+            *ui.active_combo.borrow_mut() = Some((id, name.clone()));
+            ui.combo_banner_label.set_text(&format!("组合抽卡通道：{}（通道内分类与抽卡目的暂不参与，一次抽出一组）", name));
+            ui.combo_banner.set_visible(true);
+            for (_, button) in ui.categories.borrow().iter() { button.set_sensitive(false); }
+            for chip in ui.scenes.borrow().iter() { chip.set_sensitive(false); }
+            ui.status.set_text(&format!("组合抽卡通道已激活：{}；点左下方「随机抽卡」按组合抽卡，或直接退出通道。", name));
+            set_bar_status(ui, &format!("组合抽卡通道：{}", name));
+            append_log(ui, LogLevel::Info, &format!("组合抽卡通道已激活：{}", name));
+        }
+        None => {
+            ui.active_combo.borrow_mut().take();
+            ui.combo_banner.set_visible(false);
+            for (_, button) in ui.categories.borrow().iter() { button.set_sensitive(true); }
+            for chip in ui.scenes.borrow().iter() { chip.set_sensitive(true); }
+            ui.status.set_text("已退出组合抽卡通道：恢复按分类与抽卡目的抽卡。");
+            set_bar_status(ui, "已退出组合抽卡通道：恢复按分类与抽卡目的抽卡");
+            append_log(ui, LogLevel::Info, "已退出组合抽卡通道");
+        }
+    }
+}
 /// 点击目的 chip 即设置本次抽卡的目的条件；归档项目分组置灰、chips 不可点。
 fn load_purposes(ui: &Rc<Ui>) {
     while let Some(child) = ui.purpose_groups.first_child() { ui.purpose_groups.remove(&child); }
@@ -1807,6 +2523,9 @@ fn apply_bootstrap(ui: &Ui, bootstrap: &Bootstrap) {
         max_tags,
         page_size_default: bootstrap.settings.get("materials.page.size.default").copied().unwrap_or(20).clamp(1, 2000) as u32,
         page_size_max: bootstrap.settings.get("materials.page.size.max").copied().unwrap_or(200).clamp(1, 2000) as u32,
+        combo_slots_max: bootstrap.settings.get("combo.slots.max").copied().unwrap_or(8).clamp(1, 64) as u32,
+        combo_slot_count_max: bootstrap.settings.get("combo.slot.count.max").copied().unwrap_or(8).clamp(1, 64) as u32,
+        combo_name_max: bootstrap.settings.get("combo.name.max.length").copied().unwrap_or(120).clamp(1, 500) as u32,
     };
 }
 fn connect_service(ui: &Rc<Ui>) {
@@ -1823,6 +2542,7 @@ fn connect_service(ui: &Rc<Ui>) {
                 load_purposes(&ui);
                 load_preferences(&ui);
                 if ui.projects_built.get() { load_projects_page(&ui); }
+                if ui.combos_built.get() { load_combos_page(&ui); }
                 ui.status.set_text(&format!("连接成功：{} 个素材分类就绪；在左侧选目的或定义新目的，点左下「随机抽卡」开始。", count));
                 set_bar_status(&ui, &format!("已连接 {} · 灵感抽卡", ui.server.text()));
                 append_log(&ui, LogLevel::Success, &format!("连接成功：{} 个素材分类就绪（设置键与档案字段定义已下发）", count));
@@ -1842,6 +2562,44 @@ fn draw_random(ui: &Ui) {
     draw_cards_with_seed(ui, None, true);
 }
 fn draw_cards_with_seed(ui: &Ui, replay: Option<DrawResponse>, force_random: bool) {
+    // 组合通道（P4/V13）：comboId 与分类/目的互斥。通道来源有二——组合页「用此组合抽卡」激活，
+    // 或历史行携带 comboId 的复现（replay 自带组合，不依赖当前激活态）。
+    let combo_channel: Option<String> = if let Some(previous) = &replay {
+        previous.combo_id.clone()
+    } else {
+        ui.active_combo.borrow().as_ref().map(|(id, _)| id.clone())
+    };
+    if let Some(combo_id) = combo_channel {
+        let request = DrawRequest {
+            categories: Vec::new(), tags: Vec::new(), count: 1,
+            format: replay.as_ref().map(|r| r.format).unwrap_or_else(|| selected_format(ui)),
+            online: false, query: None,
+            seed: replay.as_ref().map(|r| r.seed),
+            purpose_id: None, preference_ids: None,
+            combo_id: Some(combo_id),
+        };
+        let client = match client(ui) { Ok(value) => value, Err(error) => { ui.status.set_text(&error); return; } };
+        ui.status.set_text("正在按组合抽卡…");
+        append_log(ui, LogLevel::Info, "正在按组合抽卡…（组合通道：count 固定 1，各组词条互不重复）");
+        run_bg(move || client.draw(&request), {
+            let ui = ui.clone();
+            move |result: Result<DrawResponse, _>| match result {
+                Ok(response) => {
+                    render_response(&ui, &response);
+                    ui.seed.set_text(&response.seed.to_string());
+                    let items = response.groups.iter().map(|group| group.items.len()).sum::<usize>();
+                    ui.status.set_text(&format!("组合抽卡完成：{} 个槽位词条，种子 {}", items, response.seed));
+                    set_bar_status(&ui, &format!("组合抽卡完成：{} 个槽位词条 · 种子 {}", items, response.seed));
+                    append_log(&ui, LogLevel::Success, &format!("组合抽卡完成：{} 个槽位词条，种子 {}", items, response.seed));
+                }
+                Err(error) => {
+                    ui.status.set_text(&format!("组合抽卡失败：{error}"));
+                    append_log(&ui, LogLevel::Error, &format!("组合抽卡失败：{error}"));
+                }
+            }
+        });
+        return;
+    }
     let categories = selected_categories(ui);
     let limits = *ui.limits.borrow();
     if let Err(error) = validate_draw(&categories, ui.count.value() as u32, limits.max_categories, limits.max_count) {
@@ -1896,7 +2654,7 @@ fn draw_cards_with_seed(ui: &Ui, replay: Option<DrawResponse>, force_random: boo
         purpose_id: ui.active_purpose_id.borrow().clone(),
         // 偏好收窄（V9）：None = 该目的（或全局 *）的全部启用偏好在服务端自动生效。
         preference_ids: None,
-        // 组合通道（V13/P2，服务端与契约已落地）：桌面组合抽卡入口随 P4 组合管理页接入，此前恒 None。
+        // 组合通道（V13/P2）在上方分支单独处理（comboId 与分类/目的互斥）；普通抽卡路径组合字段恒为 None。
         combo_id: None,
     };
     let client = match client(ui) { Ok(value) => value, Err(error) => { ui.status.set_text(&error); return; } };
@@ -1991,32 +2749,54 @@ fn render_group_card(ui: &Ui, group: &DrawGroup, grid: bool) -> gtk::Box {
     head.append(&badge); head.append(&glance); head.append(&copy_button);
     body.append(&head);
     // 素材块：分类徽章 + 素材名 + 摘要 + 标签来源 + 档案，逐项清晰分隔。
-    for (position, item) in group.items.iter().enumerate() {
-        let block = gtk::Box::new(gtk::Orientation::Vertical, 5);
-        if position > 0 {
-            block.set_margin_top(4);
-            let divider = gtk::Separator::new(gtk::Orientation::Horizontal);
-            divider.set_margin_bottom(6);
-            block.append(&divider);
+    // 组合通道结果按槽位分区（P4）：连续同 slotName 的词条归为一节，节头为槽位徽章 + 张数；
+    // 非组合结果（slotName 均为 None）保持原有平铺渲染，零退化。
+    let items = &group.items;
+    let mut position = 0usize;
+    let mut block_index = 0usize;
+    while position < items.len() {
+        let slot_name = items[position].slot_name.clone();
+        let mut end = position + 1;
+        while end < items.len() && items[end].slot_name == slot_name { end += 1; }
+        if let Some(name) = slot_name.as_deref() {
+            let head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            let badge = gtk::Label::new(Some(&format!("槽位 · {name}")));
+            badge.add_css_class("slot-badge"); badge.set_valign(gtk::Align::Center);
+            let count = gtk::Label::new(Some(&format!("{} 张", end - position)));
+            count.add_css_class("slot-head"); count.set_valign(gtk::Align::Center);
+            head.append(&badge); head.append(&count);
+            head.set_margin_top(10);
+            body.append(&head);
         }
-        let name_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        let cat = gtk::Label::new(Some(&format!("{} {}", category_icon(ui, &item.category), category_display(ui, &item.category))));
-        cat.add_css_class("cat-badge"); cat.set_valign(gtk::Align::Center);
-        let name = gtk::Label::new(Some(&item.name));
-        name.set_halign(gtk::Align::Start); name.set_valign(gtk::Align::Center);
-        name.add_css_class("material-name");
-        name_row.append(&cat); name_row.append(&name);
-        block.append(&name_row);
-        let summary = gtk::Label::new(Some(&item.summary));
-        summary.set_halign(gtk::Align::Start); summary.set_wrap(true); summary.set_xalign(0.0);
-        summary.add_css_class("material-summary");
-        block.append(&summary);
-        let tags = gtk::Label::new(Some(&format!("标签：{} · 来源：{}", item.tags.join("、"), item.source)));
-        tags.set_halign(gtk::Align::Start); tags.add_css_class("material-meta");
-        block.append(&tags);
-        if let Some(url) = &item.source_url { block.append(&gtk::LinkButton::with_label(url, "查看来源")); }
-        append_archives(ui, &block, item);
-        body.append(&block);
+        for item in &items[position..end] {
+            let block = gtk::Box::new(gtk::Orientation::Vertical, 5);
+            if block_index > 0 {
+                block.set_margin_top(4);
+                let divider = gtk::Separator::new(gtk::Orientation::Horizontal);
+                divider.set_margin_bottom(6);
+                block.append(&divider);
+            }
+            block_index += 1;
+            let name_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            let cat = gtk::Label::new(Some(&format!("{} {}", category_icon(ui, &item.category), category_display(ui, &item.category))));
+            cat.add_css_class("cat-badge"); cat.set_valign(gtk::Align::Center);
+            let name = gtk::Label::new(Some(&item.name));
+            name.set_halign(gtk::Align::Start); name.set_valign(gtk::Align::Center);
+            name.add_css_class("material-name");
+            name_row.append(&cat); name_row.append(&name);
+            block.append(&name_row);
+            let summary = gtk::Label::new(Some(&item.summary));
+            summary.set_halign(gtk::Align::Start); summary.set_wrap(true); summary.set_xalign(0.0);
+            summary.add_css_class("material-summary");
+            block.append(&summary);
+            let tags = gtk::Label::new(Some(&format!("标签：{} · 来源：{}", item.tags.join("、"), item.source)));
+            tags.set_halign(gtk::Align::Start); tags.add_css_class("material-meta");
+            block.append(&tags);
+            if let Some(url) = &item.source_url { block.append(&gtk::LinkButton::with_label(url, "查看来源")); }
+            append_archives(ui, &block, item);
+            body.append(&block);
+        }
+        position = end;
     }
     card.append(&body);
     card
@@ -2029,9 +2809,12 @@ fn render_compact_row(ui: &Ui, group: &DrawGroup) -> gtk::Box {
     badge.add_css_class("group-badge"); badge.set_valign(gtk::Align::Center);
     let categories = group.items.iter()
         .map(|item| category_display(ui, &item.category)).collect::<Vec<_>>().join(" + ");
+    // 组合结果（P4）：紧凑行标题追加槽位序列，速览即可辨配方构成。
+    let slots = group.items.iter().filter_map(|item| item.slot_name.clone()).collect::<Vec<_>>();
+    let prefix = if slots.is_empty() { categories } else { format!("{} · {}", categories, slots.join("、")) };
     let lead = group.items.first();
     let lead_name = lead.map(|item| item.name.clone()).unwrap_or_default();
-    let title = gtk::Label::new(Some(&format!("{categories} · {lead_name}")));
+    let title = gtk::Label::new(Some(&format!("{prefix} · {lead_name}")));
     title.add_css_class("compact-title"); title.set_hexpand(true);
     title.set_halign(gtk::Align::Start); title.set_valign(gtk::Align::Center);
     title.set_ellipsize(gtk::pango::EllipsizeMode::End);
@@ -2052,7 +2835,11 @@ fn render_compact_row(ui: &Ui, group: &DrawGroup) -> gtk::Box {
 }
 /// 单个素材的复制文本：基础信息 + 标签来源 + 六档案 + 当前状态；缺失字段显式标注「未提供」。
 fn item_text(ui: &Ui, item: &muse_core::Material) -> String {
-    let mut text = format!("【{}】{}", category_display(ui, &item.category), item.name);
+    // 组合通道词条带 slotName（P4）：复制文本前缀标注所属槽位，非组合结果不变。
+    let mut text = match &item.slot_name {
+        Some(slot) => format!("【槽位 {}｜{}】{}", slot, category_display(ui, &item.category), item.name),
+        None => format!("【{}】{}", category_display(ui, &item.category), item.name),
+    };
     text.push_str(&format!("\n  摘要：{}", item.summary));
     if !item.tags.is_empty() { text.push_str(&format!("\n  标签：{}", item.tags.join("、"))); }
     text.push_str(&format!("\n  来源：{}", item.source));
