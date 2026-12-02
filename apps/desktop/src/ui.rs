@@ -68,6 +68,8 @@ window { background-color: #F6F8FD; }
 .project-card-meta { font-size: 11px; color: #5A6480; }
 /* 抽卡页「当前项目」上下文行（P1 概念重设计）：项目=创作工程容器，是抽卡的一级语境（不是表单配置项）。 */
 .project-context-value { font-size: 12px; font-weight: 700; color: #33409E; }
+/* 抽卡目的子面板（0.4.0 布局原则「先项目才有目的」）：从属于项目行的二级容器，靛蓝左边框强调层级。 */
+.purpose-subpanel { background: #F6F8FD; border: 1px solid #E2E7F3; border-left: 3px solid #33409E; border-radius: 10px; padding: 10px 12px; }
 /* 组合一级页（P4/V13）：整卡可选中（互斥组），停用组合虚线置灰不可抽卡。 */
 .combo-card { background: #ffffff; border: 1px solid #E2E7F3; border-radius: 12px; padding: 10px 14px; }
 .combo-card:hover { border-color: #A9B6EA; }
@@ -274,6 +276,12 @@ pub(crate) struct Ui {
     pub(crate) active_project: Rc<RefCell<Option<(String, String)>>>,
     pub(crate) project_context_label: gtk::Label,
     pub(crate) project_context_switch: gtk::DropDown,
+    /// 抽卡目的子面板（0.4.0 布局原则「先项目才有目的」）：目的区从属于项目行的二级容器。
+    pub(crate) purpose_section: gtk::Box,
+    /// 子面板动态标题：「抽卡目的 · {当前项目名}」，强化目的的项目从属关系。
+    pub(crate) purpose_section_title: gtk::Label,
+    /// 未选项目时的引导行：与目的子面板互斥显示（Q3 抽卡必有工程）。
+    pub(crate) project_empty_hint: gtk::Box,
     /// 上下文切换器装载守卫：set_model/初始化选择期间抑制 selected_notify 回调（避免中间态清零抖动）。
     pub(crate) project_ctx_loading: Rc<std::cell::Cell<bool>>,
     /// project_ids 保存 (id,name) 映射：供偏好归属前缀、上下文切换器与工作区定位复用。
@@ -541,13 +549,34 @@ pub fn build(app: &gtk::Application) {
     project_context.append(&project_context_caption); project_context.append(&project_context_label); project_context.append(&project_context_switch);
     config_body.append(&project_context);
 
-    // 抽卡目的（P1）：只列当前项目下的目的（扁平 chips）；目的的新建与管理在「项目」页工作区内完成（Q5）。
-    let purpose_label = gtk::Label::new(Some("抽卡目的（当前项目）"));
-    purpose_label.add_css_class("config-label"); purpose_label.set_halign(gtk::Align::Start);
-    purpose_label.set_hexpand(true);
-    config_body.append(&purpose_label);
+    // 抽卡目的子面板（0.4.0 布局原则「先项目才有目的」）：目的从属于当前项目，
+    // 收进带动态标题的二级容器；未选项目时整块隐藏，由空态提示行引导先建/选工程。
+    let purpose_section = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    purpose_section.add_css_class("purpose-subpanel");
+    let purpose_section_head = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let purpose_section_title = gtk::Label::new(Some("抽卡目的"));
+    purpose_section_title.add_css_class("config-label"); purpose_section_title.set_halign(gtk::Align::Start);
+    purpose_section_title.set_hexpand(true);
+    let purpose_goto = gtk::Button::with_label("去项目页");
+    purpose_goto.add_css_class("tool-btn"); purpose_goto.set_valign(gtk::Align::Center);
+    purpose_goto.set_tooltip_text(Some("目的在项目工作区内定义：打开「项目」页管理工程与目的"));
+    purpose_section_head.append(&purpose_section_title); purpose_section_head.append(&purpose_goto);
     let purpose_groups = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    config_body.append(&purpose_groups);
+    purpose_section.append(&purpose_section_head); purpose_section.append(&purpose_groups);
+    config_body.append(&purpose_section);
+    // 未选项目时的引导行（与目的子面板互斥显示，Q3 抽卡必有工程）。
+    let project_empty_hint = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    project_empty_hint.add_css_class("panel-card");
+    let project_empty_text = gtk::Label::new(Some("抽卡必须发生在创作工程内：先在上方选择项目，或到「项目」页新建后再定义抽卡目的。"));
+    project_empty_text.add_css_class("dim-label"); project_empty_text.set_wrap(true);
+    project_empty_text.set_halign(gtk::Align::Start); project_empty_text.set_valign(gtk::Align::Center); project_empty_text.set_hexpand(true);
+    let project_empty_goto = gtk::Button::with_label("去项目页");
+    project_empty_goto.add_css_class("tool-btn"); project_empty_goto.set_valign(gtk::Align::Center);
+    project_empty_hint.append(&project_empty_text); project_empty_hint.append(&project_empty_goto);
+    // 初始态（连接前）：目的子面板与引导行均不显示，项目装载后由 refresh_project_context 决定。
+    project_empty_hint.set_visible(false);
+    purpose_section.set_visible(false);
+    config_body.append(&project_empty_hint);
 
     // 组合抽卡通道横幅（P4）：从组合页「用此组合抽卡」激活；激活时分类/目的暂不参与，一键退出。
     let combo_banner_label = gtk::Label::new(None);
@@ -792,6 +821,7 @@ pub fn build(app: &gtk::Application) {
     let scenes = Rc::new(RefCell::new(Vec::new()));
     let ui = Rc::new(Ui { window: window.clone(), server, token, category_flow, categories, catalog, limits,
         count, format, seed, tag_filter, category_fields: Rc::new(RefCell::new(Vec::new())), status, cards, cards_grid, cards_compact, card_area, layout: layout.clone(), output, last_draw, favorite: favorite.clone(), scenes, active_pending_id: Rc::new(RefCell::new(None)), purpose_groups,
+        purpose_section, purpose_section_title, project_empty_hint,
         active_purpose_id: Rc::new(RefCell::new(None)),
         // 项目上下文（P1）：当前项目 = 抽卡的一级语境；purpose_* 表单件迁至项目页工作区组装，此处先占位。
         purpose_revealer: gtk::Revealer::new(), purpose_name: gtk::Entry::new(),
@@ -923,6 +953,8 @@ pub fn build(app: &gtk::Application) {
     nav_manage.connect_clicked({ let ui = ui.clone(); move |_| show_page(&ui, "manage") });
     nav_projects.connect_clicked({ let ui = ui.clone(); move |_| show_page(&ui, "projects") });
     nav_combos.connect_clicked({ let ui = ui.clone(); move |_| show_page(&ui, "combos") });
+    purpose_goto.connect_clicked({ let ui = ui.clone(); move |_| show_page(&ui, "projects") });
+    project_empty_goto.connect_clicked({ let ui = ui.clone(); move |_| show_page(&ui, "projects") });
     combo_banner_exit.connect_clicked({ let ui = ui.clone(); move |_| set_combo_channel(&ui, None) });
     copy.connect_clicked({ let ui = ui.clone(); move |_| {
         let text = ui.output.buffer().text(&ui.output.buffer().start_iter(), &ui.output.buffer().end_iter(), false);
@@ -935,7 +967,52 @@ pub fn build(app: &gtk::Application) {
     }});
     export.connect_clicked({ let ui = ui.clone(); move |_| export_output(&ui) });
     connect_service(&ui);
+    // 临时离屏截图钩子（0.4.0 视觉验收，验收后删除）：设置 MUSE_UI_CAPTURE=<输出目录> 时，
+    // 启动后等待服务端数据装载，依次切换四个页面渲染 PNG，完成后自动退出进程。
+    if let Ok(capture_dir) = std::env::var("MUSE_UI_CAPTURE") {
+        let capture_ui = ui.clone();
+        let capture_window = window.clone();
+        let out_dir = std::path::PathBuf::from(capture_dir);
+        let pending: std::rc::Rc<std::cell::RefCell<std::vec::IntoIter<(&'static str, &'static str)>>> =
+            std::rc::Rc::new(std::cell::RefCell::new(
+                vec![("draw", "page-draw"), ("manage", "page-manage"), ("projects", "page-projects"), ("combos", "page-combos")].into_iter(),
+            ));
+        // 首页等待 2.5s（bootstrap + 分类渲染 + 项目/目的装载），其后每页切换后等 1.2s 再渲染。
+        glib::timeout_add_local(std::time::Duration::from_millis(2500), move || {
+            let Some((page, file)) = pending.borrow_mut().next() else { std::process::exit(0); };
+            show_page(&capture_ui, page);
+            let ui_tick = capture_ui.clone();
+            let window_tick = capture_window.clone();
+            let dir_tick = out_dir.clone();
+            glib::timeout_add_local(std::time::Duration::from_millis(1200), move || {
+                match capture_png(&window_tick, &dir_tick.join(format!("{file}.png"))) {
+                    Ok(()) => append_log(&ui_tick, LogLevel::Info, &format!("离屏截图完成：{file}.png")),
+                    Err(error) => append_log(&ui_tick, LogLevel::Warn, &format!("离屏截图失败：{error}")),
+                }
+                glib::ControlFlow::Break
+            });
+            glib::ControlFlow::Continue
+        });
+    }
     window.present();
+}
+
+/// 离屏截图（临时验收钩子）：snapshot_child 抓取窗口内容渲染树 → gsk Renderer 落纹理 → 存 PNG。
+fn capture_png(window: &gtk::ApplicationWindow, path: &std::path::Path) -> Result<(), String> {
+    let width = window.width();
+    let height = window.height();
+    if width <= 0 || height <= 0 { return Err("窗口尚未完成布局（allocation 为空）".into()); }
+    let renderer = gtk::prelude::NativeExt::renderer(window).ok_or("窗口渲染器未就绪（未 realize）")?;
+    let content = window.child().ok_or("窗口无内容子组件")?;
+    let snapshot = gtk::Snapshot::new();
+    // 先铺白底：root box 透明区域（窗口背景层不进子树快照）否则落 PNG 为黑色。
+    let full = gtk::gsk::graphene::Rect::new(0.0, 0.0, width as f32, height as f32);
+    snapshot.append_color(&gtk::gdk::RGBA::new(1.0, 1.0, 1.0, 1.0), &full);
+    window.snapshot_child(&content, &snapshot);
+    let node = snapshot.to_node().ok_or("快照节点为空")?;
+    let bounds = gtk::gsk::graphene::Rect::new(0.0, 0.0, width as f32, height as f32);
+    let texture = renderer.render_texture(&node, Some(&bounds));
+    texture.save_to_png(path).map_err(|e| e.to_string())
 }
 
 fn install_css() {
@@ -1227,10 +1304,20 @@ fn load_projects(ui: &Rc<Ui>) {
 }
 
 /// 刷新抽卡页当前项目上下文行文案（P1）：选中工程 → 工程名；无工程 → 明确引导（Q3 抽卡必有工程）。
+/// 同时联动目的子面板显隐（0.4.0 布局原则「先项目才有目的」）：无项目时目的区收起，引导行补位。
 pub(crate) fn refresh_project_context(ui: &Ui) {
     match ui.active_project.borrow().clone() {
-        Some((_, name)) => ui.project_context_label.set_text(&format!("当前项目：{name}")),
-        None => ui.project_context_label.set_text("未选择项目（抽卡必须发生在创作工程内，先去「项目」页新建）"),
+        Some((_, name)) => {
+            ui.project_context_label.set_text(&format!("当前项目：{name}"));
+            ui.purpose_section_title.set_text(&format!("抽卡目的 · {name}"));
+            ui.purpose_section.set_visible(true);
+            ui.project_empty_hint.set_visible(false);
+        }
+        None => {
+            ui.project_context_label.set_text("未选择项目（抽卡必须发生在创作工程内，先去「项目」页新建）");
+            ui.purpose_section.set_visible(false);
+            ui.project_empty_hint.set_visible(true);
+        }
     }
 }
 
@@ -2454,11 +2541,11 @@ fn render_draw_purposes(ui: &Rc<Ui>, purposes: &[muse_core::Purpose]) {
     let mut sorted = owned;
     sorted.sort_by(|a, b| a.name.cmp(&b.name));
     if sorted.is_empty() {
-        // 空态按有无当前项目分别引导：有项目 → 去工作区定义目的；无项目 → 先建/选工程（Q3）。
+        // 空态按有无当前项目分别引导（0.4.0 顺序表述：先项目 → 再目的 → 抽卡）。
         let hint = gtk::Label::new(Some(if ui.active_project.borrow().is_some() {
-            "当前项目下暂无抽卡目的：到「项目」页打开该项目工作区定义目的，或先用素材分类抽卡。"
+            "当前项目下暂无抽卡目的：点上方「去项目页」打开该项目工作区定义；也可先用素材分类抽卡。"
         } else {
-            "尚未选择项目：先在顶部「当前项目」选择或新建创作工程，再定义抽卡目的；也可先用素材分类抽卡。"
+            "尚未选择项目：先选择或新建创作工程，再定义抽卡目的。"
         }));
         hint.add_css_class("dim-label"); hint.set_wrap(true);
         ui.purpose_groups.append(&hint);

@@ -5,7 +5,7 @@ edition = "2021"
 license = "MIT"
 
 [dependencies]
-gtk = { version = "0.9", package = "gtk4" }
+gtk = { version = "0.9", package = "gtk4", features = ["v4_14"] }
 glib = "0.20"
 muse-core = { path = "../../crates/muse-core" }
 muse-client = { path = "../../crates/muse-client" }
