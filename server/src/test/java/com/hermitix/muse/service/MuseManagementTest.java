@@ -92,7 +92,7 @@ class MuseManagementTest {
     }
 
     @Test void historyCanFavoriteNoteFilterAndDelete() {
-        MuseDrawResult draw = service.draw(new MuseDrawRequest(List.of("event"), null, 1, "markdown", false, null, 99L, null, null), "local");
+        MuseDrawResult draw = service.draw(new MuseDrawRequest(List.of("event"), null, 1, "markdown", false, null, 99L, null, null, null), "local");
         Map<String, Object> updated = service.updateHistory(draw.id(), "local", true, "保留用于第四章");
         assertEquals(true, updated.get("favorite"));
         assertEquals("保留用于第四章", updated.get("note"));
@@ -104,7 +104,7 @@ class MuseManagementTest {
     }
 
     @Test void historyPatchFieldsAreIndependent() {
-        MuseDrawResult draw = service.draw(new MuseDrawRequest(List.of("event"), null, 1, "markdown", false, null, 55L, null, null), "local");
+        MuseDrawResult draw = service.draw(new MuseDrawRequest(List.of("event"), null, 1, "markdown", false, null, 55L, null, null, null), "local");
         service.updateHistory(draw.id(), "local", true, "先收藏");
         Map<String, Object> noteOnly = service.updateHistory(draw.id(), "local", null, "改成新备注");
         assertEquals(true, noteOnly.get("favorite"));
@@ -118,7 +118,7 @@ class MuseManagementTest {
     }
 
     @Test void drawMetadataTracksAlgorithmAndCatalogFingerprint() {
-        MuseDrawRequest request = new MuseDrawRequest(List.of("character", "weapon"), null, 3, "json", false, null, 123L, null, null);
+        MuseDrawRequest request = new MuseDrawRequest(List.of("character", "weapon"), null, 3, "json", false, null, 123L, null, null, null);
         MuseDrawResult first = service.draw(request, "local");
         MuseDrawResult second = service.draw(request, "local");
         assertEquals("java-random-v1", first.algorithm());

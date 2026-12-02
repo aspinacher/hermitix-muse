@@ -40,7 +40,7 @@ class TagTest {
     }
 
     private MuseDrawResult draw(List<String> tags) {
-        return service.draw(new MuseDrawRequest(List.of("character"), tags, 1, "json", false, null, 42L, null, null), "local");
+        return service.draw(new MuseDrawRequest(List.of("character"), tags, 1, "json", false, null, 42L, null, null, null), "local");
     }
 
     @Test void tag01CreateListAndValidate() {
@@ -128,7 +128,7 @@ class TagTest {
         tag("目的互斥标签");
         IllegalArgumentException failure = assertThrows(IllegalArgumentException.class, () -> service.draw(
                 new MuseDrawRequest(List.of("character"), List.of("目的互斥标签"), 1, "json", false, null, 42L,
-                        String.valueOf(purpose.get("id")), null), "local"));
+                        String.valueOf(purpose.get("id")), null, null), "local"));
         assertTrue(failure.getMessage().contains("不能同时使用"), failure.getMessage());
     }
 

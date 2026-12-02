@@ -60,7 +60,7 @@ class MaterialStatusTest {
         for (MuseMaterial item : pool) service.setMaterialStatus(item.getId(), false, "local");
         assertTrue(service.enabledMaterials("plant", "local").isEmpty(), "全部停用后启用池为空");
         IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
-                () -> service.draw(new MuseDrawRequest(List.of("plant"), null, 1, "markdown", false, null, 7L, null, null), "local"));
+                () -> service.draw(new MuseDrawRequest(List.of("plant"), null, 1, "markdown", false, null, 7L, null, null, null), "local"));
         assertTrue(failure.getMessage().contains("无法无重复抽取"), "停用导致池不足应给出可读原因: " + failure.getMessage());
     }
 
@@ -72,7 +72,7 @@ class MaterialStatusTest {
         service.createPurpose(new MusePurposeInput(projectId, "状态目的", "含停用词条的目的", true, List.of(dead.getId(), live.getId())), "local");
         String purposeId = service.purposes("local").stream()
                 .filter(item -> "状态目的".equals(item.get("name"))).findFirst().orElseThrow().get("id").toString();
-        MuseDrawRequest request = new MuseDrawRequest(null, null, 1, "json", false, null, 31L, purposeId, null);
+        MuseDrawRequest request = new MuseDrawRequest(null, null, 1, "json", false, null, 31L, purposeId, null, null);
         service.setMaterialStatus(dead.getId(), false, "local");
         List<String> drawn = service.draw(request, "local").groups().stream()
                 .flatMap(group -> group.items().stream()).map(MuseMaterial::getId).toList();

@@ -11,6 +11,7 @@ fn material(category: &str, name: &str) -> Material {
         appearance: None, personality: None, background: None,
         abilities: None, habits: None, relations: None,
         current_status: None,
+        slot_name: None,
         created_at: None, updated_at: None,
     }
 }

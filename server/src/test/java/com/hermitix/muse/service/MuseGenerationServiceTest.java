@@ -134,7 +134,7 @@ class MuseGenerationServiceTest {
 
     @Test void drawFallsBackWhenFictionPoolIsShort() {
         deleteMaterials("character");
-        var result = service.draw(new MuseDrawRequest(List.of("character"), null, 3, "markdown", false, null, 42L, null, null), "local");
+        var result = service.draw(new MuseDrawRequest(List.of("character"), null, 3, "markdown", false, null, 42L, null, null, null), "local");
         assertEquals(3, result.groups().size(), "虚构分类池不足时抽卡应回退生成后照常完成");
         for (var group : result.groups()) {
             for (MuseMaterial item : group.items()) {
@@ -147,7 +147,7 @@ class MuseGenerationServiceTest {
     @Test void drawStillFailsReadablyForRealCategory() {
         deleteMaterials("landmark");
         IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
-                () -> service.draw(new MuseDrawRequest(List.of("landmark"), null, 3, "markdown", false, null, 42L, null, null), "local"));
+                () -> service.draw(new MuseDrawRequest(List.of("landmark"), null, 3, "markdown", false, null, 42L, null, null, null), "local"));
         assertTrue(failure.getMessage().contains("联网补全"), "真实分类不足应给出可读错误: " + failure.getMessage());
     }
 

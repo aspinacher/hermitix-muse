@@ -17,6 +17,9 @@ public final class MuseDraw {
     private String purposeId;
     private String purposeSnapshotJson;
     private String prefSnapshotJson;
+    /** 组合通道（V13/P2）：组合 ID 与快照（NULL=legacy 通道）；V13 预加列，P2 起写入。 */
+    private String comboId;
+    private String comboSnapshotJson;
     private LocalDateTime createdAt;
     public String getId() { return id; }
     public void setId(String value) { id = value; }
@@ -46,6 +49,10 @@ public final class MuseDraw {
     public void setPurposeSnapshotJson(String value) { purposeSnapshotJson = value; }
     public String getPrefSnapshotJson() { return prefSnapshotJson; }
     public void setPrefSnapshotJson(String value) { prefSnapshotJson = value; }
+    public String getComboId() { return comboId; }
+    public void setComboId(String value) { comboId = value; }
+    public String getComboSnapshotJson() { return comboSnapshotJson; }
+    public void setComboSnapshotJson(String value) { comboSnapshotJson = value; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime value) { createdAt = value; }
 }

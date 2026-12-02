@@ -112,6 +112,9 @@ pub struct Material {
     /// 约束：性别/生辰八字/星座/爱好/武力值/身高/体型/三围等未提供字段一律不得进入本结构或数据。
     #[serde(default)]
     pub current_status: Option<String>,
+    /// 组合通道（V13/P2）响应装饰：该词条所属组合槽位名；仅组合抽卡结果填充，非数据列。
+    #[serde(default)]
+    pub slot_name: Option<String>,
     #[serde(default)]
     pub created_at: Option<String>,
     #[serde(default)]
@@ -162,6 +165,9 @@ pub struct DrawRequest {
     /// 偏好收窄：None = 适用该目的（或全局 *）的全部启用偏好；Some(空) = 显式不带；Some(非空) = 仅生效列出的偏好。
     #[serde(default)]
     pub preference_ids: Option<Vec<String>>,
+    /// 组合通道（V13/P2）：与 categories/purposeId/tags 互斥；提供后按组合槽位抽取（count 固定 1）。
+    #[serde(default)]
+    pub combo_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -193,6 +199,12 @@ pub struct DrawResponse {
     /// 生效偏好快照（历史接口返回）；复现以快照为准。
     #[serde(default)]
     pub pref_snapshot: Option<serde_json::Value>,
+    /// 组合通道（V13/P2）：本次抽卡所用组合 ID；legacy/目的通道为 None。
+    #[serde(default)]
+    pub combo_id: Option<String>,
+    /// 组合快照（槽位定义全量，复现依据）；非组合通道为 None。
+    #[serde(default)]
+    pub combo_snapshot: Option<serde_json::Value>,
 }
 
 /// 抽卡目的配置：词条组合为其核心，term_ids 按用户配置顺序返回。

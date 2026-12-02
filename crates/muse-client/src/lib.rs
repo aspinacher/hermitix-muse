@@ -247,6 +247,7 @@ mod tests {
         let response = client.draw(&DrawRequest {
             categories: vec!["character".into()], tags: Vec::new(), count: 1, format: OutputFormat::Json,
             online: false, query: None, seed: Some(42), purpose_id: None, preference_ids: None,
+            combo_id: None,
         }).unwrap();
         assert_eq!(response.seed, 42);
         assert_eq!(response.id, "d1");

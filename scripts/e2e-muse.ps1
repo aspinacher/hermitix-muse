@@ -333,6 +333,56 @@ try {
     if (-not $comboUpdateWhileDisabledRejected) { throw 'Disabled combo must reject updates' }
     $comboEnabled = Invoke-Api -Method POST -Path "/api/muse/combos/$($combo.data.id)?action=enable" -Body '{}'
     if ($comboEnabled.data.status -ne 'ENABLED') { throw 'Combo enable failed' }
+
+    # 组合抽卡通道（V13/P2）：comboId 入口 -> 单组按槽位展开带 slotName -> slot_seed 复现 -> 互斥族 -> 停用拒抽 -> 历史回显。
+    $comboDrawBody = @{ comboId = $combo.data.id; count = 1; format = 'json'; online = $false; seed = 888 } | ConvertTo-Json -Compress
+    $comboDraw = Invoke-Api -Method 'POST' -Path '/api/muse/draws' -Body $comboDrawBody
+    if ($comboDraw.data.algorithm -ne 'java-random-c1') { throw 'Combo draw algorithm must be java-random-c1' }
+    if ($comboDraw.data.comboId -ne $combo.data.id) { throw 'Combo draw must echo comboId' }
+    if ($null -eq $comboDraw.data.comboSnapshot -or $comboDraw.data.comboSnapshot.name -ne 'e2e-combo-renamed') { throw 'Combo snapshot missing or stale' }
+    if (@($comboDraw.data.comboSnapshot.slots).Count -ne 1) { throw 'Combo snapshot must carry current slot definition' }
+    if ($comboDraw.data.groups.Count -ne 1) { throw 'One combo draw must yield exactly one group' }
+    $comboItems = @($comboDraw.data.groups[0].items)
+    if ($comboItems.Count -ne 2) { throw "Combo items must expand by slot count (world x2), got $($comboItems.Count)" }
+    foreach ($item in $comboItems) {
+        if ($item.slotName -ne 'e2e-slot-single') { throw "Combo item must carry slotName, got $($item.slotName)" }
+        if ($item.category -ne 'world') { throw "Combo slot must draw from its category pool, got $($item.category)" }
+    }
+    if ($comboItems[0].id -eq $comboItems[1].id) { throw 'Slot must draw without replacement' }
+    $comboReplay = Invoke-Api -Method 'POST' -Path '/api/muse/draws' -Body $comboDrawBody
+    $comboLeft = $comboDraw.data.groups | ConvertTo-Json -Depth 20 -Compress
+    $comboRight = $comboReplay.data.groups | ConvertTo-Json -Depth 20 -Compress
+    if ($comboLeft -ne $comboRight) { throw 'Combo draw replay differs for same seed' }
+    if ($comboDraw.data.catalogFingerprint -ne $comboReplay.data.catalogFingerprint) { throw 'Combo fingerprint must be stable for same seed' }
+    if ($comboDraw.data.catalogFingerprint.Length -ne 64) { throw 'Combo fingerprint must be 64-hex' }
+    $comboOtherSeed = Invoke-Api -Method 'POST' -Path '/api/muse/draws' -Body (@{ comboId = $combo.data.id; count = 1; format = 'json'; online = $false; seed = 889 } | ConvertTo-Json -Compress)
+    if ($comboOtherSeed.data.seed -ne 889) { throw 'Combo draw must honor explicit seed' }
+    $comboCategoriesRejected = $false
+    try {
+        Invoke-Api -Method 'POST' -Path '/api/muse/draws' -Body (@{ comboId = $combo.data.id; categories = @('world'); count = 1; format = 'json'; seed = 1 } | ConvertTo-Json -Compress) | Out-Null
+    } catch { $comboCategoriesRejected = $true }
+    if (-not $comboCategoriesRejected) { throw 'ComboId with categories must be rejected' }
+    $comboPurposeRejected = $false
+    try {
+        Invoke-Api -Method 'POST' -Path '/api/muse/draws' -Body (@{ comboId = $combo.data.id; purposeId = $purpose.data.id; count = 1; format = 'json'; seed = 1 } | ConvertTo-Json -Compress) | Out-Null
+    } catch { $comboPurposeRejected = $true }
+    if (-not $comboPurposeRejected) { throw 'ComboId with purposeId must be rejected' }
+    $comboCountRejected = $false
+    try {
+        Invoke-Api -Method 'POST' -Path '/api/muse/draws' -Body (@{ comboId = $combo.data.id; count = 2; format = 'json'; seed = 1 } | ConvertTo-Json -Compress) | Out-Null
+    } catch { $comboCountRejected = $true }
+    if (-not $comboCountRejected) { throw 'Combo channel requires count=1' }
+    Invoke-Api -Method 'POST' -Path "/api/muse/combos/$($combo.data.id)?action=disable" -Body '{}' | Out-Null
+    $comboDisabledDrawRejected = $false
+    try {
+        Invoke-Api -Method 'POST' -Path '/api/muse/draws' -Body $comboDrawBody | Out-Null
+    } catch { $comboDisabledDrawRejected = $true }
+    if (-not $comboDisabledDrawRejected) { throw 'Disabled combo must reject draws' }
+    Invoke-Api -Method 'POST' -Path "/api/muse/combos/$($combo.data.id)?action=enable" -Body '{}' | Out-Null
+    $comboHistory = Invoke-Api -Path '/api/muse/draws?limit=20'
+    $comboHistoryMatch = @($comboHistory.data | Where-Object { $_.id -eq $comboDraw.data.id })
+    if ($comboHistoryMatch.Count -ne 1) { throw 'Combo draw history row missing' }
+    if ($comboHistoryMatch[0].comboId -ne $combo.data.id -or $null -eq $comboHistoryMatch[0].comboSnapshot) { throw 'Combo history echo missing comboId/comboSnapshot' }
     $comboDeleted = Invoke-Api -Method DELETE -Path "/api/muse/combos/$($combo.data.id)"
     if (-not $comboDeleted.data.deleted) { throw 'Combo delete failed' }
 
@@ -367,6 +417,11 @@ try {
         tagChannel = 'passed'
         entryChannel = 'passed'
         comboChannel = 'passed'
+        comboDrawChannel = 'passed'
+        comboDrawAlgorithm = $comboDraw.data.algorithm
+        comboDrawItems = $comboItems.Count
+        comboDrawReplayIdentical = ($comboLeft -eq $comboRight)
+        comboDrawExclusive = $comboCategoriesRejected -and $comboPurposeRejected -and $comboCountRejected
         bootstrapTagDimensions = ($bootstrap.data.tagDimensions.PSObject.Properties.Name.Count)
         favoriteFilter = $true
         originalReadWithoutDuplicate = $true

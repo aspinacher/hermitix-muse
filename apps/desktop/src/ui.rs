@@ -1896,6 +1896,8 @@ fn draw_cards_with_seed(ui: &Ui, replay: Option<DrawResponse>, force_random: boo
         purpose_id: ui.active_purpose_id.borrow().clone(),
         // 偏好收窄（V9）：None = 该目的（或全局 *）的全部启用偏好在服务端自动生效。
         preference_ids: None,
+        // 组合通道（V13/P2，服务端与契约已落地）：桌面组合抽卡入口随 P4 组合管理页接入，此前恒 None。
+        combo_id: None,
     };
     let client = match client(ui) { Ok(value) => value, Err(error) => { ui.status.set_text(&error); return; } };
     let seeded_request = request.seed.is_some();
