@@ -281,7 +281,7 @@ if ($SkipSmoke) {
             if ($proc.HasExited) { throw "冒烟服务端提前退出（exit=$($proc.ExitCode)），见 $stderr" }
             try {
                 $health = Invoke-RestMethod -Uri "http://127.0.0.1:$port/health" -TimeoutSec 5
-                if ($health.status -eq 'UP' -or $health.status -eq 'ok') { $healthy = $true; break }
+                if ($health.data.status -eq 'UP') { $healthy = $true; break }
             } catch {
                 # 服务端未就绪：启动窗口内的连接失败属预期，继续轮询。
                 $null = $_
@@ -289,9 +289,10 @@ if ($SkipSmoke) {
         }
         if (-not $healthy) { throw "冒烟 /health 未达 UP（端口 $port），见 $stderr" }
         $bootstrap = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/muse/bootstrap" -Headers @{ Authorization = 'Bearer release-smoke-token' } -TimeoutSec 15
-        if (@($bootstrap.categories).Count -lt 1) { throw '冒烟 bootstrap 分类为空' }
-        $summary.smoke = [ordered]@{ status = 'UP'; categories = @($bootstrap.categories).Count; port = $port }
-        Write-Step 'smoke' 'passed' "health=UP categories=$(@($bootstrap.categories).Count) port=$port"
+        if (@($bootstrap.data.categories).Count -lt 1) { throw '冒烟 bootstrap 分类为空' }
+        $smokeCategories = @($bootstrap.data.categories).Count
+        $summary.smoke = [ordered]@{ status = 'UP'; categories = $smokeCategories; port = $port }
+        Write-Step 'smoke' 'passed' "health=UP categories=$smokeCategories port=$port"
     } finally {
         if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -Confirm:$false }
     }
