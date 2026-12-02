@@ -111,7 +111,7 @@ if ($SkipGates) {
     )) {
         $gateArgs = $gate.Args
         $gateLog = Join-Path $logDir $gate.Script
-        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'scripts' $gate.Script) @gateArgs -JavaHome $JavaHome -Maven $Maven 2>&1 | Tee-Object -FilePath $gateLog | Out-Null
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path (Join-Path $root 'scripts') $gate.Script) @gateArgs -JavaHome $JavaHome -Maven $Maven 2>&1 | Tee-Object -FilePath $gateLog | Out-Null
         Assert-LastExit "gate:$($gate.Script)"
         Write-Step "gate:$($gate.Script)" 'passed'
     }
@@ -153,7 +153,7 @@ if ($SkipG7 -or $DryRun) {
         )) {
             $gateArgs = $gate.Args
             $g7Log = Join-Path $logDir ("g7-" + $gate.Script)
-            & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $g7Dir 'scripts' $gate.Script) @gateArgs -JavaHome $JavaHome -Maven $Maven 2>&1 | Tee-Object -FilePath $g7Log | Out-Null
+            & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path (Join-Path $g7Dir 'scripts') $gate.Script) @gateArgs -JavaHome $JavaHome -Maven $Maven 2>&1 | Tee-Object -FilePath $g7Log | Out-Null
             Assert-LastExit "g7:gate:$($gate.Script)"
         }
         Write-Step 'g7-clone-verify' 'passed'
