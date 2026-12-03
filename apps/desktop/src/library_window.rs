@@ -1,5 +1,5 @@
 use crate::run_bg;
-use crate::ui::{append_log, archive_fields, category_display, client, set_bar_status, LogLevel, Ui};
+use crate::ui::{append_log, archive_fields, attach_context_menu, category_display, client, set_bar_status, LogLevel, Ui};
 use gtk::prelude::*;
 use muse_core::{Material, MaterialExport, MaterialImportPayload, MaterialImportResult, MaterialInput, MaterialPage};
 use std::cell::{Cell, RefCell};
@@ -171,10 +171,10 @@ pub(crate) fn build_page(root: &Ui) -> gtk::Box {
     let archive_frame = gtk::Frame::new(Some("档案（标题随所选分类变化；选填，每项最多 500 字）"));
     archive_frame.set_child(Some(&archive_box)); form.append(&archive_frame);
     let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let new_button = gtk::Button::with_label("新建 / 清空"); new_button.add_css_class("btn-soft");
+    // §58：「新建 / 清空」入口唯一化到视图区右键菜单（无常驻按钮）；保存为主操作、删除为次操作。
     let save_button = gtk::Button::with_label("保存素材"); save_button.add_css_class("btn-primary");
     let delete_button = gtk::Button::with_label("删除所选"); delete_button.add_css_class("btn-soft");
-    actions.append(&new_button); actions.append(&save_button); actions.append(&delete_button);
+    actions.append(&save_button); actions.append(&delete_button);
     form.append(&actions);
     // 行内删除确认：不用系统弹窗；点「删除所选」后就地展开，二次确认后执行删除并即时刷新列表。
     let confirm = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -223,7 +223,6 @@ pub(crate) fn build_page(root: &Ui) -> gtk::Box {
     library.search.connect_activate({ let library = library.clone(); move |_| {
         library.page.set(1); load(&library);
     }});
-    new_button.connect_clicked({ let library = library.clone(); move |_| clear_form(&library) });
     save_button.connect_clicked({ let library = library.clone(); move |_| save(&library) });
     delete_button.connect_clicked({ let confirm = library.confirm.clone(); move |_| confirm.set_visible(true) });
     confirm_no.connect_clicked({ let confirm = library.confirm.clone(); move |_| confirm.set_visible(false) });
@@ -258,6 +257,12 @@ pub(crate) fn build_page(root: &Ui) -> gtk::Box {
     }});
     import_button.connect_clicked({ let library = library.clone(); move |_| choose_import_file(&library) });
     export_button.connect_clicked({ let library = library.clone(); move |_| choose_export_file(&library) });
+    // §58：词条新建入口唯一化——三布局视图共用同一 stack，在视图区右键「✚ 新建词条…」
+    // 清空表单（退出编辑态）并聚焦名称输入框；不在表单卡放常驻新建按钮。
+    attach_context_menu(&view_stack, vec![("✚ 新建词条…", Rc::new({
+        let library = library.clone();
+        move || { clear_form(&library); library.name.grab_focus(); }
+    }))]);
     // 页头刷新：与进入页面时的 refresh_page 同一路径（重建分类/每页选项 + 按当前筛选重载）。
     refresh_button.connect_clicked(move |_| refresh_page());
     page
@@ -328,7 +333,7 @@ fn render_views(library: &LibraryUi) {
     clear_list(&library.table);
     let items = library.current.borrow().clone();
     if items.is_empty() {
-        let hint = "没有匹配词条：调整筛选条件或关键词后重试；自定义词条可在下方表单新建。";
+        let hint = "没有匹配词条：调整筛选条件或关键词后重试；新建自定义词条，请在列表区右键「✚ 新建词条…」。";
         library.list.append(&empty_label(hint));
         library.cards.attach(&empty_label(hint), 0, 0, 1, 1);
         library.table.append(&empty_label(hint));
