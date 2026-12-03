@@ -50,15 +50,28 @@ thread_local! {
 pub(crate) fn build_page(root: &Ui) -> gtk::Box {
     let page = gtk::Box::new(gtk::Orientation::Vertical, 8);
 
+    // 页头（0.4.0 视觉重构）：标题/说明独立成行，刷新收进页头右侧；工具栏聚焦筛选与视图分区。
     let header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let header_title = gtk::Label::new(Some("词条管理"));
-    header_title.add_css_class("section-title"); header_title.set_halign(gtk::Align::Start);
+    header.add_css_class("library-header");
+    let head_text = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    let header_title = gtk::Label::new(Some("📚 词条管理"));
+    header_title.add_css_class("projects-header-title"); header_title.set_halign(gtk::Align::Start);
     let header_sub = gtk::Label::new(Some("内置 / 联网 / 自定义词条：检索、筛选、分页浏览、状态切换与详情查看；仅自定义可编辑或删除"));
-    header_sub.add_css_class("dim-label"); header_sub.set_valign(gtk::Align::Center);
-    header_sub.set_hexpand(true); header_sub.set_wrap(true);
-    header.append(&header_title); header.append(&header_sub);
+    header_sub.add_css_class("projects-header-sub"); header_sub.set_halign(gtk::Align::Start);
+    header_sub.set_wrap(true); header_sub.set_hexpand(true);
+    head_text.append(&header_title); head_text.append(&header_sub);
+    let refresh_button = gtk::Button::with_label("↻ 刷新");
+    refresh_button.add_css_class("tool-btn");
+    refresh_button.set_tooltip_text(Some("刷新分类下拉与每页选项，并按当前筛选条件重载词条列表"));
+    header.append(&head_text); header.append(&refresh_button);
     page.append(&header);
 
+    // 筛选工具卡（0.4.0 视觉重构）：分类/状态/排序/关键词/检索/每页归拢一卡，卡头小标题点明分区职责。
+    let filter_card = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    filter_card.add_css_class("panel-card");
+    let filter_title = gtk::Label::new(Some("筛选与检索"));
+    filter_title.add_css_class("library-group-title"); filter_title.set_halign(gtk::Align::Start);
+    filter_card.append(&filter_title);
     let filters = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let category = gtk::DropDown::from_strings(&["（等待连接服务）"]);
     category.set_tooltip_text(Some("按分类筛选；「全部分类」浏览全部"));
@@ -73,7 +86,8 @@ pub(crate) fn build_page(root: &Ui) -> gtk::Box {
     size.set_tooltip_text(Some("每页条数；上限来自服务端设置 materials.page.size.max"));
     filters.append(&category); filters.append(&status_filter); filters.append(&sort);
     filters.append(&search); filters.append(&search_button); filters.append(&size);
-    page.append(&filters);
+    filter_card.append(&filters);
+    page.append(&filter_card);
 
     // 三布局切换：StackSwitcher 驱动可见子页；三视图各自渲染 current 快照，数据一致。
     let view_stack = gtk::Stack::new();
@@ -98,9 +112,11 @@ pub(crate) fn build_page(root: &Ui) -> gtk::Box {
     let table_wrap = gtk::Box::new(gtk::Orientation::Vertical, 2);
     table_wrap.append(&table_head); table_wrap.append(&scrolled(&table, true));
     view_stack.add_titled(&table_wrap, Some("table"), "表格视图");
+    // 三布局切换 + 批量导入导出一行（0.4.0 视觉重构）：布局切换与数据出入口同位一卡，卡片化后与筛选卡节奏统一。
     let switcher = gtk::StackSwitcher::new();
     switcher.set_stack(Some(&view_stack)); switcher.set_halign(gtk::Align::Start);
     let switcher_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    switcher_row.add_css_class("panel-card");
     switcher_row.append(&switcher); switcher_row.set_hexpand(true);
     // 批量导入导出（V14）：置于布局切换右侧；导出仅含当前用户自定义词条（含停用），导出文件可直接回灌。
     let import_button = gtk::Button::with_label("导入");
@@ -117,7 +133,9 @@ pub(crate) fn build_page(root: &Ui) -> gtk::Box {
     page.append(&switcher_row);
     page.append(&view_stack);
 
+    // 分页卡（0.4.0 视觉重构）：翻页控件独立成卡，与筛选卡、视图区形成三段节奏。
     let pagination = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    pagination.add_css_class("panel-card");
     let page_prev = gtk::Button::with_label("上一页"); page_prev.add_css_class("btn-soft");
     page_prev.set_sensitive(false);
     let page_info = gtk::Label::new(Some("第 1 / 1 页 · 共 0 条"));
@@ -128,10 +146,18 @@ pub(crate) fn build_page(root: &Ui) -> gtk::Box {
     pagination.append(&page_prev); pagination.append(&page_info); pagination.append(&page_next);
     page.append(&pagination);
 
+    // 自定义表单卡（0.4.0 视觉重构）：表单整体入卡，✎ 徽标 + 标题点明「编辑自定义素材」分区，
+    // 保存主按钮与新建/删除次按钮分层（与其他页主次操作口径一致）。
     let form = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    form.add_css_class("panel-card");
+    let form_head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    form_head.add_css_class("step-head");
+    let form_badge = gtk::Label::new(Some("✎"));
+    form_badge.add_css_class("step-badge--manage");
     let form_title = gtk::Label::new(Some("自定义素材（描述 20～2000 字，标签最多 8 个）"));
     form_title.set_halign(gtk::Align::Start); form_title.add_css_class("heading");
-    form.append(&form_title);
+    form_head.append(&form_badge); form_head.append(&form_title);
+    form.append(&form_head);
     let name = gtk::Entry::new(); name.set_placeholder_text(Some("素材名称（1～120 字）")); name.set_max_length(120);
     form.append(&name);
     let summary = gtk::TextView::builder().wrap_mode(gtk::WrapMode::WordChar).build();
@@ -232,6 +258,8 @@ pub(crate) fn build_page(root: &Ui) -> gtk::Box {
     }});
     import_button.connect_clicked({ let library = library.clone(); move |_| choose_import_file(&library) });
     export_button.connect_clicked({ let library = library.clone(); move |_| choose_export_file(&library) });
+    // 页头刷新：与进入页面时的 refresh_page 同一路径（重建分类/每页选项 + 按当前筛选重载）。
+    refresh_button.connect_clicked(move |_| refresh_page());
     page
 }
 

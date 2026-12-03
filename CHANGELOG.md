@@ -4,6 +4,10 @@
 
 ## [未发布]
 
+### 变更
+
+- **桌面端四页布局统一重构（仅 `apps/desktop/src/ui.rs` + `library_window.rs`，服务端/契约零改动）**：响应用户「按钮堆积、布局混乱」反馈，将抽卡/项目/组合/词条管理四个一级页面统一到同一套视觉语言——① 每页**页头卡**（标题 + 副题 + ↻ 刷新收右侧，白卡细边 + 页面身份色底线：抽卡页靛蓝 / 项目·组合页琥珀 / 词条管理页青绿 `#BFE6E6`）；② 操作区**主次分层**：主操作（抽卡/保存/用此项目抽卡）独占一行 `btn-primary`，次要维护操作（编辑/停用/删除）收拢为 `btn-soft` 第二行，消除横向堆积；③ **分区分卡**：项目页「新建/管理选中」步骤卡（① ② 徽章）+ 工作区双栏（窄窗 `PROJECTS_WIDE_BREAKPOINT=980` 纵堆，400ms 轮询过界切换不重建子组件）、抽卡页左栏三张分组卡（工程与目的/词条偏好/抽卡参数）、词条管理页筛选卡 + 视图切换卡 + 分页卡 + 表单卡（✎ 徽标）；④ 新增 CSS 令牌（`library-header`/`library-group-title`/`step-badge--manage` 等，命名与既有 panel-card/step-* 体系一致）。所有页面功能、字段、流程、signal 连接与 widget 引用零变化；`cargo check --manifest-path apps/desktop/Cargo.toml` 零 error；门禁三连全绿（preflight passed / verify 五步 exitCode 0（Java 129）/ e2e offline passed 全通道，含 V14 导入导出通道）。
+
 ### 新增
 
 - **素材批量导入导出（Flyway V14，服务端 + 契约 + 桌面端）**：自定义词条的批量备份/迁移/灌库通道。服务端 `POST /api/muse/materials/import`（items 非空、数量上限来自设置 `material.import.batch.max=500`（范围 1~10000，改库即时生效）；逐条复用单条录入校验链，单条业务失败容错——记录 `errors:[{index,name,reason}]` 后继续；同名跳过语义与单条创建一致（同分类、忽略大小写、查重域含内置/联网缓存/自有词条），批内重复一并跳过，唯一键竞态兜底转 skipped；条目可选 `status=DISABLED` 导入后停用；响应 `{total,imported,skipped,failed,errors}`）与 `GET /api/muse/materials/export?category=`（仅当前用户自定义词条，**含停用**，不含内置种子与联网缓存；响应 `{kind:"hermitix-muse-materials",version,exportedAt,category,count,items}`，item 含 id 供审计与按 id 清理，业务字段与导入条目对齐——导出文件可直接回灌，同名跳过 → 幂等）。契约三端同步（OpenAPI 两端点 + 六 schema；muse-core `MaterialImportItem/Payload/Error/Result/ExportItem/Export`（含 `to_input`/`to_import_item` 转换器）；muse-client `import_materials/export_materials`）。桌面端词条管理页布局切换右侧新增「导入/导出」入口（FileChooserNative 非模态对话框；导入兼容导出文件与请求体两种 JSON 形态，失败明细逐条落日志（前 10 条）；导出按当前分类筛选过滤、落盘为 pretty JSON）。单元测试 MaterialImportExportTest 4 项（计数容错/上限走库值/导出仅自有且回灌幂等/owner 隔离）；e2e 新增 `importExportChannel` 断言组（导入计数与容错/空列表与 GET 405 拒绝/导出含停用/整包回灌全幂等/按导出 id 清理）；设置键 40→41。**编号说明：V14 已被导入上限占用，P3 风格/保底顺延 V15。**

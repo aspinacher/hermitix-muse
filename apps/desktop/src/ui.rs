@@ -124,12 +124,45 @@ window { background-color: #F6F8FD; }
 .statusbar { border-top: 1px solid #E2E7F3; padding: 6px 2px 0; margin-top: 4px; }
 .statusbar-text { font-size: 11px; color: #4E5872; }
 
+/* 抽卡页左栏分组（0.4.0 视觉重构）：8 个平铺块收入三张语义卡（工程与目的 / 词条偏好 / 抽卡参数），
+   组内小标题统一口径，上下文行用内嵌浅条与分组卡底区分层。 */
+.draw-group-title { font-size: 11px; font-weight: 700; color: #33409E; }
+.context-row { background: #FAFBFE; border: 1px solid #E2E7F3; border-radius: 8px; padding: 6px 10px; }
+
 /* 日志区：白底细边面板；手柄糖果条暗示可拖拽；等宽日志行配色由文本 tag（log-info/success/warn/error）控制。 */
 .logpanel { background: #ffffff; border: 1px solid #E2E7F3; border-radius: 12px; padding: 4px 10px 8px; }
 .log-grip { background: #E2E7F3; border-radius: 3px; margin: 2px 60px 4px; }
 .log-grip:hover { background: #A9B6EA; }
 .log-view { font-family: monospace; font-size: 11px; padding: 4px 2px; }
 .log-view text { background: #ffffff; color: #1F2536; }
+
+/* 项目一级页（0.4.0 视觉重构）：页头独立成行，主体 = 左侧「步骤化表单 + 项目卡列表」/ 右侧「工作区」双栏；
+   窄窗口时双栏在代码中切换为纵向堆叠（见 build_projects_page 的宽度响应），CSS 只管色彩与间距。
+   项目页身份色取琥珀系（与导航卡 module-card--projects 一致），步骤徽章与页头强调口径统一。
+   词条管理页身份色取青绿系（管理色）：页头底线与分组标题同色，徽章复用青底管理色。 */
+.projects-header { background: #ffffff; border: 1px solid #E2E7F3; border-bottom: 2px solid #F0D9BC; border-radius: 12px; padding: 10px 14px; }
+.library-header { background: #ffffff; border: 1px solid #E2E7F3; border-bottom: 2px solid #BFE6E6; border-radius: 12px; padding: 10px 14px; }
+.projects-header-title { font-size: 15px; font-weight: 700; color: #1F2536; }
+.projects-header-sub { font-size: 11px; color: #4E5872; }
+.projects-columns { margin-top: 8px; }
+.projects-main { min-width: 320px; }
+.projects-side { min-width: 360px; width: 420px; }
+/* 步骤卡：序号徽章（琥珀实底）+ 标题 + 说明，把「先建项目 → 再管选中项」的顺序讲清楚。 */
+.step-card { background: #ffffff; border: 1px solid #E2E7F3; border-radius: 12px; padding: 10px 12px; }
+.step-head { spacing: 8px; }
+.step-badge { background: #D97706; color: #ffffff; border-radius: 999px; padding: 1px 9px; font-size: 11px; font-weight: 700; }
+.step-title { font-size: 12px; font-weight: 700; color: #8A4B06; }
+.step-hint { font-size: 11px; color: #5A6480; }
+/* 词条管理页分组标题（青绿管理色）：筛选卡与表单卡的卡头小标题，与 library-header 底线同色系。 */
+.library-group-title { font-size: 11px; font-weight: 700; color: #0B7C7C; }
+.step-badge--manage { background: #0E9E9E; color: #ffffff; border-radius: 999px; padding: 1px 9px; font-size: 11px; font-weight: 700; }
+/* 项目卡视觉增强：进入动效态徽章（当前工程）+ 归档态保持既有虚线置灰不回归。 */
+.project-card { transition: border-color 120ms ease-out; }
+.project-card-flag { background: #4C5FD7; color: #ffffff; border-radius: 999px; padding: 2px 9px; font-size: 10px; font-weight: 700; }
+.project-card-flag + .project-card-title { margin-left: 4px; }
+/* 工作区右栏：与左栏同色系面板，自身滚动，长目的列表不挤压左栏。 */
+.workspace-panel { background: #ffffff; border: 1px solid #E2E7F3; border-radius: 12px; padding: 10px 12px; }
+.workspace-empty { color: #5A6480; padding: 28px 12px; font-size: 12px; }
 ";
 
 /// 档案标题数据化（V11）：不再持有本地常量，标题全部来自服务端 muse_category_field
@@ -197,6 +230,9 @@ const LOG_RING_MAX: usize = 500;
 /// 日志区拖拽调高区间（本地 UI 值）：下限保证可读，上限取窗口高度 3/5 防挤压主内容。
 const LOG_MIN_HEIGHT: i32 = 96;
 const LOG_DEFAULT_HEIGHT: i32 = 180;
+/// 项目页双栏→单栏的响应式断点（本地 UI 布局值）：窗口宽度低于此值时左栏与工作区纵向堆叠，
+/// 保证窄窗口下表单与按钮不横向挤压。
+const PROJECTS_WIDE_BREAKPOINT: i32 = 980;
 
 /// 界面日志级别：决定日志行配色（文本 tag）与状态栏反馈语气；业务无感知，纯展示层。
 #[derive(Clone, Copy)]
@@ -517,7 +553,8 @@ pub fn build(app: &gtk::Application) {
     paned.set_position(352);
     paned.set_shrink_start_child(false);
 
-    // 配置侧栏：当前项目 → 抽卡目的 → 素材分类 → 抽取参数（可滚动）；抽卡主操作固定在底部不随滚动消失。
+    // 配置侧栏：工程与目的 / 词条偏好 / 抽卡参数三组语义卡 + 底部常驻抽卡动作条。
+    // 0.4.0 视觉重构：原 8 个平铺块收入三张分组卡，视线顺序 = 语境 → 高级筛选 → 参数 → 动作。
     let config = gtk::Box::new(gtk::Orientation::Vertical, 8);
     config.add_css_class("config-panel");
     config.set_width_request(352);
@@ -533,10 +570,18 @@ pub fn build(app: &gtk::Application) {
     config_section.add_css_class("section-title"); config_section.set_halign(gtk::Align::Start);
     config_body.append(&config_section);
 
+    // 分组卡 A「工程与目的」：当前项目上下文行 + 目的子面板（或无项目引导行）+ 组合通道横幅，
+    // 三者同属「在哪个工程、用什么目的抽」的一级语境，收进同一张卡避免与参数区混淆。
+    let group_ctx = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    group_ctx.add_css_class("panel-card");
+    let group_ctx_title = gtk::Label::new(Some("工程与目的"));
+    group_ctx_title.add_css_class("draw-group-title"); group_ctx_title.set_halign(gtk::Align::Start);
+    group_ctx.append(&group_ctx_title);
+
     // 当前项目上下文行（P1 概念重设计）：项目 = 创作工程容器，是抽卡的一级语境；
     // 在这一行切换工程，而不是在任何实体表单里以「归属配置项」出现。
     let project_context = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    project_context.add_css_class("panel-card");
+    project_context.add_css_class("context-row");
     let project_context_caption = gtk::Label::new(Some("当前项目"));
     project_context_caption.add_css_class("config-label"); project_context_caption.set_valign(gtk::Align::Center);
     let project_context_label = gtk::Label::new(Some("加载中…"));
@@ -547,7 +592,7 @@ pub fn build(app: &gtk::Application) {
     project_context_switch.set_valign(gtk::Align::Center);
     project_context_switch.set_tooltip_text(Some("切换抽卡所属的创作工程；抽卡必须发生在项目内"));
     project_context.append(&project_context_caption); project_context.append(&project_context_label); project_context.append(&project_context_switch);
-    config_body.append(&project_context);
+    group_ctx.append(&project_context);
 
     // 抽卡目的子面板（0.4.0 布局原则「先项目才有目的」）：目的从属于当前项目，
     // 收进带动态标题的二级容器；未选项目时整块隐藏，由空态提示行引导先建/选工程。
@@ -563,10 +608,10 @@ pub fn build(app: &gtk::Application) {
     purpose_section_head.append(&purpose_section_title); purpose_section_head.append(&purpose_goto);
     let purpose_groups = gtk::Box::new(gtk::Orientation::Vertical, 6);
     purpose_section.append(&purpose_section_head); purpose_section.append(&purpose_groups);
-    config_body.append(&purpose_section);
+    group_ctx.append(&purpose_section);
     // 未选项目时的引导行（与目的子面板互斥显示，Q3 抽卡必有工程）。
     let project_empty_hint = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    project_empty_hint.add_css_class("panel-card");
+    project_empty_hint.add_css_class("context-row");
     let project_empty_text = gtk::Label::new(Some("抽卡必须发生在创作工程内：先在上方选择项目，或到「项目」页新建后再定义抽卡目的。"));
     project_empty_text.add_css_class("dim-label"); project_empty_text.set_wrap(true);
     project_empty_text.set_halign(gtk::Align::Start); project_empty_text.set_valign(gtk::Align::Center); project_empty_text.set_hexpand(true);
@@ -576,7 +621,7 @@ pub fn build(app: &gtk::Application) {
     // 初始态（连接前）：目的子面板与引导行均不显示，项目装载后由 refresh_project_context 决定。
     project_empty_hint.set_visible(false);
     purpose_section.set_visible(false);
-    config_body.append(&project_empty_hint);
+    group_ctx.append(&project_empty_hint);
 
     // 组合抽卡通道横幅（P4）：从组合页「用此组合抽卡」激活；激活时分类/目的暂不参与，一键退出。
     let combo_banner_label = gtk::Label::new(None);
@@ -591,19 +636,23 @@ pub fn build(app: &gtk::Application) {
     combo_banner.add_css_class("combo-banner");
     combo_banner.append(&combo_banner_label); combo_banner.append(&combo_banner_exit);
     combo_banner.set_visible(false);
-    config_body.append(&combo_banner);
+    group_ctx.append(&combo_banner);
+    config_body.append(&group_ctx);
 
-    // 词条偏好（V9）：服务端偏好的列表与启用开关；「＋ 偏好」展开页内表单（无弹窗）。
+    // 分组卡 B「词条偏好」（V9）：服务端偏好的列表与启用开关；「＋ 偏好」展开页内表单（无弹窗）。
+    // 独立成卡：偏好表单字段多，与抽卡参数分离避免左栏视觉混杂。
+    let group_pref = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    group_pref.add_css_class("panel-card");
     let pref_head = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     let pref_label = gtk::Label::new(Some("词条偏好"));
-    pref_label.add_css_class("config-label"); pref_label.set_halign(gtk::Align::Start);
+    pref_label.add_css_class("draw-group-title"); pref_label.set_halign(gtk::Align::Start);
     pref_label.set_hexpand(true);
     let pref_add = gtk::Button::with_label("＋ 偏好");
     pref_add.add_css_class("tool-btn");
     pref_head.append(&pref_label); pref_head.append(&pref_add);
-    config_body.append(&pref_head);
+    group_pref.append(&pref_head);
     let pref_list = gtk::Box::new(gtk::Orientation::Vertical, 4);
-    config_body.append(&pref_list);
+    group_pref.append(&pref_list);
     let pref_revealer = gtk::Revealer::new();
     pref_revealer.set_transition_type(gtk::RevealerTransitionType::SlideDown);
     pref_revealer.set_reveal_child(false);
@@ -658,12 +707,20 @@ pub fn build(app: &gtk::Application) {
     pref_status.set_wrap(true); pref_status.set_halign(gtk::Align::Start);
     pref_form.append(&pref_status);
     pref_revealer.set_child(Some(&pref_form));
-    config_body.append(&pref_revealer);
+    group_pref.append(&pref_revealer);
+    config_body.append(&group_pref);
 
+    // 分组卡 C「抽卡参数」：素材分类（抽什么）+ 抽取参数（怎么抽）合并为一张卡，
+    // 卡内保持既有信息顺序与控件引用不变。
+    let group_params = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    group_params.add_css_class("panel-card");
+    let group_params_title = gtk::Label::new(Some("抽卡参数"));
+    group_params_title.add_css_class("draw-group-title"); group_params_title.set_halign(gtk::Align::Start);
+    group_params.append(&group_params_title);
     // 素材分类：来自 bootstrap 的 chips。
     let category_label = gtk::Label::new(Some("素材分类（每类各抽一张）"));
     category_label.add_css_class("config-label"); category_label.set_halign(gtk::Align::Start);
-    config_body.append(&category_label);
+    group_params.append(&category_label);
     let category_flow = gtk::FlowBox::new();
     category_flow.set_selection_mode(gtk::SelectionMode::None);
     category_flow.set_max_children_per_line(3);
@@ -671,12 +728,12 @@ pub fn build(app: &gtk::Application) {
     let categories = Rc::new(RefCell::new(Vec::new()));
     let catalog = Rc::new(RefCell::new(Vec::new()));
     let limits = Rc::new(RefCell::new(Limits::default()));
-    config_body.append(&category_flow);
+    group_params.append(&category_flow);
 
     // 抽取参数：纵排紧凑行，必要参数（轮数/格式/种子）常驻可见。
     let options_label = gtk::Label::new(Some("抽取参数"));
     options_label.add_css_class("config-label"); options_label.set_halign(gtk::Align::Start);
-    config_body.append(&options_label);
+    group_params.append(&options_label);
     let count = gtk::SpinButton::with_range(1.0, limits.borrow().max_count as f64, 1.0);
     count.set_value(3.0); count.set_tooltip_text(Some("指定抽卡轮数"));
     let format = gtk::DropDown::from_strings(&["Markdown", "JSON", "纯文本"]);
@@ -686,8 +743,9 @@ pub fn build(app: &gtk::Application) {
     tag_filter.set_placeholder_text(Some("标签筛选：逗号或顿号分隔，多标签取交集")); tag_filter.set_hexpand(true);
     for row in [labeled("组合轮数", &count), labeled("输出格式", &format), labeled("种子", &seed), labeled("标签筛选", &tag_filter)] {
         row.set_spacing(8);
-        config_body.append(&row);
+        group_params.append(&row);
     }
+    config_body.append(&group_params);
 
     config_scroll.set_child(Some(&config_body));
     config.append(&config_scroll);
@@ -1347,57 +1405,98 @@ fn sync_active_purpose_to_project(ui: &Rc<Ui>) {
 
 /// 构建项目页骨架：管理操作卡（新建 / 重命名 / 归档恢复 / 刷新）+ 项目卡列表 + 项目工作区（容器视图）。
 fn build_projects_page(ui: &Rc<Ui>) {
-    let page = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    // 页头（0.4.0 视觉重构）：标题/说明独立成行，与表单操作分离；刷新收进页头右侧，
+    // 主操作区从此只剩「步骤卡」序列，视线顺序 = 先看这是什么页 → 再按步骤操作。
+    let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let title = gtk::Label::new(Some("项目"));
-    title.add_css_class("section-title"); title.set_halign(gtk::Align::Start);
+    header.add_css_class("projects-header");
+    let head_text = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    let title = gtk::Label::new(Some("🗂 项目"));
+    title.add_css_class("projects-header-title"); title.set_halign(gtk::Align::Start);
     let sub = gtk::Label::new(Some("项目是创作工程容器：一个工程聚合多个抽卡目的；归档工程后名下目的冻结不可抽卡"));
-    sub.add_css_class("dim-label"); sub.set_valign(gtk::Align::Center);
-    sub.set_hexpand(true); sub.set_wrap(true); sub.set_halign(gtk::Align::Start);
-    header.append(&title); header.append(&sub);
+    sub.add_css_class("projects-header-sub"); sub.set_halign(gtk::Align::Start);
+    sub.set_wrap(true); sub.set_hexpand(true);
+    head_text.append(&title); head_text.append(&sub);
+    let refresh_btn = gtk::Button::with_label("↻ 刷新");
+    refresh_btn.add_css_class("tool-btn");
+    header.append(&head_text); header.append(&refresh_btn);
     page.append(&header);
 
-    // 管理操作卡：行 1 = 新建项目；行 2 = 重命名 / 归档恢复（作用于选中的项目卡）。
-    let actions = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    actions.add_css_class("panel-card");
+    // 双栏：左 = 步骤化表单（① 新建 ② 管理选中）+ 项目卡列表；右 = 选中工程的工作区。
+    // 响应式：窗口宽度 >= PROJECTS_WIDE_BREAKPOINT 时横向双栏，否则纵向堆叠（见下方宽度监听）。
+    let columns = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    columns.add_css_class("projects-columns");
+    let main_col = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    main_col.add_css_class("projects-main");
+    let side_col = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    side_col.add_css_class("projects-side");
+
+    // 步骤卡 ①：新建项目（名称输入 + 主按钮），行内一步完成，不再与其他输入混排。
+    let create_card = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    create_card.add_css_class("step-card");
+    let create_head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    create_head.add_css_class("step-head");
+    let create_badge = gtk::Label::new(Some("①"));
+    create_badge.add_css_class("step-badge");
+    let create_title = gtk::Label::new(Some("新建项目"));
+    create_title.add_css_class("step-title");
+    let create_hint = gtk::Label::new(Some("一个工程聚合多个抽卡目的"));
+    create_hint.add_css_class("step-hint"); create_hint.set_hexpand(true);
+    create_hint.set_halign(gtk::Align::End);
+    create_head.append(&create_badge); create_head.append(&create_title); create_head.append(&create_hint);
+    create_card.append(&create_head);
     let create_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    let create_label = gtk::Label::new(Some("新建项目"));
-    create_label.set_halign(gtk::Align::Start);
     ui.project_page_name.set_placeholder_text(Some("新项目名称"));
     ui.project_page_name.set_hexpand(true);
     let create_btn = gtk::Button::with_label("＋ 新建项目");
-    create_btn.add_css_class("btn-primary");
-    let refresh_btn = gtk::Button::with_label("刷新");
-    refresh_btn.add_css_class("tool-btn");
-    create_row.append(&create_label); create_row.append(&ui.project_page_name);
-    create_row.append(&create_btn); create_row.append(&refresh_btn);
+    create_btn.add_css_class("btn-primary"); create_btn.set_hexpand(false);
+    create_row.append(&ui.project_page_name); create_row.append(&create_btn);
+    create_card.append(&create_row);
+    main_col.append(&create_card);
+
+    // 步骤卡 ②：重命名 / 归档恢复，作用于列表中点选的项目卡（选中前禁用按钮）。
+    let manage_card = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    manage_card.add_css_class("step-card");
+    let manage_head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    manage_head.add_css_class("step-head");
+    let manage_badge = gtk::Label::new(Some("②"));
+    manage_badge.add_css_class("step-badge");
+    let manage_title = gtk::Label::new(Some("管理选中项目"));
+    manage_title.add_css_class("step-title");
+    let manage_hint = gtk::Label::new(Some("先在下方列表点选一个项目卡"));
+    manage_hint.add_css_class("step-hint"); manage_hint.set_hexpand(true);
+    manage_hint.set_halign(gtk::Align::End);
+    manage_head.append(&manage_badge); manage_head.append(&manage_title); manage_head.append(&manage_hint);
+    manage_card.append(&manage_head);
     let manage_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    let rename_label = gtk::Label::new(Some("重命名选中项目"));
-    rename_label.set_halign(gtk::Align::Start);
     ui.project_rename_name.set_placeholder_text(Some("新名称（留空则不修改）"));
     ui.project_rename_name.set_hexpand(true);
-    let rename_btn = gtk::Button::with_label("重命名");
+    let rename_btn = gtk::Button::with_label("✎ 重命名");
     rename_btn.add_css_class("btn-soft");
     ui.project_page_archive.add_css_class("btn-soft");
-    manage_row.append(&rename_label); manage_row.append(&ui.project_rename_name);
-    manage_row.append(&rename_btn); manage_row.append(&ui.project_page_archive);
+    manage_row.append(&ui.project_rename_name); manage_row.append(&rename_btn); manage_row.append(&ui.project_page_archive);
+    manage_card.append(&manage_row);
     ui.project_page_status.add_css_class("dim-label");
     ui.project_page_status.set_halign(gtk::Align::Start);
     ui.project_page_status.set_wrap(true);
-    actions.append(&create_row); actions.append(&manage_row); actions.append(&ui.project_page_status);
-    page.append(&actions);
+    manage_card.append(&ui.project_page_status);
+    main_col.append(&manage_card);
 
-    // 项目卡列表：滚动区域承载，ACTIVE 项目在前、ARCHIVED 在后。
+    // 项目卡列表：独立滚动区，标题与卡片间距统一；ACTIVE 在前、ARCHIVED 在后。
+    let list_title = gtk::Label::new(Some("全部项目"));
+    list_title.add_css_class("config-label"); list_title.set_halign(gtk::Align::Start);
+    main_col.append(&list_title);
     let scroll = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
         .vscrollbar_policy(gtk::PolicyType::Automatic)
         .hexpand(true).vexpand(true).child(&ui.projects_list).build();
-    page.append(&scroll);
+    main_col.append(&scroll);
+    columns.append(&main_col);
 
     // 项目工作区（P1）：容器视图——选中项目卡后展开，聚合名下抽卡目的与「＋ 定义目的」页内表单；
     // 目的表单从抽卡页迁入此处（Q5：抽卡页不再提供直接建目入口，项目不再以任何表单配置项形式出现）。
     let ws = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    ws.add_css_class("panel-card");
+    ws.add_css_class("workspace-panel");
     let ws_head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     ui.project_ws_title.add_css_class("section-title");
     ui.project_ws_title.set_halign(gtk::Align::Start); ui.project_ws_title.set_hexpand(true);
@@ -1408,7 +1507,11 @@ fn build_projects_page(ui: &Rc<Ui>) {
     let ws_purpose_label = gtk::Label::new(Some("名下抽卡目的（点击选用并回抽卡页）"));
     ws_purpose_label.add_css_class("config-label"); ws_purpose_label.set_halign(gtk::Align::Start);
     ws.append(&ws_purpose_label);
-    ws.append(&ui.workspace_purposes);
+    let ws_scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .vscrollbar_policy(gtk::PolicyType::Automatic)
+        .min_content_height(160).vexpand(true).child(&ui.workspace_purposes).build();
+    ws.append(&ws_scroll);
     ui.project_ws_purpose_add.add_css_class("tool-btn");
     ws.append(&ui.project_ws_purpose_add);
     ui.purpose_revealer.set_transition_type(gtk::RevealerTransitionType::SlideDown);
@@ -1433,7 +1536,37 @@ fn build_projects_page(ui: &Rc<Ui>) {
     ui.project_ws_revealer.set_transition_type(gtk::RevealerTransitionType::SlideDown);
     ui.project_ws_revealer.set_reveal_child(false);
     ui.project_ws_revealer.set_child(Some(&ws));
-    page.append(&ui.project_ws_revealer);
+    side_col.append(&ui.project_ws_revealer);
+    columns.append(&side_col);
+    page.append(&columns);
+
+    // 响应式：窄窗口（< 断点）双栏换向为纵向堆叠，宽窗口恢复横向；只切换 orientation 与宽度请求，
+    // 不重建任何子组件，选中/表单状态不受布局切换影响。
+    // （GTK4 窗口 width 非 GObject 属性、无通知信号，用低频 tick 轮询；仅在过界瞬间做一次切换。）
+    let wide = std::rc::Rc::new(std::cell::Cell::new(true));
+    let columns_weak = columns.downgrade();
+    let side_weak = side_col.downgrade();
+    let window_ref = ui.window.clone();
+    glib::timeout_add_local(std::time::Duration::from_millis(400), move || {
+        let (Some(columns), Some(side)) = (columns_weak.upgrade(), side_weak.upgrade()) else {
+            return glib::ControlFlow::Break;
+        };
+        let now_wide = window_ref.width() >= PROJECTS_WIDE_BREAKPOINT;
+        if now_wide != wide.get() {
+            wide.set(now_wide);
+            if now_wide {
+                columns.set_orientation(gtk::Orientation::Horizontal);
+                side.set_width_request(-1);
+                side.set_hexpand(false); side.set_vexpand(false);
+            } else {
+                columns.set_orientation(gtk::Orientation::Vertical);
+                side.set_width_request(-1);
+                side.set_hexpand(true); side.set_vexpand(true);
+            }
+        }
+        glib::ControlFlow::Continue
+    });
+
     ui.projects_slot.append(&page);
 
     create_btn.connect_clicked({ let ui = ui.clone(); move |_| create_project_page(&ui) });
@@ -1493,6 +1626,9 @@ fn render_project_cards(ui: &Rc<Ui>, projects: &[muse_core::Project]) {
         .unwrap_or(false);
     if !still_there { *ui.project_page_selected.borrow_mut() = None; }
     let mut group: Option<gtk::ToggleButton> = None;
+    // 抽卡页当前工程（active_project）：在对应项目卡上打「当前」角标——与项目页选中态同源，
+    // 纯展示增强（既有的选中兜底逻辑不变），让「哪张卡是抽卡正在用的工程」一眼可辨。
+    let active_project_id = ui.active_project.borrow().as_ref().map(|(id, _)| id.clone());
     for project_ref in sorted {
         let project = project_ref.clone();
         let archived = project.status == "ARCHIVED";
@@ -1502,6 +1638,11 @@ fn render_project_cards(ui: &Rc<Ui>, projects: &[muse_core::Project]) {
         if let Some(first) = group.as_ref() { card.set_group(Some(first)); } else { group = Some(card.clone()); }
         let body = gtk::Box::new(gtk::Orientation::Vertical, 4);
         let title_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        if active_project_id.as_deref() == Some(project.id.as_str()) {
+            let flag = gtk::Label::new(Some("当前"));
+            flag.add_css_class("project-card-flag");
+            title_row.append(&flag);
+        }
         let name_label = gtk::Label::new(Some(&project.name));
         name_label.add_css_class("project-card-title"); name_label.set_halign(gtk::Align::Start);
         name_label.set_hexpand(true); name_label.set_ellipsize(pango::EllipsizeMode::End);
@@ -1915,38 +2056,62 @@ fn toggle_project_status_page(ui: &Rc<Ui>) {
 
 /// 构建组合页骨架：管理操作卡（新建表单开关 / 选中组合操作）+ 新建·编辑共用表单 + 组合卡列表。
 fn build_combos_page(ui: &Rc<Ui>) {
+    // 页头（0.4.0 视觉重构）：标题/说明独立成行，刷新收进页头右侧，操作区只保留结构清晰的按钮分组。
     let page = gtk::Box::new(gtk::Orientation::Vertical, 8);
     let header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let title = gtk::Label::new(Some("组合"));
-    title.add_css_class("section-title"); title.set_halign(gtk::Align::Start);
+    header.add_css_class("projects-header");
+    let head_text = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    let title = gtk::Label::new(Some("🧩 组合"));
+    title.add_css_class("projects-header-title"); title.set_halign(gtk::Align::Start);
     let sub = gtk::Label::new(Some("组合 = 多槽位抽卡配方：每个槽位按分类池或指定词条取候选，一次抽出一组；停用组合不可抽卡"));
-    sub.add_css_class("dim-label"); sub.set_valign(gtk::Align::Center);
-    sub.set_hexpand(true); sub.set_wrap(true); sub.set_halign(gtk::Align::Start);
-    header.append(&title); header.append(&sub);
+    sub.add_css_class("projects-header-sub"); sub.set_halign(gtk::Align::Start);
+    sub.set_wrap(true); sub.set_hexpand(true);
+    head_text.append(&title); head_text.append(&sub);
+    let refresh_btn = gtk::Button::with_label("↻ 刷新");
+    refresh_btn.add_css_class("tool-btn");
+    header.append(&head_text); header.append(&refresh_btn);
     page.append(&header);
 
-    let actions = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    actions.add_css_class("panel-card");
-    // 行 1：新建组合表单开关 + 刷新。
+    let actions = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    // 列表入口行：新建表单开关（左）+ 状态行（右），刷新已上移页头。
     let create_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     let form_toggle = gtk::Button::with_label("＋ 新建组合");
     form_toggle.add_css_class("btn-soft");
     form_toggle.set_tooltip_text(Some("展开/收起组合表单；编辑选中组合时同一表单复用"));
-    let refresh_btn = gtk::Button::with_label("刷新");
-    refresh_btn.add_css_class("tool-btn");
-    create_row.append(&form_toggle); create_row.append(&refresh_btn);
-    // 行 2：作用于选中组合卡——抽卡入口 / 编辑配方 / 停用启用 / 删除（两步确认）。
-    let selected_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    ui.combo_page_status.add_css_class("dim-label");
+    ui.combo_page_status.set_halign(gtk::Align::End);
+    ui.combo_page_status.set_wrap(true); ui.combo_page_status.set_hexpand(true);
+    create_row.append(&form_toggle); create_row.append(&ui.combo_page_status);
+    actions.append(&create_row);
+    // 选中组合操作卡：主操作（抽卡入口）独占一行，次要操作（编辑/停用/删除）收拢为第二行——
+    // 把「使用组合」与「维护组合」分层，消除多按钮横向堆积。
+    let selected_card = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    selected_card.add_css_class("step-card");
+    let selected_head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    selected_head.add_css_class("step-head");
+    let selected_badge = gtk::Label::new(Some("✓"));
+    selected_badge.add_css_class("step-badge");
+    let selected_title = gtk::Label::new(Some("选中组合"));
+    selected_title.add_css_class("step-title");
+    let selected_hint = gtk::Label::new(Some("先在下方列表点选一个组合卡"));
+    selected_hint.add_css_class("step-hint"); selected_hint.set_hexpand(true);
+    selected_hint.set_halign(gtk::Align::End);
+    selected_head.append(&selected_badge); selected_head.append(&selected_title); selected_head.append(&selected_hint);
+    selected_card.append(&selected_head);
     ui.combo_btn_draw.add_css_class("btn-primary");
+    ui.combo_btn_draw.set_hexpand(true);
+    ui.combo_btn_draw.set_tooltip_text(Some("激活组合抽卡通道并抽一次：count 固定 1，分类/目的暂不参与"));
+    selected_card.append(&ui.combo_btn_draw);
+    let selected_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     ui.combo_btn_edit.add_css_class("btn-soft");
     ui.combo_btn_status.add_css_class("btn-soft");
     ui.combo_btn_delete.add_css_class("btn-soft");
-    ui.combo_btn_draw.set_tooltip_text(Some("激活组合抽卡通道并抽一次：count 固定 1，分类/目的暂不参与"));
     ui.combo_btn_edit.set_tooltip_text(Some("回填选中组合的槽位配方进行全量修改（保存后整套替换）"));
     ui.combo_btn_status.set_tooltip_text(Some("停用组合不可抽卡；启用后恢复"));
     ui.combo_btn_delete.set_tooltip_text(Some("删除选中组合：首次点击进入确认态，再次点击执行删除"));
-    selected_row.append(&ui.combo_btn_draw); selected_row.append(&ui.combo_btn_edit); selected_row.append(&ui.combo_btn_status); selected_row.append(&ui.combo_btn_delete);
-    actions.append(&create_row); actions.append(&selected_row); actions.append(&ui.combo_page_status);
+    selected_row.append(&ui.combo_btn_edit); selected_row.append(&ui.combo_btn_status); selected_row.append(&ui.combo_btn_delete);
+    selected_card.append(&selected_row);
+    actions.append(&selected_card);
     page.append(&actions);
 
     // 新建 / 编辑共用表单：名称 + 说明 + 槽位动态行 + 保存；槽位顺序即 slot_index（0 起）。
@@ -1982,9 +2147,6 @@ fn build_combos_page(ui: &Rc<Ui>) {
     ui.combo_form.set_reveal_child(false);
     ui.combo_form.set_child(Some(&form));
     page.append(&ui.combo_form);
-    ui.combo_page_status.add_css_class("dim-label");
-    ui.combo_page_status.set_halign(gtk::Align::Start);
-    ui.combo_page_status.set_wrap(true);
 
     let scroll = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
