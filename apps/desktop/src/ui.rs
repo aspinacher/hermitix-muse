@@ -1113,43 +1113,52 @@ pub fn build(app: &gtk::Application) {
     export.connect_clicked({ let ui = ui.clone(); move |_| export_output(&ui) });
     connect_service(&ui);
     // 临时离屏截图钩子（0.4.0 视觉验收，验收后删除）：设置 MUSE_UI_CAPTURE=<输出目录> 时，
-    // 启动后等待服务端数据装载，依次切换四个页面渲染 PNG，完成后自动退出进程。
+    // 启动后等待服务端数据装载，依次切换四个页面并弹切换器渲染 PNG，完成后自动退出进程。
     if let Ok(capture_dir) = std::env::var("MUSE_UI_CAPTURE") {
         let capture_ui = ui.clone();
         let capture_window = window.clone();
         let out_dir = std::path::PathBuf::from(capture_dir);
         // 输出目录不存在时先建（save_to_png 不会自动创建父目录，缺目录直接写盘失败）。
         let _ = std::fs::create_dir_all(&out_dir);
-        let pending: std::rc::Rc<std::cell::RefCell<std::vec::IntoIter<(&'static str, &'static str)>>> =
-            std::rc::Rc::new(std::cell::RefCell::new(
-                vec![("draw", "page-draw"), ("manage", "page-manage"), ("projects", "page-projects"), ("combos", "page-combos"), ("switch", "switch-popover")].into_iter(),
-            ));
-        // 首页等待 2.5s（bootstrap + 分类渲染 + 项目/目的装载），其后每页切换后等 1.2s 再渲染。
-        glib::timeout_add_local(std::time::Duration::from_millis(2500), move || {
-            let Some((page, file)) = pending.borrow_mut().next() else { std::process::exit(0); };
-            let ui_tick = capture_ui.clone();
-            let window_tick = capture_window.clone();
-            let dir_tick = out_dir.clone();
-            if page == "switch" { capture_ui.project_switcher_popover.popup(); }
-            else { show_page(&capture_ui, page); }
+        // 线性时间线：按页序排布「切页/弹层 → 稳定期 → 落图」，末张之后统一退出。
+        // 不复用自调度单定时器：旧实现外层每 2.5s 自增一次，pending 耗尽即 exit(0)，
+        // 而末张（switch，settle 2.5s）的落图时刻与「耗尽再触发」恰好相撞 → 末图必丢。
+        let steps: Vec<(&'static str, &'static str)> = vec![
+            ("draw", "page-draw"), ("manage", "page-manage"),
+            ("projects", "page-projects"), ("combos", "page-combos"), ("switch", "switch-popover"),
+        ];
+        let mut at: u64 = 2500; // 首页等待：bootstrap + 分类渲染 + 项目/目的装载
+        for (page, file) in steps {
+            let ui_act = capture_ui.clone();
+            glib::timeout_add_local(std::time::Duration::from_millis(at), move || {
+                if page == "switch" { ui_act.project_switcher_popover.popup(); }
+                else { show_page(&ui_act, page); }
+                glib::ControlFlow::Break
+            });
             // 弹层需等待 surface 完成分配与绘制，给 2.5s；页面切换 1.2s 即可。
-            let settle = if page == "switch" { 2500 } else { 1200 };
-            glib::timeout_add_local(std::time::Duration::from_millis(settle), move || {
+            at += if page == "switch" { 2500 } else { 1200 };
+            let ui_shot = capture_ui.clone();
+            let win_shot = capture_window.clone();
+            let dir_shot = out_dir.clone();
+            glib::timeout_add_local(std::time::Duration::from_millis(at), move || {
                 let result = if page == "switch" {
-                    capture_popover(&ui_tick.project_switcher_popover, &window_tick, &dir_tick.join(format!("{file}.png")))
+                    capture_popover(&ui_shot.project_switcher_popover, &win_shot, &dir_shot.join(format!("{file}.png")))
                 } else {
-                    capture_png(&window_tick, &dir_tick.join(format!("{file}.png")))
+                    capture_png(&win_shot, &dir_shot.join(format!("{file}.png")))
                 };
                 match result {
-                    Ok(()) => append_log(&ui_tick, LogLevel::Info, &format!("离屏截图完成：{file}.png")),
+                    Ok(()) => append_log(&ui_shot, LogLevel::Info, &format!("离屏截图完成：{file}.png")),
                     Err(error) => {
                         eprintln!("[muse-capture] {file}.png failed: {error}");
-                        append_log(&ui_tick, LogLevel::Warn, &format!("离屏截图失败：{error}"));
+                        append_log(&ui_shot, LogLevel::Warn, &format!("离屏截图失败：{error}"));
                     }
                 }
                 glib::ControlFlow::Break
             });
-            glib::ControlFlow::Continue
+        }
+        // 末张落图后再留 500ms 余量，确认写盘完成才退出。
+        glib::timeout_add_local(std::time::Duration::from_millis(at + 500), || {
+            std::process::exit(0);
         });
     }
     window.present();
@@ -1563,7 +1572,7 @@ fn render_project_switcher(ui: &Rc<Ui>) {
         ui.project_switcher_list.append(&row);
     }
     if ui.projects_cache.borrow().is_empty() {
-        let hint = gtk::Label::new(Some("暂无工程：点上方「✚ 新建」创建首个创作工程。"));
+        let hint = gtk::Label::new(Some("暂无工程：在侧栏「项目」区右键「✚ 新建工程…」创建首个创作工程。"));
         hint.add_css_class("sidebar-empty"); hint.set_wrap(true);
         ui.project_switcher_list.append(&hint);
     }
@@ -1974,7 +1983,7 @@ fn render_workspace_purposes(ui: &Rc<Ui>) {
     let mut sorted = owned;
     sorted.sort_by(|a, b| a.name.cmp(&b.name));
     if sorted.is_empty() {
-        let hint = gtk::Label::new(Some("该项目下暂无抽卡目的：点「＋ 定义目的」为它勾选词条组合。"));
+        let hint = gtk::Label::new(Some("该项目下暂无抽卡目的：在工作区右键「✚ 新建抽卡目的…」为它勾选词条组合。"));
         hint.add_css_class("dim-label"); hint.set_wrap(true);
         ui.workspace_purposes.append(&hint);
         return;
