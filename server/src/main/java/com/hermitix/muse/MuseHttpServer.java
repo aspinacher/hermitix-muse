@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.hermitix.muse.model.MuseDrawRequest;
 import com.hermitix.muse.model.MuseComboInput;
+import com.hermitix.muse.model.MuseMaterialImportPayload;
 import com.hermitix.muse.model.MuseMaterialInput;
 import com.hermitix.muse.model.MuseMaterialQuery;
 import com.hermitix.muse.model.MusePreferenceInput;
@@ -51,17 +52,20 @@ import java.util.concurrent.TimeUnit;
 
 public final class MuseHttpServer implements AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger(MuseHttpServer.class);
-    private static final Map<String, Set<String>> EXACT_API_METHODS = Map.of(
-            "/api/muse/categories", Set.of("GET"),
-            "/api/muse/bootstrap", Set.of("GET"),
-            "/api/muse/materials", Set.of("GET", "POST"),
-            "/api/muse/materials/refresh", Set.of("POST"),
-            "/api/muse/draws", Set.of("GET", "POST"),
-            "/api/muse/purposes", Set.of("GET", "POST"),
-            "/api/muse/combos", Set.of("GET", "POST"),
-            "/api/muse/preferences", Set.of("GET", "POST"),
-            "/api/muse/tags", Set.of("GET", "POST"),
-            "/api/muse/projects", Set.of("GET", "POST"));
+    /** 精确路径方法白名单（Map.of 上限 10 对，12 条路径用 ofEntries）。materials/import、materials/export 为精确路径（V14），优先于 materials/ 前缀分支判定。 */
+    private static final Map<String, Set<String>> EXACT_API_METHODS = Map.ofEntries(
+            Map.entry("/api/muse/categories", Set.of("GET")),
+            Map.entry("/api/muse/bootstrap", Set.of("GET")),
+            Map.entry("/api/muse/materials", Set.of("GET", "POST")),
+            Map.entry("/api/muse/materials/refresh", Set.of("POST")),
+            Map.entry("/api/muse/materials/import", Set.of("POST")),
+            Map.entry("/api/muse/materials/export", Set.of("GET")),
+            Map.entry("/api/muse/draws", Set.of("GET", "POST")),
+            Map.entry("/api/muse/purposes", Set.of("GET", "POST")),
+            Map.entry("/api/muse/combos", Set.of("GET", "POST")),
+            Map.entry("/api/muse/preferences", Set.of("GET", "POST")),
+            Map.entry("/api/muse/tags", Set.of("GET", "POST")),
+            Map.entry("/api/muse/projects", Set.of("GET", "POST")));
     private final String host;
     private final int requestedPort;
     private final MuseService service;
@@ -225,6 +229,14 @@ public final class MuseHttpServer implements AutoCloseable {
             if ("POST".equals(method) && "/api/muse/materials".equals(path)) {
                 MuseMaterialInput payload = json.readValue(body(request), MuseMaterialInput.class);
                 return success(service.createMaterial(payload, "local"), traceId);
+            }
+            // 批量导入导出（V14）：精确路径，必须置于 materials/{id} 前缀分支之前，避免被单段 ID 解析吞掉
+            if ("POST".equals(method) && "/api/muse/materials/import".equals(path)) {
+                MuseMaterialImportPayload payload = json.readValue(body(request), MuseMaterialImportPayload.class);
+                return success(service.importMaterials(payload.items(), "local"), traceId);
+            }
+            if ("GET".equals(method) && "/api/muse/materials/export".equals(path)) {
+                return success(service.exportMaterials(parameter(query, "category", null), "local"), traceId);
             }
             if ("POST".equals(method) && path.startsWith("/api/muse/materials/")) {
                 String id = singlePathSegment(path, "/api/muse/materials/", "素材接口不存在");

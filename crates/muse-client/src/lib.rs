@@ -1,4 +1,9 @@
-use muse_core::{Bootstrap, Category, Combo, ComboInput, DeleteResponse, DrawRequest, DrawResponse, HistoryPatch, Material, MaterialInput, MaterialPage, Preference, PreferenceInput, Project, ProjectInput, Purpose, PurposeInput, RefreshRequest, RefreshResponse, Tag, TagInput};
+use muse_core::{
+    Bootstrap, Category, Combo, ComboInput, DeleteResponse, DrawRequest, DrawResponse,
+    HistoryPatch, Material, MaterialExport, MaterialImportPayload, MaterialImportResult,
+    MaterialInput, MaterialPage, Preference, PreferenceInput, Project, ProjectInput, Purpose,
+    PurposeInput, RefreshRequest, RefreshResponse, Tag, TagInput,
+};
 use reqwest::blocking::{Client, RequestBuilder};
 use reqwest::{Method, StatusCode};
 use serde::de::DeserializeOwned;
@@ -25,13 +30,20 @@ pub struct MuseClient {
 }
 
 impl MuseClient {
-    pub fn new(base_url: impl Into<String>, token: impl Into<String>) -> Result<Self, MuseClientError> {
+    pub fn new(
+        base_url: impl Into<String>,
+        token: impl Into<String>,
+    ) -> Result<Self, MuseClientError> {
         let base_url = base_url.into().trim().trim_end_matches('/').to_string();
         if !(base_url.starts_with("http://") || base_url.starts_with("https://")) {
             return Err(MuseClientError::InvalidUrl(base_url));
         }
         let http = Client::builder().timeout(Duration::from_secs(75)).build()?;
-        Ok(Self { base_url, token: token.into(), http })
+        Ok(Self {
+            base_url,
+            token: token.into(),
+            http,
+        })
     }
 
     pub fn categories(&self) -> Result<Vec<Category>, MuseClientError> {
@@ -42,54 +54,92 @@ impl MuseClient {
         self.get("/api/muse/bootstrap")
     }
     /// 词条管理分页检索（V12）：category/keyword/status 传 None 表示不筛；sort 白名单 recent|name；size=0 取服务端设置默认。
-pub fn materials_page(&self, category: Option<&str>, keyword: Option<&str>, status: Option<&str>,
-                      sort: &str, page: u32, size: u32) -> Result<MaterialPage, MuseClientError> {
-    let mut query: Vec<String> = Vec::new();
-    if let Some(category) = category { query.push(format!("category={}", url_component(category))); }
-    if let Some(keyword) = keyword { query.push(format!("q={}", url_component(keyword))); }
-    if let Some(status) = status { query.push(format!("status={}", url_component(status))); }
-    query.push(format!("sort={}", url_component(sort)));
-    query.push(format!("page={}", page.max(1)));
-    query.push(format!("size={}", size));
-    self.get(&format!("/api/muse/materials?{}", query.join("&")))
-}
-/// 词条状态切换（V12）：enable=启用 / disable=停用；对所有来源词条开放（管理操作）。
-pub fn set_material_status(&self, id: &str, enable: bool) -> Result<Material, MuseClientError> {
-    let action = if enable { "enable" } else { "disable" };
-    self.post(&format!("/api/muse/materials/{id}?action={action}"), &serde_json::json!({}))
-}
+    pub fn materials_page(
+        &self,
+        category: Option<&str>,
+        keyword: Option<&str>,
+        status: Option<&str>,
+        sort: &str,
+        page: u32,
+        size: u32,
+    ) -> Result<MaterialPage, MuseClientError> {
+        let mut query: Vec<String> = Vec::new();
+        if let Some(category) = category {
+            query.push(format!("category={}", url_component(category)));
+        }
+        if let Some(keyword) = keyword {
+            query.push(format!("q={}", url_component(keyword)));
+        }
+        if let Some(status) = status {
+            query.push(format!("status={}", url_component(status)));
+        }
+        query.push(format!("sort={}", url_component(sort)));
+        query.push(format!("page={}", page.max(1)));
+        query.push(format!("size={}", size));
+        self.get(&format!("/api/muse/materials?{}", query.join("&")))
+    }
+    /// 词条状态切换（V12）：enable=启用 / disable=停用；对所有来源词条开放（管理操作）。
+    pub fn set_material_status(&self, id: &str, enable: bool) -> Result<Material, MuseClientError> {
+        let action = if enable { "enable" } else { "disable" };
+        self.post(
+            &format!("/api/muse/materials/{id}?action={action}"),
+            &serde_json::json!({}),
+        )
+    }
     pub fn draw(&self, request: &DrawRequest) -> Result<DrawResponse, MuseClientError> {
         self.post("/api/muse/draws", request)
     }
     /// 当前用户的项目（抽卡目的的唯一归属）。
-    pub fn projects(&self) -> Result<Vec<Project>, MuseClientError> { self.get("/api/muse/projects") }
+    pub fn projects(&self) -> Result<Vec<Project>, MuseClientError> {
+        self.get("/api/muse/projects")
+    }
     pub fn create_project(&self, input: &ProjectInput) -> Result<Project, MuseClientError> {
         self.post("/api/muse/projects", input)
     }
-    pub fn update_project(&self, id: &str, input: &ProjectInput) -> Result<Project, MuseClientError> {
+    pub fn update_project(
+        &self,
+        id: &str,
+        input: &ProjectInput,
+    ) -> Result<Project, MuseClientError> {
         self.put(&format!("/api/muse/projects/{id}"), input)
     }
     pub fn archive_project(&self, id: &str) -> Result<Project, MuseClientError> {
-        self.post(&format!("/api/muse/projects/{id}?action=archive"), &serde_json::json!({}))
+        self.post(
+            &format!("/api/muse/projects/{id}?action=archive"),
+            &serde_json::json!({}),
+        )
     }
     pub fn restore_project(&self, id: &str) -> Result<Project, MuseClientError> {
-        self.post(&format!("/api/muse/projects/{id}?action=restore"), &serde_json::json!({}))
+        self.post(
+            &format!("/api/muse/projects/{id}?action=restore"),
+            &serde_json::json!({}),
+        )
     }
     /// 当前用户的抽卡目的（含词条组合）。
-    pub fn purposes(&self) -> Result<Vec<Purpose>, MuseClientError> { self.get("/api/muse/purposes") }
+    pub fn purposes(&self) -> Result<Vec<Purpose>, MuseClientError> {
+        self.get("/api/muse/purposes")
+    }
     pub fn create_purpose(&self, input: &PurposeInput) -> Result<Purpose, MuseClientError> {
         self.post("/api/muse/purposes", input)
     }
-    pub fn update_purpose(&self, id: &str, input: &PurposeInput) -> Result<Purpose, MuseClientError> {
+    pub fn update_purpose(
+        &self,
+        id: &str,
+        input: &PurposeInput,
+    ) -> Result<Purpose, MuseClientError> {
         self.put(&format!("/api/muse/purposes/{id}"), input)
     }
     pub fn delete_purpose(&self, id: &str) -> Result<DeleteResponse, MuseClientError> {
         self.delete(&format!("/api/muse/purposes/{id}"))
     }
     /// 组合模板（V13）：槽位序列即配方；组合抽卡通道随 P2 引擎落地。
-    pub fn combos(&self) -> Result<Vec<Combo>, MuseClientError> { self.get("/api/muse/combos") }
+    pub fn combos(&self) -> Result<Vec<Combo>, MuseClientError> {
+        self.get("/api/muse/combos")
+    }
     /// 单查组合（含槽位明细）；不存在或无权访问返回资源级错误。
-    pub fn combo(&self, id: &str) -> Result<Combo, MuseClientError> { self.get(&format!("/api/muse/combos/{id}")) }
+    pub fn combo(&self, id: &str) -> Result<Combo, MuseClientError> {
+        self.get(&format!("/api/muse/combos/{id}"))
+    }
     pub fn create_combo(&self, input: &ComboInput) -> Result<Combo, MuseClientError> {
         self.post("/api/muse/combos", input)
     }
@@ -102,34 +152,62 @@ pub fn set_material_status(&self, id: &str, enable: bool) -> Result<Material, Mu
     /// 组合停用/启用：DISABLED 组合不可抽卡。
     pub fn set_combo_status(&self, id: &str, enable: bool) -> Result<Combo, MuseClientError> {
         let action = if enable { "enable" } else { "disable" };
-        self.post(&format!("/api/muse/combos/{id}?action={action}"), &serde_json::json!({}))
+        self.post(
+            &format!("/api/muse/combos/{id}?action={action}"),
+            &serde_json::json!({}),
+        )
     }
     /// 当前用户的抽卡偏好（purposeId 查询参数可选过滤；传 "*" 仅列全局偏好）。
-    pub fn preferences(&self, purpose_id: Option<&str>) -> Result<Vec<Preference>, MuseClientError> {
+    pub fn preferences(
+        &self,
+        purpose_id: Option<&str>,
+    ) -> Result<Vec<Preference>, MuseClientError> {
         match purpose_id {
-            Some(value) => self.get(&format!("/api/muse/preferences?purposeId={}", url_component(value))),
+            Some(value) => self.get(&format!(
+                "/api/muse/preferences?purposeId={}",
+                url_component(value)
+            )),
             None => self.get("/api/muse/preferences"),
         }
     }
-    pub fn create_preference(&self, input: &PreferenceInput) -> Result<Preference, MuseClientError> {
+    pub fn create_preference(
+        &self,
+        input: &PreferenceInput,
+    ) -> Result<Preference, MuseClientError> {
         self.post("/api/muse/preferences", input)
     }
-    pub fn update_preference(&self, id: &str, input: &PreferenceInput) -> Result<Preference, MuseClientError> {
+    pub fn update_preference(
+        &self,
+        id: &str,
+        input: &PreferenceInput,
+    ) -> Result<Preference, MuseClientError> {
         self.put(&format!("/api/muse/preferences/{id}"), input)
     }
     pub fn delete_preference(&self, id: &str) -> Result<DeleteResponse, MuseClientError> {
         self.delete(&format!("/api/muse/preferences/{id}"))
     }
     /// 全部结构化标签（含 MERGED/DISABLED 行；读时归一由服务端筛选逻辑处理）。
-    pub fn tags(&self) -> Result<Vec<Tag>, MuseClientError> { self.get("/api/muse/tags") }
+    pub fn tags(&self) -> Result<Vec<Tag>, MuseClientError> {
+        self.get("/api/muse/tags")
+    }
     pub fn create_tag(&self, input: &TagInput) -> Result<Tag, MuseClientError> {
         self.post("/api/muse/tags", input)
     }
     /// 标签管理操作：action = rename|merge|disable|restore（rename 需 name，merge 需 target_id）。
-    pub fn tag_action(&self, id: &str, action: &str, name: Option<&str>, target_id: Option<&str>) -> Result<Tag, MuseClientError> {
+    pub fn tag_action(
+        &self,
+        id: &str,
+        action: &str,
+        name: Option<&str>,
+        target_id: Option<&str>,
+    ) -> Result<Tag, MuseClientError> {
         let mut url = format!("/api/muse/tags/{id}?action={}", url_component(action));
-        if let Some(value) = name { url.push_str(&format!("&name={}", url_component(value))); }
-        if let Some(value) = target_id { url.push_str(&format!("&targetId={}", url_component(value))); }
+        if let Some(value) = name {
+            url.push_str(&format!("&name={}", url_component(value)));
+        }
+        if let Some(value) = target_id {
+            url.push_str(&format!("&targetId={}", url_component(value)));
+        }
         self.post_empty(&url)
     }
     pub fn refresh(&self, request: &RefreshRequest) -> Result<RefreshResponse, MuseClientError> {
@@ -138,19 +216,56 @@ pub fn set_material_status(&self, id: &str, enable: bool) -> Result<Material, Mu
     pub fn history(&self, limit: u32) -> Result<Vec<DrawResponse>, MuseClientError> {
         self.history_filtered(limit, false)
     }
-    pub fn history_filtered(&self, limit: u32, favorite_only: bool) -> Result<Vec<DrawResponse>, MuseClientError> {
-        self.get(&format!("/api/muse/draws?limit={}&favoriteOnly={}", limit.clamp(1, 100), favorite_only))
+    pub fn history_filtered(
+        &self,
+        limit: u32,
+        favorite_only: bool,
+    ) -> Result<Vec<DrawResponse>, MuseClientError> {
+        self.get(&format!(
+            "/api/muse/draws?limit={}&favoriteOnly={}",
+            limit.clamp(1, 100),
+            favorite_only
+        ))
     }
     pub fn create_material(&self, input: &MaterialInput) -> Result<Material, MuseClientError> {
         self.post("/api/muse/materials", input)
     }
-    pub fn update_material(&self, id: &str, input: &MaterialInput) -> Result<Material, MuseClientError> {
+    pub fn update_material(
+        &self,
+        id: &str,
+        input: &MaterialInput,
+    ) -> Result<Material, MuseClientError> {
         self.put(&format!("/api/muse/materials/{id}"), input)
     }
     pub fn delete_material(&self, id: &str) -> Result<DeleteResponse, MuseClientError> {
         self.delete(&format!("/api/muse/materials/{id}"))
     }
-    pub fn update_history(&self, id: &str, patch: &HistoryPatch) -> Result<DrawResponse, MuseClientError> {
+    /// 批量导入自定义素材（V14）：逐条校验容错，同名跳过；计数与失败明细见 MaterialImportResult。
+    pub fn import_materials(
+        &self,
+        payload: &MaterialImportPayload,
+    ) -> Result<MaterialImportResult, MuseClientError> {
+        self.post("/api/muse/materials/import", payload)
+    }
+    /// 导出当前用户自定义素材（V14，含停用）；category 传 None 或空串 = 全部分类。
+    pub fn export_materials(
+        &self,
+        category: Option<&str>,
+    ) -> Result<MaterialExport, MuseClientError> {
+        let url = match category {
+            Some(value) if !value.is_empty() => format!(
+                "/api/muse/materials/export?category={}",
+                url_component(value)
+            ),
+            _ => "/api/muse/materials/export".to_string(),
+        };
+        self.get(&url)
+    }
+    pub fn update_history(
+        &self,
+        id: &str,
+        patch: &HistoryPatch,
+    ) -> Result<DrawResponse, MuseClientError> {
         self.patch(&format!("/api/muse/draws/{id}"), patch)
     }
     pub fn delete_history(&self, id: &str) -> Result<DeleteResponse, MuseClientError> {
@@ -160,36 +275,71 @@ pub fn set_material_status(&self, id: &str, enable: bool) -> Result<Material, Mu
     fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, MuseClientError> {
         self.send(self.http.request(Method::GET, self.url(path)), None::<&()>)
     }
-    fn post<T: DeserializeOwned, B: Serialize>(&self, path: &str, body: &B) -> Result<T, MuseClientError> {
+    fn post<T: DeserializeOwned, B: Serialize>(
+        &self,
+        path: &str,
+        body: &B,
+    ) -> Result<T, MuseClientError> {
         self.send(self.http.request(Method::POST, self.url(path)), Some(body))
     }
     fn post_empty<T: DeserializeOwned>(&self, path: &str) -> Result<T, MuseClientError> {
         self.send(self.http.request(Method::POST, self.url(path)), None::<&()>)
     }
-    fn put<T: DeserializeOwned, B: Serialize>(&self, path: &str, body: &B) -> Result<T, MuseClientError> {
+    fn put<T: DeserializeOwned, B: Serialize>(
+        &self,
+        path: &str,
+        body: &B,
+    ) -> Result<T, MuseClientError> {
         self.send(self.http.request(Method::PUT, self.url(path)), Some(body))
     }
-    fn patch<T: DeserializeOwned, B: Serialize>(&self, path: &str, body: &B) -> Result<T, MuseClientError> {
+    fn patch<T: DeserializeOwned, B: Serialize>(
+        &self,
+        path: &str,
+        body: &B,
+    ) -> Result<T, MuseClientError> {
         self.send(self.http.request(Method::PATCH, self.url(path)), Some(body))
     }
     fn delete<T: DeserializeOwned>(&self, path: &str) -> Result<T, MuseClientError> {
-        self.send(self.http.request(Method::DELETE, self.url(path)), None::<&()>)
+        self.send(
+            self.http.request(Method::DELETE, self.url(path)),
+            None::<&()>,
+        )
     }
-    fn send<T: DeserializeOwned, B: Serialize>(&self, builder: RequestBuilder, body: Option<&B>) -> Result<T, MuseClientError> {
-        let builder = builder.header(reqwest::header::AUTHORIZATION, format!("Bearer {}", self.token));
-        let builder = match body { Some(value) => builder.json(value), None => builder };
+    fn send<T: DeserializeOwned, B: Serialize>(
+        &self,
+        builder: RequestBuilder,
+        body: Option<&B>,
+    ) -> Result<T, MuseClientError> {
+        let builder = builder.header(
+            reqwest::header::AUTHORIZATION,
+            format!("Bearer {}", self.token),
+        );
+        let builder = match body {
+            Some(value) => builder.json(value),
+            None => builder,
+        };
         let response = builder.send()?;
         let status = response.status();
         let bytes = response.bytes()?;
         self.decode(status, &bytes)
     }
-    fn decode<T: DeserializeOwned>(&self, status: StatusCode, bytes: &[u8]) -> Result<T, MuseClientError> {
+    fn decode<T: DeserializeOwned>(
+        &self,
+        status: StatusCode,
+        bytes: &[u8],
+    ) -> Result<T, MuseClientError> {
         match serde_json::from_slice::<Envelope<T>>(bytes) {
             Ok(parsed) => {
                 if !status.is_success() || parsed.code != 0 {
-                    return Err(MuseClientError::Api { code: parsed.code, message: parsed.message });
+                    return Err(MuseClientError::Api {
+                        code: parsed.code,
+                        message: parsed.message,
+                    });
                 }
-                parsed.data.ok_or_else(|| MuseClientError::Api { code: -1, message: "响应缺少 data".into() })
+                parsed.data.ok_or_else(|| MuseClientError::Api {
+                    code: -1,
+                    message: "响应缺少 data".into(),
+                })
             }
             Err(failure) => {
                 // 非 2xx 且响应体不是标准信封（如代理/网关错误页）时，用 HTTP 状态给出可读错误，而非解析报错
@@ -198,13 +348,18 @@ pub fn set_material_status(&self, id: &str, enable: bool) -> Result<Material, Mu
                 } else {
                     Err(MuseClientError::Api {
                         code: status.as_u16() as i64,
-                        message: format!("服务返回异常（HTTP {}），响应体无法按协议解析", status.as_u16()),
+                        message: format!(
+                            "服务返回异常（HTTP {}），响应体无法按协议解析",
+                            status.as_u16()
+                        ),
                     })
                 }
             }
         }
     }
-    fn url(&self, path: &str) -> String { format!("{}{}", self.base_url, path) }
+    fn url(&self, path: &str) -> String {
+        format!("{}{}", self.base_url, path)
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -217,8 +372,11 @@ struct Envelope<T> {
 fn url_component(value: &str) -> String {
     let mut out = String::new();
     for byte in value.as_bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') { out.push(*byte as char); }
-        else { out.push_str(&format!("%{:02X}", byte)); }
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(*byte as char);
+        } else {
+            out.push_str(&format!("%{:02X}", byte));
+        }
     }
     out
 }
@@ -244,11 +402,20 @@ mod tests {
             write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
         });
         let client = MuseClient::new(format!("http://127.0.0.1:{port}/"), "token").unwrap();
-        let response = client.draw(&DrawRequest {
-            categories: vec!["character".into()], tags: Vec::new(), count: 1, format: OutputFormat::Json,
-            online: false, query: None, seed: Some(42), purpose_id: None, preference_ids: None,
-            combo_id: None,
-        }).unwrap();
+        let response = client
+            .draw(&DrawRequest {
+                categories: vec!["character".into()],
+                tags: Vec::new(),
+                count: 1,
+                format: OutputFormat::Json,
+                online: false,
+                query: None,
+                seed: Some(42),
+                purpose_id: None,
+                preference_ids: None,
+                combo_id: None,
+            })
+            .unwrap();
         assert_eq!(response.seed, 42);
         assert_eq!(response.id, "d1");
         handle.join().unwrap();
@@ -270,7 +437,15 @@ mod tests {
             write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
         });
         let client = MuseClient::new(format!("http://127.0.0.1:{port}"), "token").unwrap();
-        let updated = client.update_history("d1", &HistoryPatch { favorite: Some(true), note: None }).unwrap();
+        let updated = client
+            .update_history(
+                "d1",
+                &HistoryPatch {
+                    favorite: Some(true),
+                    note: None,
+                },
+            )
+            .unwrap();
         assert!(updated.favorite);
         assert_eq!(updated.note.as_deref(), Some("旧备注"));
         handle.join().unwrap();

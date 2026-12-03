@@ -23,6 +23,7 @@ import com.hermitix.muse.model.MuseDrawGroup;
 import com.hermitix.muse.model.MuseDrawRequest;
 import com.hermitix.muse.model.MuseDrawResult;
 import com.hermitix.muse.model.MuseMaterial;
+import com.hermitix.muse.model.MuseMaterialImportItem;
 import com.hermitix.muse.model.MuseMaterialInput;
 import com.hermitix.muse.model.MuseMaterialPage;
 import com.hermitix.muse.model.MuseMaterialQuery;
@@ -43,6 +44,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.Iterator;
@@ -257,6 +259,126 @@ public final class MuseService implements AutoCloseable {
         if (repository.mapper(MuseMaterialMapper.class).deleteCustom(id, owner) != 1) {
             throw new IllegalArgumentException("自定义素材不存在或无权删除: " + id);
         }
+    }
+
+    // ---- 词条批量导入导出（V14）----
+
+    /**
+     * 批量导入自定义素材（V14）：逐条复用单条录入校验链（validatedMaterial），单条业务失败容错——
+     * 记录 index/name/reason 后继续后续条目，不冒泡。同名跳过语义与 ensureUniqueName 一致
+     * （同分类、忽略大小写、查重域 = 内置 + 联网缓存 + 自有自定义），批内重复一并跳过；
+     * 前置查重与写入之间的竞态窗口由唯一键兜底转 skipped。非业务失败（基础设施故障）直接冒泡。
+     * 上限来自 muse_setting 的 material.import.batch.max，改库即时生效。
+     */
+    public Map<String, Object> importMaterials(List<MuseMaterialImportItem> items, String userId) {
+        String owner = normalizeUser(userId);
+        if (items == null || items.isEmpty()) throw new IllegalArgumentException("导入列表不能为空");
+        int max = setting("material.import.batch.max");
+        if (items.size() > max) throw new IllegalArgumentException("单次最多导入 " + max + " 条词条");
+        MuseMaterialMapper mapper = repository.mapper(MuseMaterialMapper.class);
+        Map<String, Set<String>> existingNames = new HashMap<>();
+        int imported = 0;
+        int skipped = 0;
+        int failed = 0;
+        List<Map<String, Object>> errors = new ArrayList<>();
+        for (int index = 0; index < items.size(); index++) {
+            MuseMaterialImportItem item = items.get(index);
+            String name = item == null || item.name() == null ? "" : item.name().trim();
+            try {
+                if (item == null) throw new IllegalArgumentException("词条不能为空");
+                String status = validatedImportStatus(item.status());
+                MuseMaterial material = validatedMaterial(item.toInput(), owner);
+                Set<String> names = existingNames.computeIfAbsent(material.getCategory(),
+                        key -> ownerCategoryNames(key, owner));
+                if (!names.add(material.getName().toLowerCase(Locale.ROOT))) {
+                    skipped++;
+                    continue;
+                }
+                material.setId(UUID.randomUUID().toString());
+                material.setSource("custom");
+                material.setStatus(status);
+                material.setCreatedAt(LocalDateTime.now());
+                material.setUpdatedAt(material.getCreatedAt());
+                try {
+                    mapper.insert(material);
+                } catch (RuntimeException failure) {
+                    if (isDuplicateKey(failure)) { skipped++; continue; }
+                    throw failure;
+                }
+                syncMaterialTags(material.getId(), material.getTags());
+                imported++;
+            } catch (IllegalArgumentException failure) {
+                failed++;
+                errors.add(importError(index, name, failure.getMessage()));
+            }
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("total", items.size());
+        result.put("imported", imported);
+        result.put("skipped", skipped);
+        result.put("failed", failed);
+        result.put("errors", errors);
+        return result;
+    }
+
+    /**
+     * 导出（V14）：仅当前用户的自定义素材（source=custom，含停用）；category 可空=全部分类。
+     * 内置种子与联网缓存不属用户创作数据，不进入导出。item 含 id 便于审计与按 id 清理，
+     * 业务字段与导入条目对齐，导出文件可直接回灌（同名跳过 → 幂等）。
+     */
+    public Map<String, Object> exportMaterials(String category, String userId) {
+        String owner = normalizeUser(userId);
+        String normalized = category == null || category.isBlank() ? null : catalog.category(category).id();
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (MuseMaterial material : repository.mapper(MuseMaterialMapper.class).listCustomByOwner(owner, normalized)) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", material.getId());
+            item.put("category", material.getCategory());
+            item.put("name", material.getName());
+            item.put("summary", material.getSummary());
+            item.put("tags", material.getTagList());
+            item.put("status", material.getStatus());
+            item.put("appearance", material.getAppearance());
+            item.put("personality", material.getPersonality());
+            item.put("background", material.getBackground());
+            item.put("abilities", material.getAbilities());
+            item.put("habits", material.getHabits());
+            item.put("relations", material.getRelations());
+            item.put("currentStatus", material.getCurrentStatus());
+            items.add(item);
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("kind", "hermitix-muse-materials");
+        result.put("version", 1);
+        result.put("exportedAt", LocalDateTime.now());
+        result.put("category", normalized);
+        result.put("count", items.size());
+        result.put("items", items);
+        return result;
+    }
+
+    /** 导入条目状态白名单：缺省/空/ENABLED=启用；DISABLED=停用；其余值单条失败。 */
+    private static String validatedImportStatus(String status) {
+        if (status == null || status.isBlank() || "ENABLED".equals(status)) return "ENABLED";
+        if ("DISABLED".equals(status)) return "DISABLED";
+        throw new IllegalArgumentException("词条状态仅支持 ENABLED 或 DISABLED");
+    }
+
+    /** 既有名称集合（忽略大小写）：与 ensureUniqueName 同源（listAccessibleAll 可见池，含停用）。 */
+    private Set<String> ownerCategoryNames(String category, String owner) {
+        Set<String> names = new HashSet<>();
+        for (MuseMaterial item : repository.mapper(MuseMaterialMapper.class).listAccessibleAll(category, owner)) {
+            names.add(item.getName().toLowerCase(Locale.ROOT));
+        }
+        return names;
+    }
+
+    private static Map<String, Object> importError(int index, String name, String reason) {
+        Map<String, Object> error = new LinkedHashMap<>();
+        error.put("index", index);
+        error.put("name", name);
+        error.put("reason", reason == null ? "导入失败" : reason);
+        return error;
     }
 
     // ---- 项目归属（Project 1:N Purpose，强归属；归档冻结） ----

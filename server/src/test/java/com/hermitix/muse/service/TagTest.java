@@ -160,7 +160,7 @@ class TagTest {
         @SuppressWarnings("unchecked")
         Map<String, Object> settings = (Map<String, Object>) bootstrap.get("settings");
         assertEquals(8, ((Number) settings.get("draw.tags.max.count")).intValue());
-        assertEquals(40, settings.size(), "V13 组合 5 键后设置键总数 35 → 40");
+        assertEquals(41, settings.size(), "V13 组合 5 键 + V14 导入上限 1 键，设置键总数 35 → 41");
         @SuppressWarnings("unchecked")
         Map<String, Object> tagDimensions = (Map<String, Object>) bootstrap.get("tagDimensions");
         assertEquals(12, tagDimensions.size(), "11 档案维度 + 主题（元维度「标签」），各 1 个 ACTIVE 标签");

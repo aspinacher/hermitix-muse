@@ -25,6 +25,8 @@ public interface MuseMaterialMapper {
     long countPageAccessible(@Param("userId") String userId, @Param("category") String category,
                              @Param("pattern") String pattern, @Param("status") String status);
     int updateCustom(MuseMaterial material);
+    /** 批量导出（V14）：仅当前 owner 的自定义素材（source='custom'，含停用）；category 可空=全部分类；创建时间升序保证导出稳定。 */
+    List<MuseMaterial> listCustomByOwner(@Param("ownerUserId") String ownerUserId, @Param("category") String category);
     /** 状态切换（V12）：对所有可见来源开放（内置 owner='' 或自有自定义）；同步刷新 updated_at。 */
     int updateStatus(@Param("id") String id, @Param("userId") String userId, @Param("status") String status, @Param("updatedAt") java.time.LocalDateTime updatedAt);
     int deleteCustom(@Param("id") String id, @Param("ownerUserId") String ownerUserId);

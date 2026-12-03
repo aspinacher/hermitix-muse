@@ -528,6 +528,7 @@ dependencies = [
  "gtk4",
  "muse-client",
  "muse-core",
+ "serde_json",
 ]
 
 [[package]]

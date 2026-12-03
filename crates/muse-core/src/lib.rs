@@ -76,7 +76,9 @@ pub struct Category {
 
 impl Category {
     /// real=真实类（预埋/联网为主）；fiction=虚构类（预埋为主，池不足时回退生成）。
-    pub fn is_fiction(&self) -> bool { self.content_kind == "fiction" }
+    pub fn is_fiction(&self) -> bool {
+        self.content_kind == "fiction"
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -122,11 +124,15 @@ pub struct Material {
 }
 
 /// 词条状态缺省值：旧记录（无 status 字段）按启用处理。
-fn default_enabled_status() -> String { "ENABLED".to_string() }
+fn default_enabled_status() -> String {
+    "ENABLED".to_string()
+}
 
 impl Material {
     /// 是否可参与抽卡池（V12）：DISABLED 停用词条不参与装载。
-    pub fn is_enabled(&self) -> bool { self.status != "DISABLED" }
+    pub fn is_enabled(&self) -> bool {
+        self.status != "DISABLED"
+    }
 }
 
 /// 词条管理分页页（V12）：items 当前页、total 全量命中数、page/size 生效分页回声。
@@ -239,7 +245,9 @@ pub struct PurposeInput {
     pub material_ids: Vec<String>,
 }
 
-fn default_true() -> bool { true }
+fn default_true() -> bool {
+    true
+}
 
 /// 组合槽位入参（V13）：候选来源 entry_ids / category_id / tag_filter 至少一种非空（D7，服务端校验）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -256,7 +264,9 @@ pub struct ComboSlotInput {
     pub count: u32,
 }
 
-fn default_slot_count() -> u32 { 1 }
+fn default_slot_count() -> u32 {
+    1
+}
 
 /// 组合模板入参（V13）：slots 非空且 ≤ combo.slots.max；slot_index 由数组顺序决定。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -328,7 +338,9 @@ pub struct ProjectInput {
     pub description: Option<String>,
 }
 
-fn default_active() -> String { "ACTIVE".to_string() }
+fn default_active() -> String {
+    "ACTIVE".to_string()
+}
 
 /// 抽卡偏好（V9）：池修饰规则 = 数据行；purpose_id='*' 表示跨目的全局偏好。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -450,6 +462,143 @@ pub struct MaterialInput {
     pub current_status: Option<String>,
 }
 
+/// 批量导入单条词条（V14）：业务字段与 MaterialInput 一致（另含可选 status），不含 id。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MaterialImportItem {
+    pub category: String,
+    pub name: String,
+    pub summary: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub appearance: Option<String>,
+    #[serde(default)]
+    pub personality: Option<String>,
+    #[serde(default)]
+    pub background: Option<String>,
+    #[serde(default)]
+    pub abilities: Option<String>,
+    #[serde(default)]
+    pub habits: Option<String>,
+    #[serde(default)]
+    pub relations: Option<String>,
+    #[serde(default)]
+    pub current_status: Option<String>,
+    /// 可选：DISABLED=导入后停用（退出抽卡池）；缺省或 ENABLED=启用；其余值该条失败。
+    #[serde(default)]
+    pub status: Option<String>,
+}
+
+impl MaterialImportItem {
+    /// 转单条录入入参（去掉 status），供调用方复用 create_material 语义。
+    pub fn to_input(&self) -> MaterialInput {
+        MaterialInput {
+            category: self.category.clone(),
+            name: self.name.clone(),
+            summary: self.summary.clone(),
+            tags: self.tags.clone(),
+            appearance: self.appearance.clone(),
+            personality: self.personality.clone(),
+            background: self.background.clone(),
+            abilities: self.abilities.clone(),
+            habits: self.habits.clone(),
+            relations: self.relations.clone(),
+            current_status: self.current_status.clone(),
+        }
+    }
+}
+
+/// 批量导入请求体（V14）：items 非空且数量 ≤ 设置 material.import.batch.max。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MaterialImportPayload {
+    pub items: Vec<MaterialImportItem>,
+}
+
+/// 单条导入失败记录（不阻断其余条目）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MaterialImportError {
+    /// 在 items 中的原始下标（从 0 起）。
+    pub index: u32,
+    /// 该条 trim 后的名称（可能为空）。
+    pub name: String,
+    pub reason: String,
+}
+
+/// 批量导入计数结果（V14）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MaterialImportResult {
+    pub total: u32,
+    pub imported: u32,
+    /// 同名（忽略大小写）跳过数，含批内重复与唯一键竞态兜底。
+    pub skipped: u32,
+    pub failed: u32,
+    #[serde(default)]
+    pub errors: Vec<MaterialImportError>,
+}
+
+/// 导出条目（V14）：id 仅存在于导出文件供审计，导入端忽略；业务字段与 MaterialImportItem 对齐。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MaterialExportItem {
+    pub id: String,
+    pub category: String,
+    pub name: String,
+    pub summary: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    pub status: String,
+    #[serde(default)]
+    pub appearance: Option<String>,
+    #[serde(default)]
+    pub personality: Option<String>,
+    #[serde(default)]
+    pub background: Option<String>,
+    #[serde(default)]
+    pub abilities: Option<String>,
+    #[serde(default)]
+    pub habits: Option<String>,
+    #[serde(default)]
+    pub relations: Option<String>,
+    #[serde(default)]
+    pub current_status: Option<String>,
+}
+
+impl MaterialExportItem {
+    /// 转导入条目（丢弃 id），实现导出文件直接回灌。
+    pub fn to_import_item(&self) -> MaterialImportItem {
+        MaterialImportItem {
+            category: self.category.clone(),
+            name: self.name.clone(),
+            summary: self.summary.clone(),
+            tags: self.tags.clone(),
+            appearance: self.appearance.clone(),
+            personality: self.personality.clone(),
+            background: self.background.clone(),
+            abilities: self.abilities.clone(),
+            habits: self.habits.clone(),
+            relations: self.relations.clone(),
+            current_status: self.current_status.clone(),
+            status: Some(self.status.clone()),
+        }
+    }
+}
+
+/// 自定义素材导出文件（V14）：kind 为格式标识，导出文件可直接回灌（同名跳过 → 幂等）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MaterialExport {
+    pub kind: String,
+    pub version: u32,
+    pub exported_at: String,
+    pub category: Option<String>,
+    pub count: u32,
+    pub items: Vec<MaterialExportItem>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HistoryPatch {
@@ -499,12 +648,21 @@ pub enum MuseError {
 }
 
 /// 上限来自 bootstrap 的数据库配置；分类合法性由服务端校验。
-pub fn validate_draw(categories: &[String], count: u32, max_categories: u32, max_count: u32) -> Result<(), MuseError> {
+pub fn validate_draw(
+    categories: &[String],
+    count: u32,
+    max_categories: u32,
+    max_count: u32,
+) -> Result<(), MuseError> {
     if categories.is_empty() || categories.len() > max_categories as usize {
-        return Err(MuseError::Validation(format!("请选择 1～{max_categories} 个素材分类")));
+        return Err(MuseError::Validation(format!(
+            "请选择 1～{max_categories} 个素材分类"
+        )));
     }
     if count < 1 || count > max_count {
-        return Err(MuseError::Validation(format!("组合数量必须在 1～{max_count} 之间")));
+        return Err(MuseError::Validation(format!(
+            "组合数量必须在 1～{max_count} 之间"
+        )));
     }
     let unique: HashSet<_> = categories.iter().collect();
     if unique.len() != categories.len() {
@@ -518,17 +676,32 @@ fn label_of<'a>(labels: &'a HashMap<String, String>, id: &'a str) -> &'a str {
     labels.get(id).map(String::as_str).unwrap_or(id)
 }
 
-pub fn render(groups: &[DrawGroup], format: OutputFormat, labels: &HashMap<String, String>) -> Result<String, MuseError> {
+pub fn render(
+    groups: &[DrawGroup],
+    format: OutputFormat,
+    labels: &HashMap<String, String>,
+) -> Result<String, MuseError> {
     match format {
-        OutputFormat::Json => Ok(serde_json::to_string_pretty(&serde_json::json!({ "groups": groups }))?),
+        OutputFormat::Json => Ok(serde_json::to_string_pretty(
+            &serde_json::json!({ "groups": groups }),
+        )?),
         OutputFormat::Markdown => {
             let mut out = String::new();
             for group in groups {
                 out.push_str(&format!("# 灵感组合 {}\n\n", group.index));
                 for item in &group.items {
-                    out.push_str(&format!("## {}\n**{}**\n\n{}\n\n", label_of(labels, &item.category), item.name, item.summary));
-                    if !item.tags.is_empty() { out.push_str(&format!("- 标签：{}\n", item.tags.join("、"))); }
-                    if let Some(url) = &item.source_url { out.push_str(&format!("- 来源：[{}]({})\n", item.source, url)); }
+                    out.push_str(&format!(
+                        "## {}\n**{}**\n\n{}\n\n",
+                        label_of(labels, &item.category),
+                        item.name,
+                        item.summary
+                    ));
+                    if !item.tags.is_empty() {
+                        out.push_str(&format!("- 标签：{}\n", item.tags.join("、")));
+                    }
+                    if let Some(url) = &item.source_url {
+                        out.push_str(&format!("- 来源：[{}]({})\n", item.source, url));
+                    }
                     out.push('\n');
                 }
             }
@@ -539,9 +712,18 @@ pub fn render(groups: &[DrawGroup], format: OutputFormat, labels: &HashMap<Strin
             for group in groups {
                 out.push_str(&format!("灵感组合 {}\n", group.index));
                 for item in &group.items {
-                    out.push_str(&format!("[{}] {}\n{}\n", label_of(labels, &item.category), item.name, item.summary));
-                    if !item.tags.is_empty() { out.push_str(&format!("标签：{}\n", item.tags.join("、"))); }
-                    if let Some(url) = &item.source_url { out.push_str(&format!("来源：{} {}\n", item.source, url)); }
+                    out.push_str(&format!(
+                        "[{}] {}\n{}\n",
+                        label_of(labels, &item.category),
+                        item.name,
+                        item.summary
+                    ));
+                    if !item.tags.is_empty() {
+                        out.push_str(&format!("标签：{}\n", item.tags.join("、")));
+                    }
+                    if let Some(url) = &item.source_url {
+                        out.push_str(&format!("来源：{} {}\n", item.source, url));
+                    }
                     out.push('\n');
                 }
             }

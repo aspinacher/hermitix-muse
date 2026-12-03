@@ -56,7 +56,7 @@ try {
     if ($bootstrap.data.categories.Count -ne 12) { throw 'Bootstrap expected 12 categories' }
     if ($bootstrap.data.settings.'draw.count.max' -ne 20) { throw 'Bootstrap draw.count.max expected 20' }
     if ($bootstrap.data.settings.'draw.categories.max' -ne 8) { throw 'Bootstrap draw.categories.max expected 8' }
-    if ($bootstrap.data.settings.PSObject.Properties.Name.Count -ne 40) { throw "Bootstrap settings expected 40 keys (V13 组合 5 键), got $($bootstrap.data.settings.PSObject.Properties.Name.Count)" }
+    if ($bootstrap.data.settings.PSObject.Properties.Name.Count -ne 41) { throw "Bootstrap settings expected 41 keys (V13 组合 5 键 + V14 导入上限 1 键), got $($bootstrap.data.settings.PSObject.Properties.Name.Count)" }
     $shortBuiltins = @($bootstrap.data.categories | Where-Object { $_.builtinCount -lt 20 })
     if ($shortBuiltins.Count -gt 0) { throw "Categories with fewer than 20 builtin materials: $($shortBuiltins.id -join ',')" }
     $fictionCategories = @($bootstrap.data.categories | Where-Object { $_.contentKind -eq 'fiction' })
@@ -386,6 +386,42 @@ try {
     $comboDeleted = Invoke-Api -Method DELETE -Path "/api/muse/combos/$($combo.data.id)"
     if (-not $comboDeleted.data.deleted) { throw 'Combo delete failed' }
 
+    # 词条批量导入导出通道（V14）：导入计数/容错/同名跳过 -> 空列表与 GET 方法拒绝 -> 导出结构（含停用）-> 回灌幂等 -> 按 id 清理。
+    $importPayload = @{
+        items = @(
+            @{ category = 'plant'; name = 'e2e-import-entry-a'; summary = '批量导入通道验收的第一条词条，验证导入计数与标签落库。'; tags = @('e2e-import') },
+            @{ category = 'plant'; name = 'e2e-import-entry-b'; summary = '批量导入通道验收的第二条词条，导入即为停用状态。'; tags = @(); status = 'DISABLED' },
+            @{ category = 'plant'; name = 'e2e-import-entry-a'; summary = '与第一条同名，应被跳过而不是再次写入数据库。'; tags = @() },
+            @{ category = 'no-such-category'; name = 'e2e-import-invalid'; summary = '分类不存在应单条失败且不阻断后续条目处理。'; tags = @() }
+        )
+    } | ConvertTo-Json -Depth 6 -Compress
+    $importResult = Invoke-Api -Method 'POST' -Path '/api/muse/materials/import' -Body $importPayload
+    if ($importResult.data.total -ne 4 -or $importResult.data.imported -ne 2 -or $importResult.data.skipped -ne 1 -or $importResult.data.failed -ne 1) { throw "Import counters mismatch: $($importResult.data | ConvertTo-Json -Compress)" }
+    if ($importResult.data.errors[0].index -ne 3) { throw 'Import error must carry original index' }
+    $importEmptyRejected = $false
+    try { Invoke-Api -Method 'POST' -Path '/api/muse/materials/import' -Body '{"items":[]}' | Out-Null } catch { $importEmptyRejected = $true }
+    if (-not $importEmptyRejected) { throw 'Empty import list must be rejected' }
+    $importMethodRejected = $false
+    try { Invoke-Api -Path '/api/muse/materials/import' | Out-Null } catch { $importMethodRejected = $true }
+    if (-not $importMethodRejected) { throw 'Import endpoint must reject GET (405)' }
+    $export = Invoke-Api -Path '/api/muse/materials/export?category=plant'
+    if ($export.data.kind -ne 'hermitix-muse-materials' -or $export.data.version -ne 1) { throw 'Export envelope missing kind/version' }
+    $exportedRows = @($export.data.items | Where-Object { $_.name -like 'e2e-import-*' })
+    if ($exportedRows.Count -ne 2) { throw "Export must contain both imported entries, got $($exportedRows.Count)" }
+    $exportedDisabled = @($exportedRows | Where-Object { $_.status -eq 'DISABLED' })
+    if ($exportedDisabled.Count -ne 1) { throw 'Export must include the disabled imported entry' }
+    if ([string]::IsNullOrEmpty($exportedRows[0].id)) { throw 'Export item must carry id for audit' }
+    # 回灌幂等：整包（含 id 等导出侧字段）重导 → 全部同名跳过，库中不产生重复。
+    $roundTripBody = @{ items = @($export.data.items | ForEach-Object { $_ }) } | ConvertTo-Json -Depth 6 -Compress
+    $roundTrip = Invoke-Api -Method 'POST' -Path '/api/muse/materials/import' -Body $roundTripBody
+    if ($roundTrip.data.imported -ne 0 -or $roundTrip.data.skipped -ne $roundTrip.data.total) { throw 'Round-trip reimport must be fully idempotent' }
+    # 清理：按导出 item 的 id 删除（含停用词条），验证导出 id 可直接用于管理操作。
+    foreach ($row in $exportedRows) {
+        Invoke-Api -Method 'DELETE' -Path "/api/muse/materials/$($row.id)" | Out-Null
+    }
+    $afterCleanup = Invoke-Api -Path '/api/muse/materials/export?category=plant'
+    if (@($afterCleanup.data.items | Where-Object { $_.name -like 'e2e-import-*' }).Count -ne 0) { throw 'Imported entries cleanup failed' }
+
     $report = [ordered]@{
         status = 'passed'
         scope = $scope
@@ -422,6 +458,9 @@ try {
         comboDrawItems = $comboItems.Count
         comboDrawReplayIdentical = ($comboLeft -eq $comboRight)
         comboDrawExclusive = $comboCategoriesRejected -and $comboPurposeRejected -and $comboCountRejected
+        importExportChannel = 'passed'
+        importCounters = "$($importResult.data.imported)+$($importResult.data.skipped)+$($importResult.data.failed)"
+        exportRoundTripIdempotent = ($roundTrip.data.imported -eq 0 -and $roundTrip.data.skipped -eq $roundTrip.data.total)
         bootstrapTagDimensions = ($bootstrap.data.tagDimensions.PSObject.Properties.Name.Count)
         favoriteFilter = $true
         originalReadWithoutDuplicate = $true

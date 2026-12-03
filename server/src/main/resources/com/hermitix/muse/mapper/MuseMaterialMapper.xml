@@ -71,6 +71,13 @@
         abilities = #{abilities}, habits = #{habits}, relations = #{relations}, current_status = #{currentStatus}
     WHERE id = #{id} AND owner_user_id = #{ownerUserId} AND source = 'custom'
   </update>
+  <!-- 批量导出（V14）：仅自有自定义素材（内置种子与联网缓存不属用户创作数据，不导出），含停用词条。 -->
+  <select id="listCustomByOwner" resultType="com.hermitix.muse.model.MuseMaterial">
+    SELECT * FROM muse_material
+    WHERE source = 'custom' AND owner_user_id = #{ownerUserId}
+    <if test="category != null"> AND category = #{category} </if>
+    ORDER BY created_at ASC, id ASC
+  </select>
   <update id="updateStatus">
     UPDATE muse_material
     SET status = #{status}, updated_at = #{updatedAt}

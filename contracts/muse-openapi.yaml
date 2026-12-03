@@ -57,6 +57,34 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
         "413": { $ref: "#/components/responses/PayloadTooLarge" }
+  /api/muse/materials/import:
+    post:
+      summary: 批量导入自定义素材（逐条复用单条录入校验，单条失败容错）
+      description: >-
+        items 非空且数量不超过设置 material.import.batch.max（默认 500）。同名（同分类、
+        忽略大小写、查重域含内置与自有词条）与批内重复跳过；单条业务校验失败记录进 errors
+        后继续后续条目；status=DISABLED 导入后停用。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MaterialImportPayload" }
+      responses:
+        "200": { $ref: "#/components/responses/MaterialImport" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+  /api/muse/materials/export:
+    get:
+      summary: 导出当前用户的自定义素材（含停用；不含内置种子与联网缓存）
+      parameters:
+        - { name: category, in: query, schema: { type: string }, description: 取值以 /api/muse/bootstrap 为准；省略或空表示全部分类 }
+      responses:
+        "200": { $ref: "#/components/responses/MaterialExport" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/muse/projects:
     get:
       summary: 列出当前用户的项目（含目的数）
@@ -533,6 +561,24 @@ components:
               - $ref: "#/components/schemas/Envelope"
               - type: object
                 properties: { data: { $ref: "#/components/schemas/MaterialPage" } }
+    MaterialImport:
+      description: 批量导入计数结果（含单条失败明细）
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Envelope"
+              - type: object
+                properties: { data: { $ref: "#/components/schemas/MaterialImportResult" } }
+    MaterialExport:
+      description: 自定义素材导出文件（kind 标识 + 业务字段条目）
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Envelope"
+              - type: object
+                properties: { data: { $ref: "#/components/schemas/MaterialExport" } }
     Refresh:
       description: 补全结果与降级警告
       content:
@@ -937,6 +983,69 @@ components:
         abilities: { type: string, nullable: true, description: 档案四，可选，空视为不更新 }
         habits: { type: string, nullable: true, description: 档案五，可选，空视为不更新 }
         relations: { type: string, nullable: true, description: 档案六，可选，空视为不更新 }
+    MaterialImportItem:
+      type: object
+      required: [category, name, summary]
+      description: 批量导入单条词条（V14）；字段校验规则与 MaterialInput 一致，另含可选 status
+      properties:
+        category: { type: string, description: 取值以 /api/muse/bootstrap 返回的分类为准；未知分类该条失败 }
+        name: { type: string, minLength: 1 }
+        summary: { type: string, minLength: 20 }
+        tags: { type: array, items: { type: string, minLength: 1 }, default: [] }
+        appearance: { type: string, nullable: true }
+        personality: { type: string, nullable: true }
+        background: { type: string, nullable: true }
+        abilities: { type: string, nullable: true }
+        habits: { type: string, nullable: true }
+        relations: { type: string, nullable: true }
+        currentStatus: { type: string, nullable: true }
+        status: { type: string, enum: [ENABLED, DISABLED], description: 可选；DISABLED=导入后停用（退出抽卡池）；缺省或 ENABLED=启用；其余值该条失败 }
+    MaterialImportPayload:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, minItems: 1, items: { $ref: "#/components/schemas/MaterialImportItem" }, description: 数量上限为设置 material.import.batch.max（默认 500，范围 1~10000），超限整体 400 }
+    MaterialImportError:
+      type: object
+      description: 单条导入失败记录（不阻断其余条目）
+      properties:
+        index: { type: integer, description: 在 items 中的原始下标（从 0 起） }
+        name: { type: string, description: 该条 trim 后的名称（可能为空） }
+        reason: { type: string }
+    MaterialImportResult:
+      type: object
+      properties:
+        total: { type: integer, description: 提交条数 }
+        imported: { type: integer }
+        skipped: { type: integer, description: 同名（忽略大小写）跳过数，含批内重复与唯一键竞态兜底 }
+        failed: { type: integer, description: 单条校验失败数（详见 errors） }
+        errors: { type: array, items: { $ref: "#/components/schemas/MaterialImportError" } }
+    MaterialExportItem:
+      type: object
+      description: 导出条目（V14）：id 仅存在于导出文件供审计，导入端忽略；业务字段与 MaterialImportItem 对齐，导出文件可直接回灌（同名跳过 → 幂等）
+      properties:
+        id: { type: string, format: uuid }
+        category: { type: string }
+        name: { type: string }
+        summary: { type: string }
+        tags: { type: array, items: { type: string } }
+        status: { type: string, enum: [ENABLED, DISABLED] }
+        appearance: { type: string, nullable: true }
+        personality: { type: string, nullable: true }
+        background: { type: string, nullable: true }
+        abilities: { type: string, nullable: true }
+        habits: { type: string, nullable: true }
+        relations: { type: string, nullable: true }
+        currentStatus: { type: string, nullable: true }
+    MaterialExport:
+      type: object
+      properties:
+        kind: { type: string, enum: [hermitix-muse-materials], description: 导出文件格式标识，回灌端可据此识别 }
+        version: { type: integer, example: 1 }
+        exportedAt: { type: string, format: date-time }
+        category: { type: string, nullable: true, description: 导出时指定的分类过滤；null=全部分类 }
+        count: { type: integer }
+        items: { type: array, items: { $ref: "#/components/schemas/MaterialExportItem" } }
     HistoryPatch:
       type: object
       properties:
