@@ -2917,6 +2917,9 @@ fn load_purposes(ui: &Rc<Ui>) {
                 *ui.purposes_cache.borrow_mut() = purposes.clone();
                 render_draw_purposes(&ui, &purposes);
                 if ui.projects_built.get() { render_workspace_purposes(&ui); }
+                // 侧栏「当前工程 · N 个目的」读 purposes_cache：load_projects/load_purposes 并行异步，
+                // 若 projects 先完成，侧栏会按当时空缓存渲染 0——purposes 后到后必须回刷（§60 竞态修复）。
+                render_sidebar_current_project(&ui);
             }
             Err(error) => ui.status.set_text(&format!("目的加载失败：{error}")),
         }
