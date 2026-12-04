@@ -153,6 +153,17 @@ class MuseHttpServerTest {
         envelope(send("DELETE", "/api/muse/materials/" + id, null, true));
     }
 
+    @Test void refreshExactPathDispatchesBeforeIdPrefixBranch() throws Exception {
+        // 回归（musectl S2 冒烟发现）：POST /materials/refresh 曾被排在 materials/ 前缀分支之后，
+        // 被单段 ID 解析吞掉报「词条操作仅支持 enable 或 disable」；精确路径必须优先于前缀分支判定。
+        // 联网失败路径由服务端降级为 warning（refreshOne 捕获 RuntimeException），本断言与网络可达性无关。
+        JsonNode node = envelope(send("POST", "/api/muse/materials/refresh",
+                "{\"categories\":[\"plant\"],\"limit\":1}", true));
+        assertTrue(node.get("data").has("refreshedCount"), "refresh 精确路径必须命中补全分支");
+        assertTrue(node.get("data").has("categories"), "refresh 响应含分类明细");
+        assertEquals("plant", node.get("data").get("categories").get(0).get("category").asText());
+    }
+
     @Test void knownPathsRejectUnsupportedMethodsAndUnknownPathsReturn404() throws Exception {
         assertEquals(401, send("DELETE", "/api/muse/categories", null, false).statusCode(), "鉴权先于方法检查");
         assertEquals(405, send("DELETE", "/api/muse/categories", null, true).statusCode());

@@ -72,20 +72,20 @@ impl MuseClient {
         page: u32,
         size: u32,
     ) -> Result<MaterialPage, MuseClientError> {
-        let mut query: Vec<String> = Vec::new();
-        if let Some(category) = category {
-            query.push(format!("category={}", url_component(category)));
-        }
-        if let Some(keyword) = keyword {
-            query.push(format!("q={}", url_component(keyword)));
-        }
-        if let Some(status) = status {
-            query.push(format!("status={}", url_component(status)));
-        }
-        query.push(format!("sort={}", url_component(sort)));
-        query.push(format!("page={}", page.max(1)));
-        query.push(format!("size={}", size));
-        self.get(&format!("/api/muse/materials?{}", query.join("&")))
+        self.get(&materials_query(category, keyword, status, sort, page, size))
+    }
+    /// 同 materials_page，保留信封元数据（traceId）；CLI json 完整信封输出用。
+    pub fn materials_page_with_trace(
+        &self,
+        category: Option<&str>,
+        keyword: Option<&str>,
+        status: Option<&str>,
+        sort: &str,
+        page: u32,
+        size: u32,
+    ) -> Result<(MaterialPage, Option<String>), MuseClientError> {
+        self.get_envelope(&materials_query(category, keyword, status, sort, page, size))
+            .map(|meta| (meta.data, meta.trace_id))
     }
     /// 词条状态切换（V12）：enable=启用 / disable=停用；对所有来源词条开放（管理操作）。
     pub fn set_material_status(&self, id: &str, enable: bool) -> Result<Material, MuseClientError> {
@@ -94,6 +94,16 @@ impl MuseClient {
             &format!("/api/muse/materials/{id}?action={action}"),
             &serde_json::json!({}),
         )
+    }
+    /// 同 set_material_status，保留信封元数据（traceId）；CLI json 完整信封输出用。
+    pub fn set_material_status_with_trace(
+        &self,
+        id: &str,
+        enable: bool,
+    ) -> Result<(Material, Option<String>), MuseClientError> {
+        let action = if enable { "enable" } else { "disable" };
+        self.post_empty_envelope(&format!("/api/muse/materials/{id}?action={action}"))
+            .map(|meta| (meta.data, meta.trace_id))
     }
     pub fn draw(&self, request: &DrawRequest) -> Result<DrawResponse, MuseClientError> {
         self.post("/api/muse/draws", request)
@@ -229,6 +239,14 @@ impl MuseClient {
     pub fn refresh(&self, request: &RefreshRequest) -> Result<RefreshResponse, MuseClientError> {
         self.post("/api/muse/materials/refresh", request)
     }
+    /// 同 refresh，保留信封元数据（traceId）；CLI json 完整信封输出用。
+    pub fn refresh_with_trace(
+        &self,
+        request: &RefreshRequest,
+    ) -> Result<(RefreshResponse, Option<String>), MuseClientError> {
+        self.post_body_envelope("/api/muse/materials/refresh", request)
+            .map(|meta| (meta.data, meta.trace_id))
+    }
     pub fn history(&self, limit: u32) -> Result<Vec<DrawResponse>, MuseClientError> {
         self.history_filtered(limit, false)
     }
@@ -237,14 +255,27 @@ impl MuseClient {
         limit: u32,
         favorite_only: bool,
     ) -> Result<Vec<DrawResponse>, MuseClientError> {
-        self.get(&format!(
-            "/api/muse/draws?limit={}&favoriteOnly={}",
-            limit.clamp(1, 100),
-            favorite_only
-        ))
+        self.get(&history_query(limit, favorite_only))
+    }
+    /// 同 history_filtered，保留信封元数据（traceId）；CLI json 完整信封输出用。
+    pub fn history_filtered_with_trace(
+        &self,
+        limit: u32,
+        favorite_only: bool,
+    ) -> Result<(Vec<DrawResponse>, Option<String>), MuseClientError> {
+        self.get_envelope(&history_query(limit, favorite_only))
+            .map(|meta| (meta.data, meta.trace_id))
     }
     pub fn create_material(&self, input: &MaterialInput) -> Result<Material, MuseClientError> {
         self.post("/api/muse/materials", input)
+    }
+    /// 同 create_material，保留信封元数据（traceId）；CLI json 完整信封输出用。
+    pub fn create_material_with_trace(
+        &self,
+        input: &MaterialInput,
+    ) -> Result<(Material, Option<String>), MuseClientError> {
+        self.post_body_envelope("/api/muse/materials", input)
+            .map(|meta| (meta.data, meta.trace_id))
     }
     pub fn update_material(
         &self,
@@ -253,8 +284,25 @@ impl MuseClient {
     ) -> Result<Material, MuseClientError> {
         self.put(&format!("/api/muse/materials/{id}"), input)
     }
+    /// 同 update_material（PUT 全量），保留信封元数据（traceId）；CLI json 完整信封输出用。
+    pub fn update_material_with_trace(
+        &self,
+        id: &str,
+        input: &MaterialInput,
+    ) -> Result<(Material, Option<String>), MuseClientError> {
+        self.put_envelope(&format!("/api/muse/materials/{id}"), input)
+            .map(|meta| (meta.data, meta.trace_id))
+    }
     pub fn delete_material(&self, id: &str) -> Result<DeleteResponse, MuseClientError> {
         self.delete(&format!("/api/muse/materials/{id}"))
+    }
+    /// 同 delete_material，保留信封元数据（traceId）；CLI json 完整信封输出用。
+    pub fn delete_material_with_trace(
+        &self,
+        id: &str,
+    ) -> Result<(DeleteResponse, Option<String>), MuseClientError> {
+        self.delete_envelope(&format!("/api/muse/materials/{id}"))
+            .map(|meta| (meta.data, meta.trace_id))
     }
     /// 批量导入自定义素材（V14）：逐条校验容错，同名跳过；计数与失败明细见 MaterialImportResult。
     pub fn import_materials(
@@ -284,12 +332,24 @@ impl MuseClient {
     ) -> Result<DrawResponse, MuseClientError> {
         self.patch(&format!("/api/muse/draws/{id}"), patch)
     }
+    /// 同 update_history，保留信封元数据（traceId）；CLI json 完整信封输出用。
+    pub fn update_history_with_trace(
+        &self,
+        id: &str,
+        patch: &HistoryPatch,
+    ) -> Result<(DrawResponse, Option<String>), MuseClientError> {
+        self.patch_envelope(&format!("/api/muse/draws/{id}"), patch)
+            .map(|meta| (meta.data, meta.trace_id))
+    }
     pub fn delete_history(&self, id: &str) -> Result<DeleteResponse, MuseClientError> {
         self.delete(&format!("/api/muse/draws/{id}"))
     }
 
     fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, MuseClientError> {
         self.send(self.http.request(Method::GET, self.url(path)), None::<&()>)
+    }
+    fn get_envelope<T: DeserializeOwned>(&self, path: &str) -> Result<EnvelopeData<T>, MuseClientError> {
+        self.send_envelope(self.http.request(Method::GET, self.url(path)), None::<&()>)
     }
     fn post<T: DeserializeOwned, B: Serialize>(
         &self,
@@ -306,8 +366,18 @@ impl MuseClient {
     ) -> Result<EnvelopeData<T>, MuseClientError> {
         self.send_envelope(self.http.request(Method::POST, self.url(path)), Some(body))
     }
+    fn post_body_envelope<T: DeserializeOwned, B: Serialize>(
+        &self,
+        path: &str,
+        body: &B,
+    ) -> Result<EnvelopeData<T>, MuseClientError> {
+        self.send_envelope(self.http.request(Method::POST, self.url(path)), Some(body))
+    }
     fn post_empty<T: DeserializeOwned>(&self, path: &str) -> Result<T, MuseClientError> {
         self.send(self.http.request(Method::POST, self.url(path)), None::<&()>)
+    }
+    fn post_empty_envelope<T: DeserializeOwned>(&self, path: &str) -> Result<EnvelopeData<T>, MuseClientError> {
+        self.send_envelope(self.http.request(Method::POST, self.url(path)), None::<&()>)
     }
     fn put<T: DeserializeOwned, B: Serialize>(
         &self,
@@ -316,6 +386,13 @@ impl MuseClient {
     ) -> Result<T, MuseClientError> {
         self.send(self.http.request(Method::PUT, self.url(path)), Some(body))
     }
+    fn put_envelope<T: DeserializeOwned, B: Serialize>(
+        &self,
+        path: &str,
+        body: &B,
+    ) -> Result<EnvelopeData<T>, MuseClientError> {
+        self.send_envelope(self.http.request(Method::PUT, self.url(path)), Some(body))
+    }
     fn patch<T: DeserializeOwned, B: Serialize>(
         &self,
         path: &str,
@@ -323,8 +400,21 @@ impl MuseClient {
     ) -> Result<T, MuseClientError> {
         self.send(self.http.request(Method::PATCH, self.url(path)), Some(body))
     }
+    fn patch_envelope<T: DeserializeOwned, B: Serialize>(
+        &self,
+        path: &str,
+        body: &B,
+    ) -> Result<EnvelopeData<T>, MuseClientError> {
+        self.send_envelope(self.http.request(Method::PATCH, self.url(path)), Some(body))
+    }
     fn delete<T: DeserializeOwned>(&self, path: &str) -> Result<T, MuseClientError> {
         self.send(
+            self.http.request(Method::DELETE, self.url(path)),
+            None::<&()>,
+        )
+    }
+    fn delete_envelope<T: DeserializeOwned>(&self, path: &str) -> Result<EnvelopeData<T>, MuseClientError> {
+        self.send_envelope(
             self.http.request(Method::DELETE, self.url(path)),
             None::<&()>,
         )
@@ -424,6 +514,40 @@ fn url_component(value: &str) -> String {
         }
     }
     out
+}
+
+/// 词条分页查询串（V12）：size=0 取服务端设置默认；sort 白名单由服务端校验。
+fn materials_query(
+    category: Option<&str>,
+    keyword: Option<&str>,
+    status: Option<&str>,
+    sort: &str,
+    page: u32,
+    size: u32,
+) -> String {
+    let mut query: Vec<String> = Vec::new();
+    if let Some(category) = category.filter(|value| !value.is_empty()) {
+        query.push(format!("category={}", url_component(category)));
+    }
+    if let Some(keyword) = keyword.filter(|value| !value.is_empty()) {
+        query.push(format!("q={}", url_component(keyword)));
+    }
+    if let Some(status) = status.filter(|value| !value.is_empty()) {
+        query.push(format!("status={}", url_component(status)));
+    }
+    query.push(format!("sort={}", url_component(sort)));
+    query.push(format!("page={}", page.max(1)));
+    query.push(format!("size={}", size));
+    format!("/api/muse/materials?{}", query.join("&"))
+}
+
+/// 抽卡历史查询串：limit 夹取 1..100（与服务端一致），favoriteOnly 过滤收藏。
+fn history_query(limit: u32, favorite_only: bool) -> String {
+    format!(
+        "/api/muse/draws?limit={}&favoriteOnly={}",
+        limit.clamp(1, 100),
+        favorite_only
+    )
 }
 
 #[cfg(test)]

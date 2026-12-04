@@ -238,6 +238,12 @@ public final class MuseHttpServer implements AutoCloseable {
             if ("GET".equals(method) && "/api/muse/materials/export".equals(path)) {
                 return success(service.exportMaterials(parameter(query, "category", null), "local"), traceId);
             }
+            // 联网补全（refresh）：同为精确路径——曾被排在 materials/ 前缀分支之后，被单段 ID 解析吞掉报「词条操作仅支持 enable 或 disable」（S2 冒烟发现）
+            if ("POST".equals(method) && "/api/muse/materials/refresh".equals(path)) {
+                RefreshPayload payload = json.readValue(body(request), RefreshPayload.class);
+                int limit = payload.limit() == null ? 20 : payload.limit();
+                return success(service.refresh(payload.categories(), payload.query(), limit), traceId);
+            }
             if ("POST".equals(method) && path.startsWith("/api/muse/materials/")) {
                 String id = singlePathSegment(path, "/api/muse/materials/", "素材接口不存在");
                 String action = parameter(query, "action", "");
@@ -253,11 +259,6 @@ public final class MuseHttpServer implements AutoCloseable {
                 }
                 service.deleteMaterial(id, "local");
                 return success(Map.of("id", id, "deleted", true), traceId);
-            }
-            if ("POST".equals(method) && "/api/muse/materials/refresh".equals(path)) {
-                RefreshPayload payload = json.readValue(body(request), RefreshPayload.class);
-                int limit = payload.limit() == null ? 20 : payload.limit();
-                return success(service.refresh(payload.categories(), payload.query(), limit), traceId);
             }
             if ("GET".equals(method) && "/api/muse/projects".equals(path)) {
                 return success(service.projects("local"), traceId);

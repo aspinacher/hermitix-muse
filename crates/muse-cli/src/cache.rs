@@ -43,6 +43,7 @@ impl BootstrapCache {
         let path = cache_path();
         let text = fs::read_to_string(&path).ok()?;
         #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
         struct Wrapper {
             data: Bootstrap,
             fetched_at: u64,
@@ -66,5 +67,45 @@ impl BootstrapCache {
         let payload = serde_json::json!({ "data": data, "fetchedAt": now_secs() });
         fs::write(cache_path(), serde_json::to_string_pretty(&payload).unwrap_or_default())
             .map_err(|error| UsageError(format!("写缓存失败：{error}")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use muse_core::{Bootstrap, Category};
+    use std::collections::HashMap;
+
+    fn sample_bootstrap() -> Bootstrap {
+        Bootstrap {
+            categories: vec![Category {
+                id: "plant".into(),
+                label: "植物".into(),
+                description: String::new(),
+                icon: String::new(),
+                query: String::new(),
+                cached_count: 0,
+                builtin_count: 0,
+                content_kind: "real".into(),
+            }],
+            category_fields: Vec::new(),
+            settings: HashMap::from([("draw.count.max".to_string(), 20)]),
+            tag_dimensions: HashMap::new(),
+        }
+    }
+
+    /// 回归：save 的 `fetchedAt` 键名与 load 的 Wrapper 反序列化必须一致
+    /// （曾因缺 rename 导致解析失败、缓存静默不命中，每次命令都重复拉 bootstrap）。
+    #[test]
+    fn saved_cache_is_read_back_with_matching_keys() {
+        let dir = std::env::temp_dir().join(format!("muse-cli-cache-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        std::env::set_var("MUSE_CACHE_DIR", &dir);
+        let data = sample_bootstrap();
+        BootstrapCache::save(&data).expect("缓存写入");
+        let loaded = BootstrapCache::load().expect("缓存必须可读回");
+        assert_eq!(loaded.data, data);
+        std::env::remove_var("MUSE_CACHE_DIR");
+        let _ = fs::remove_dir_all(&dir);
     }
 }

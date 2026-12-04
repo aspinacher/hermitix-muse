@@ -1,6 +1,9 @@
 //! 输出层：human 本地表格渲染 / markdown·text 透传服务端渲染 / json 完整信封 + --explain。
 
-use muse_core::{DrawGroup, DrawResponse, OutputFormat};
+use muse_core::{
+    DeleteResponse, DrawGroup, DrawResponse, Material, MaterialPage, OutputFormat, RefreshResponse,
+};
+use serde::Serialize;
 use std::collections::HashMap;
 
 /// 输出呈现格式（客户端侧；与服务端 DrawRequest.format 映射见 commands::request_format）。
@@ -19,6 +22,17 @@ impl CliFormat {
             "markdown" => Some(CliFormat::Markdown),
             "json" => Some(CliFormat::Json),
             "text" => Some(CliFormat::Text),
+            _ => None,
+        }
+    }
+
+    /// 列表类命令（draws/materials/favorites/refresh）仅支持 human|json：
+    /// markdown/text 是 draw 的「服务端渲染文本透传」语义，列表响应没有服务端渲染文本，
+    /// 不客户端二次造渲染源（单一渲染源原则）。
+    pub fn parse_list(value: &str) -> Option<CliFormat> {
+        match value {
+            "human" => Some(CliFormat::Human),
+            "json" => Some(CliFormat::Json),
             _ => None,
         }
     }
@@ -68,15 +82,180 @@ pub fn render_draw(
     }
     if explain {
         out.push_str(&format!(
-            "\n── 复现信息 ──\ncatalogFingerprint: {}\n种子: {}\n算法: {}\n",
-            response.catalog_fingerprint, response.seed, response.algorithm
+            "\n── 复现信息 ──\ncatalogFingerprint: {}\n种子: {}\n算法: {}\n复现命令: {}\n",
+            response.catalog_fingerprint,
+            response.seed,
+            response.algorithm,
+            reproduce_command(response)
         ));
     }
     out
 }
 
-/// json 输出（完整信封，含 traceId）：CLI 管道友好形态。
-pub fn render_envelope(data: &DrawResponse, trace_id: Option<&str>) -> String {
+/// 复现命令（--explain）：按本次抽卡实际通道组出等价 musectl 命令（种子已给定即幂等）。
+fn reproduce_command(response: &DrawResponse) -> String {
+    let mut categories: Vec<String> = Vec::new();
+    for group in &response.groups {
+        for item in &group.items {
+            if !categories.iter().any(|value| value == &item.category) {
+                categories.push(item.category.clone());
+            }
+        }
+    }
+    let mut command = String::from("musectl draw");
+    if let Some(purpose) = &response.purpose_id {
+        command.push_str(&format!(" --purpose {purpose}"));
+    } else if let Some(combo) = &response.combo_id {
+        command.push_str(&format!(" --combo {combo}"));
+    } else {
+        command.push_str(&format!(" -c {}", categories.join(",")));
+    }
+    command.push_str(&format!(
+        " -r {} --seed {} --format {}",
+        response.groups.len().max(1),
+        response.seed,
+        format_name(response.format)
+    ));
+    command
+}
+
+/// 服务端渲染格式名（复现命令 --format 取值）。
+fn format_name(format: OutputFormat) -> &'static str {
+    match format {
+        OutputFormat::Markdown => "markdown",
+        OutputFormat::Json => "json",
+        OutputFormat::Text => "text",
+    }
+}
+
+fn status_label(status: &str) -> &str {
+    match status {
+        "ENABLED" => "启用",
+        "DISABLED" => "停用",
+        other => other,
+    }
+}
+
+fn favorite_mark(favorite: bool) -> &'static str {
+    if favorite {
+        "★"
+    } else {
+        "○"
+    }
+}
+
+fn optional_time(value: Option<&String>) -> &str {
+    value.map(String::as_str).unwrap_or("-")
+}
+
+fn item_names(items: &[DrawResponse]) -> Vec<String> {
+    items
+        .iter()
+        .flat_map(|response| response.groups.iter())
+        .flat_map(|group| group.items.iter())
+        .map(|item| item.name.clone())
+        .collect()
+}
+
+/// 抽卡历史表（human）：id / 时间 / 收藏 / 种子 / 算法 / 词条 / 备注。
+pub fn render_draws(items: &[DrawResponse]) -> String {
+    if items.is_empty() {
+        return "暂无抽卡历史".to_string();
+    }
+    let mut out = format!("共 {} 条：\n", items.len());
+    for item in items {
+        out.push_str(&format!(
+            "  {}  {}  种子 {}  [{}]  {}  {}{}\n",
+            item.id,
+            optional_time(item.created_at.as_ref()),
+            item.seed,
+            favorite_mark(item.favorite),
+            item.algorithm,
+            item_names(std::slice::from_ref(item)).join(" / "),
+            item.note
+                .as_ref()
+                .map(|note| format!("  备注：{note}"))
+                .unwrap_or_default()
+        ));
+    }
+    out
+}
+
+/// 素材分页表（human）：页计数 + 行（id / 状态 / 分类/名称 / 标签 / 更新时间）。
+pub fn render_materials(page: &MaterialPage) -> String {
+    let mut out = format!(
+        "共 {} 条（第 {} 页，每页 {}）：\n",
+        page.total, page.page, page.size
+    );
+    if page.items.is_empty() {
+        out.push_str("  （本页无数据）\n");
+        return out;
+    }
+    for item in &page.items {
+        out.push_str(&format!(
+            "  {}  [{}]  {}/{}  {}  {}\n",
+            item.id,
+            status_label(&item.status),
+            item.category,
+            item.name,
+            if item.tags.is_empty() {
+                String::new()
+            } else {
+                format!("标签：{}", item.tags.join("、"))
+            },
+            item.updated_at.as_deref().unwrap_or("-")
+        ));
+    }
+    out
+}
+
+/// 单条素材摘要（create/update/停启用操作的 human 输出）。
+pub fn render_material(material: &Material) -> String {
+    format!(
+        "素材 {}：{}/{}（{}）{}\n",
+        material.id,
+        material.category,
+        material.name,
+        status_label(&material.status),
+        if material.tags.is_empty() {
+            String::new()
+        } else {
+            format!("标签：{}", material.tags.join("、"))
+        }
+    )
+}
+
+/// 删除结果 human 输出。
+pub fn render_delete(response: &DeleteResponse) -> String {
+    format!("已删除 {}（{}）\n", response.id, response.deleted)
+}
+
+/// 收藏切换 human 输出。
+pub fn render_history_toggle(response: &DrawResponse) -> String {
+    format!(
+        "抽卡历史 {} 收藏状态：{}\n",
+        response.id,
+        if response.favorite { "★ 已收藏" } else { "未收藏" }
+    )
+}
+
+/// 联网补全摘要（human）：分类明细 + 入库计数 + 告警。
+pub fn render_refresh(response: &RefreshResponse) -> String {
+    let mut out = format!("联网补全完成：共入库 {} 条\n", response.refreshed_count);
+    for category in &response.categories {
+        out.push_str(&format!(
+            "  {}: 拉取 {} / 入库 {}\n",
+            category.category, category.fetched, category.stored
+        ));
+    }
+    for warning in &response.warnings {
+        out.push_str(&format!("提示：{warning}\n"));
+    }
+    out
+}
+
+/// json 输出（完整信封，含 traceId）：CLI 管道友好形态。data 为任意业务负载（draw/list/material…）。
+pub fn render_envelope<T: Serialize>(data: &T, trace_id: Option<&str>) -> String {
     serde_json::to_string_pretty(&serde_json::json!({
         "code": 0,
         "message": "ok",
@@ -98,7 +277,7 @@ pub fn request_format(format: CliFormat) -> OutputFormat {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use muse_core::Material;
+    use muse_core::{Material, RefreshCategory, RefreshResponse};
 
     fn group() -> DrawGroup {
         DrawGroup {
@@ -197,5 +376,122 @@ mod tests {
         assert_eq!(request_format(CliFormat::Human), OutputFormat::Markdown);
         assert_eq!(request_format(CliFormat::Json), OutputFormat::Json);
         assert_eq!(request_format(CliFormat::Text), OutputFormat::Text);
+    }
+
+    fn draw_history(id: &str, seed: i64, favorite: bool, note: Option<&str>) -> DrawResponse {
+        DrawResponse {
+            id: id.into(),
+            groups: vec![group()],
+            format: OutputFormat::Text,
+            content: "text".into(),
+            warnings: Vec::new(),
+            created_at: Some("2026-12-04T00:00:00Z".into()),
+            seed,
+            favorite,
+            note: note.map(str::to_string),
+            algorithm: "java-random-v1".into(),
+            catalog_fingerprint: "fp".into(),
+            purpose_id: None,
+            purpose_snapshot: None,
+            applied_preferences: Vec::new(),
+            pref_snapshot: None,
+            combo_id: None,
+            combo_snapshot: None,
+        }
+    }
+
+    #[test]
+    fn list_format_accepts_human_and_json_only() {
+        assert_eq!(CliFormat::parse_list("human"), Some(CliFormat::Human));
+        assert_eq!(CliFormat::parse_list("json"), Some(CliFormat::Json));
+        assert_eq!(CliFormat::parse_list("markdown"), None);
+        assert_eq!(CliFormat::parse_list("text"), None);
+    }
+
+    #[test]
+    fn draws_table_lists_id_seed_favorite_and_note() {
+        let text = render_draws(&[
+            draw_history("d1", 42, true, Some("备忘")),
+            draw_history("d2", 7, false, None),
+        ]);
+        assert!(text.starts_with("共 2 条"));
+        assert!(text.contains("d1"));
+        assert!(text.contains("种子 42"));
+        assert!(text.contains("[★]"));
+        assert!(text.contains("[○]"));
+        assert!(text.contains("宋拾遗"));
+        assert!(text.contains("备注：备忘"));
+        assert_eq!(render_draws(&[]), "暂无抽卡历史");
+    }
+
+    #[test]
+    fn materials_table_lists_status_category_and_pagination() {
+        let page = MaterialPage {
+            items: vec![Material {
+                id: "m9".into(),
+                category: "character".into(),
+                name: "钟表匠".into(),
+                summary: "修表".into(),
+                source: "custom".into(),
+                source_url: None,
+                tags: vec!["工匠".into()],
+                status: "DISABLED".into(),
+                owner_user_id: None,
+                seed_batch: None,
+                appearance: None,
+                personality: None,
+                background: None,
+                abilities: None,
+                habits: None,
+                relations: None,
+                current_status: None,
+                slot_name: None,
+                created_at: None,
+                updated_at: Some("2026-12-04T01:00:00Z".into()),
+            }],
+            total: 3,
+            page: 1,
+            size: 20,
+        };
+        let text = render_materials(&page);
+        assert!(text.contains("共 3 条（第 1 页，每页 20）"));
+        assert!(text.contains("m9"));
+        assert!(text.contains("[停用]"));
+        assert!(text.contains("character/钟表匠"));
+        assert!(text.contains("标签：工匠"));
+    }
+
+    #[test]
+    fn refresh_summary_counts_and_warnings() {
+        let response = RefreshResponse {
+            categories: vec![RefreshCategory {
+                category: "plant".into(),
+                fetched: 5,
+                stored: 2,
+            }],
+            refreshed_count: 2,
+            warnings: vec!["plant: 联网源不可达".into()],
+        };
+        let text = render_refresh(&response);
+        assert!(text.contains("联网补全完成：共入库 2 条"));
+        assert!(text.contains("plant: 拉取 5 / 入库 2"));
+        assert!(text.contains("提示：plant: 联网源不可达"));
+    }
+
+    #[test]
+    fn generic_envelope_wraps_list_payload() {
+        let text = render_envelope(&vec![draw_history("d1", 1, false, None)], Some("t-9"));
+        let parsed: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(parsed["code"], 0);
+        assert_eq!(parsed["message"], "ok");
+        assert_eq!(parsed["traceId"], "t-9");
+        assert_eq!(parsed["data"][0]["id"], "d1");
+    }
+
+    #[test]
+    fn explain_appends_reproduce_command_with_categories_and_seed() {
+        let response = draw_history("d1", 99, false, None);
+        let text = render_draw(&response, CliFormat::Human, &labels(), true);
+        assert!(text.contains("复现命令: musectl draw -c fictional-character -r 1 --seed 99 --format text"));
     }
 }

@@ -1,23 +1,34 @@
-//! 命令实现：health / bootstrap / categories / draw / config。
+//! 命令实现：health / bootstrap / categories / draw / draws / materials / favorites / refresh / config。
 //! 退出码契约（docs/三端使用方式设计.md §5.3）：0 成功、2 用法/本地错误、3 连接失败、
 //! 4 服务端业务拒绝（4xx 类信封）、5 服务端内部错误（5xx 类信封/解析失败）。
 
-use muse_core::{Bootstrap, DrawRequest};
+use muse_core::{
+    Bootstrap, DrawRequest, HistoryPatch, MaterialInput, RefreshRequest,
+};
 use muse_client::{MuseClient, MuseClientError};
 use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
 
 use crate::cache::BootstrapCache;
-use crate::cli::{Cli, Command, ConfigSetArgs};
+use crate::cli::{
+    Cli, Command, ConfigSetArgs, DrawsArgs, FavoritesCommand, MaterialsCommand,
+};
 use crate::config::{mask_token, MuseConfig, Profile, Resolved, UsageError};
-use crate::output::{render_draw, render_envelope, request_format, CliFormat};
+use crate::output::{
+    render_delete, render_draw, render_draws, render_envelope, render_history_toggle,
+    render_material, render_materials, render_refresh, request_format, CliFormat,
+};
 
 pub const EXIT_OK: i32 = 0;
 pub const EXIT_USAGE: i32 = 2;
 pub const EXIT_CONNECTION: i32 = 3;
 pub const EXIT_BUSINESS: i32 = 4;
 pub const EXIT_INTERNAL: i32 = 5;
+
+/// 历史列表展示层缺省条数（与 format=human 同级的展示层缺省，可被 --limit 覆盖；
+/// 服务端另夹取 1..100）。
+pub const DISPLAY_HISTORY_LIMIT: u32 = 20;
 
 /// 命令级错误：退出码 + stderr 摘要要素。
 pub struct CommandError {
@@ -108,6 +119,45 @@ fn label_map(bootstrap: &Bootstrap) -> HashMap<String, String> {
         .iter()
         .map(|category| (category.id.clone(), category.label.clone()))
         .collect()
+}
+
+/// 非 draw 命令（列表/单结果）的格式解析：仅 human|json。
+/// markdown/text 是 draw 的「服务端渲染文本透传」语义——列表响应没有服务端渲染文本，
+/// 客户端不另造渲染源（单一渲染源原则）；profile defaults.format=markdown 时显式报错指引。
+fn resolve_human_json_format(
+    args_format: Option<&String>,
+    resolved: &Resolved,
+) -> Result<CliFormat, CommandError> {
+    let value = args_format
+        .map(String::as_str)
+        .unwrap_or(resolved.default_format.as_str());
+    CliFormat::parse_list(value).ok_or_else(|| {
+        CommandError::usage(format!(
+            "该命令的 --format 仅支持 human|json（markdown/text 为 draw 服务端透传格式）：{value}"
+        ))
+    })
+}
+
+/// 写入字段 → MaterialInput（标签去空白去空项；PUT 全量语义复用同一构造）。
+fn material_input(write: &crate::cli::MaterialWriteArgs) -> MaterialInput {
+    MaterialInput {
+        category: write.category.trim().to_string(),
+        name: write.name.trim().to_string(),
+        summary: write.summary.clone(),
+        tags: write
+            .tags
+            .iter()
+            .map(|tag| tag.trim().to_string())
+            .filter(|tag| !tag.is_empty())
+            .collect(),
+        appearance: write.appearance.clone(),
+        personality: write.personality.clone(),
+        background: write.background.clone(),
+        abilities: write.abilities.clone(),
+        habits: write.habits.clone(),
+        relations: write.relations.clone(),
+        current_status: write.current_status.clone(),
+    }
 }
 
 pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
@@ -238,7 +288,19 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
                 preference_ids: None,
                 combo_id: None,
             };
-            let (response, trace_id) = client.draw_with_trace(&request).map_err(api_error)?;
+            // §5.6 幂等重试：连接类失败（退出码 3）且已给定种子 ⇒ 网络层重试一次；--no-retry 可关
+            let (response, trace_id) = match client.draw_with_trace(&request) {
+                Ok(pair) => pair,
+                Err(error) => {
+                    if args.seed.is_some() && !args.no_retry && exit_code_of(&error) == EXIT_CONNECTION
+                    {
+                        eprintln!("连接失败；种子已给定，按幂等语义重试一次…");
+                        client.draw_with_trace(&request).map_err(api_error)?
+                    } else {
+                        return Err(api_error(error));
+                    }
+                }
+            };
 
             let text = match format {
                 CliFormat::Json => render_envelope(&response, trace_id.as_deref()),
@@ -270,8 +332,172 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
             }
             Ok(EXIT_OK)
         }
+        Command::Draws(args) => run_draws(&cli, &config, args, false),
+        Command::Materials(args) => run_materials(&cli, &config, args),
+        Command::Favorites(args) => run_favorites(&cli, &config, args),
+        Command::Refresh(args) => run_refresh(&cli, &config, args),
         Command::Config(config_args) => run_config(&cli, config, config_args.clone()),
     }
+}
+
+/// 历史列表（draws / favorites list 共用；favorite_only 区分收藏过滤）。
+fn run_draws(
+    cli: &Cli,
+    config: &MuseConfig,
+    args: &DrawsArgs,
+    favorite_only: bool,
+) -> Result<i32, CommandError> {
+    let resolved = resolved(cli, config);
+    let client = build_client(&resolved)?;
+    let format = resolve_human_json_format(args.format.as_ref(), &resolved)?;
+    let limit = args.limit.unwrap_or(DISPLAY_HISTORY_LIMIT);
+    let (items, trace_id) = client
+        .history_filtered_with_trace(limit, favorite_only)
+        .map_err(api_error)?;
+    let text = match format {
+        CliFormat::Human => render_draws(&items),
+        _ => render_envelope(&items, trace_id.as_deref()),
+    };
+    println!("{text}");
+    Ok(EXIT_OK)
+}
+
+/// 素材管理：list / create / update（PUT 全量）/ delete / enable / disable。
+fn run_materials(cli: &Cli, config: &MuseConfig, args: &crate::cli::MaterialsArgs) -> Result<i32, CommandError> {
+    let resolved = resolved(cli, config);
+    let client = build_client(&resolved)?;
+    match &args.command {
+        MaterialsCommand::List(list) => {
+            let format = resolve_human_json_format(list.format.as_ref(), &resolved)?;
+            let (page, trace_id) = client
+                .materials_page_with_trace(
+                    list.category.as_deref(),
+                    list.keyword.as_deref(),
+                    list.status.as_deref(),
+                    // sort 缺省 recent：与服务端 parameter(query,"sort","recent") 一致（MuseHttpServer）
+                    list.sort.as_deref().unwrap_or("recent"),
+                    list.page.unwrap_or(1),
+                    // size=0：服务端取设置 materials.page.size.default（客户端不内置分页缺省）
+                    list.size.unwrap_or(0),
+                )
+                .map_err(api_error)?;
+            let text = match format {
+                CliFormat::Human => render_materials(&page),
+                _ => render_envelope(&page, trace_id.as_deref()),
+            };
+            println!("{text}");
+            Ok(EXIT_OK)
+        }
+        MaterialsCommand::Create(write) => {
+            let format = resolve_human_json_format(write.format.as_ref(), &resolved)?;
+            let (material, trace_id) = client
+                .create_material_with_trace(&material_input(write))
+                .map_err(api_error)?;
+            let text = match format {
+                CliFormat::Human => render_material(&material),
+                _ => render_envelope(&material, trace_id.as_deref()),
+            };
+            print!("{text}");
+            Ok(EXIT_OK)
+        }
+        MaterialsCommand::Update(update) => {
+            let format = resolve_human_json_format(update.write.format.as_ref(), &resolved)?;
+            let (material, trace_id) = client
+                .update_material_with_trace(&update.id, &material_input(&update.write))
+                .map_err(api_error)?;
+            let text = match format {
+                CliFormat::Human => render_material(&material),
+                _ => render_envelope(&material, trace_id.as_deref()),
+            };
+            print!("{text}");
+            Ok(EXIT_OK)
+        }
+        MaterialsCommand::Delete { id, format } => {
+            let format = resolve_human_json_format(format.as_ref(), &resolved)?;
+            let (deleted, trace_id) = client.delete_material_with_trace(id).map_err(api_error)?;
+            let text = match format {
+                CliFormat::Human => render_delete(&deleted),
+                _ => render_envelope(&deleted, trace_id.as_deref()),
+            };
+            println!("{text}");
+            Ok(EXIT_OK)
+        }
+        MaterialsCommand::Disable { id, format } => {
+            let format = resolve_human_json_format(format.as_ref(), &resolved)?;
+            let (material, trace_id) = client
+                .set_material_status_with_trace(id, false)
+                .map_err(api_error)?;
+            let text = match format {
+                CliFormat::Human => render_material(&material),
+                _ => render_envelope(&material, trace_id.as_deref()),
+            };
+            print!("{text}");
+            Ok(EXIT_OK)
+        }
+        MaterialsCommand::Enable { id, format } => {
+            let format = resolve_human_json_format(format.as_ref(), &resolved)?;
+            let (material, trace_id) = client
+                .set_material_status_with_trace(id, true)
+                .map_err(api_error)?;
+            let text = match format {
+                CliFormat::Human => render_material(&material),
+                _ => render_envelope(&material, trace_id.as_deref()),
+            };
+            print!("{text}");
+            Ok(EXIT_OK)
+        }
+    }
+}
+
+/// 收藏管理：list（favoriteOnly=true 历史）/ toggle（PATCH favorite 标志）。
+fn run_favorites(cli: &Cli, config: &MuseConfig, args: &crate::cli::FavoritesArgs) -> Result<i32, CommandError> {
+    match &args.command {
+        FavoritesCommand::List(list) => run_draws(cli, config, list, true),
+        FavoritesCommand::Toggle { id, off, format } => {
+            let resolved = resolved(cli, config);
+            let client = build_client(&resolved)?;
+            let format = resolve_human_json_format(format.as_ref(), &resolved)?;
+            let patch = HistoryPatch {
+                favorite: Some(!off),
+                note: None,
+            };
+            let (updated, trace_id) = client
+                .update_history_with_trace(id, &patch)
+                .map_err(api_error)?;
+            let text = match format {
+                CliFormat::Human => render_history_toggle(&updated),
+                _ => render_envelope(&updated, trace_id.as_deref()),
+            };
+            print!("{text}");
+            Ok(EXIT_OK)
+        }
+    }
+}
+
+/// 联网补全（POST /api/muse/materials/refresh）：categories 缺省 = 全部分类（服务端语义）；
+/// limit 缺省不下发，由服务端取默认（OpenAPI default 20，上限 materials.refresh.limit.max）。
+fn run_refresh(cli: &Cli, config: &MuseConfig, args: &crate::cli::RefreshArgs) -> Result<i32, CommandError> {
+    let resolved = resolved(cli, config);
+    let client = build_client(&resolved)?;
+    let format = resolve_human_json_format(args.format.as_ref(), &resolved)?;
+    let categories: Vec<String> = args
+        .categories
+        .iter()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .collect();
+    let request = RefreshRequest {
+        categories,
+        query: args.query.clone(),
+        limit: args.limit,
+    };
+    let (response, trace_id) = client.refresh_with_trace(&request).map_err(api_error)?;
+    let text = match format {
+        CliFormat::Human => render_refresh(&response),
+        _ => render_envelope(&response, trace_id.as_deref()),
+    };
+    print!("{text}");
+    Ok(EXIT_OK)
 }
 
 fn run_config(cli: &Cli, mut config: MuseConfig, args: crate::cli::ConfigArgs) -> Result<i32, CommandError> {

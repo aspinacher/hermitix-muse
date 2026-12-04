@@ -7,7 +7,7 @@ use std::path::PathBuf;
 #[command(
     name = "musectl",
     version,
-    about = "Hermitix Muse 命令行入口：健康检查 / 元数据 / 抽卡 / profile 管理",
+    about = "Hermitix Muse 命令行入口：健康检查 / 元数据 / 抽卡 / 历史 / 素材 / 收藏 / profile 管理",
     disable_help_subcommand = true
 )]
 pub struct Cli {
@@ -37,6 +37,14 @@ pub enum Command {
     Categories,
     /// 抽卡（远程；markdown/text 透传服务端渲染，json 输出完整信封）
     Draw(DrawArgs),
+    /// 抽卡历史列表（GET /api/muse/draws）
+    Draws(DrawsArgs),
+    /// 素材管理（list/create/update/delete/enable/disable）
+    Materials(MaterialsArgs),
+    /// 收藏管理（list = 仅收藏历史；toggle = 收藏/取消）
+    Favorites(FavoritesArgs),
+    /// 触发联网补全（POST /api/muse/materials/refresh）
+    Refresh(RefreshArgs),
     /// profile 配置管理（~/.muse/config.toml）
     Config(ConfigArgs),
 }
@@ -58,9 +66,183 @@ pub struct DrawArgs {
     /// 另存文件；缺省打印 stdout
     #[arg(long)]
     pub out: Option<PathBuf>,
-    /// 结果后附 catalogFingerprint / 种子 / 算法（复现归因）
+    /// 结果后附 catalogFingerprint / 种子 / 算法 / 复现命令（复现归因）
     #[arg(long)]
     pub explain: bool,
+    /// 关闭「连接失败按种子幂等重试一次」（设计 §5.6 默认开启）
+    #[arg(long)]
+    pub no_retry: bool,
+}
+
+/// 抽卡历史列表参数（GET /api/muse/draws?limit&favoriteOnly）。
+#[derive(Debug, Clone, Args)]
+pub struct DrawsArgs {
+    /// 返回条数上限（服务端夹取 1..100）
+    #[arg(long)]
+    pub limit: Option<u32>,
+    /// 仅看收藏
+    #[arg(long)]
+    pub favorite_only: bool,
+    /// 输出格式：human（表格，默认）| json（完整信封）
+    #[arg(long)]
+    pub format: Option<String>,
+}
+
+/// 素材管理子命令（CRUD + 停启用；服务端无单条 GET 路由，读路径统一走 list）。
+#[derive(Debug, Clone, Args)]
+pub struct MaterialsArgs {
+    #[command(subcommand)]
+    pub command: MaterialsCommand,
+}
+
+#[derive(Debug, Clone, Subcommand)]
+pub enum MaterialsCommand {
+    /// 分页列表（GET /api/muse/materials）
+    List(MaterialsListArgs),
+    /// 新建素材（POST /api/muse/materials）
+    Create(MaterialWriteArgs),
+    /// 全量更新素材（PUT /api/muse/materials/{id}，需携带全量字段）
+    Update(MaterialUpdateArgs),
+    /// 删除素材（DELETE /api/muse/materials/{id}；内置素材服务端拒绝）
+    Delete {
+        /// 素材 id
+        id: String,
+        /// 输出格式：human（摘要，默认）| json（完整信封）
+        #[arg(long)]
+        format: Option<String>,
+    },
+    /// 停用素材（退出抽卡池）
+    Disable {
+        /// 素材 id
+        id: String,
+        /// 输出格式：human（摘要，默认）| json（完整信封）
+        #[arg(long)]
+        format: Option<String>,
+    },
+    /// 启用素材
+    Enable {
+        /// 素材 id
+        id: String,
+        /// 输出格式：human（摘要，默认）| json（完整信封）
+        #[arg(long)]
+        format: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct MaterialsListArgs {
+    /// 分类 id 过滤；缺省不筛
+    #[arg(short = 'c', long)]
+    pub category: Option<String>,
+    /// 名称关键词（字面包含）
+    #[arg(short = 'q', long)]
+    pub keyword: Option<String>,
+    /// 状态过滤：ENABLED|DISABLED；缺省不筛
+    #[arg(long)]
+    pub status: Option<String>,
+    /// 排序：recent（默认，与服务端缺省一致）| name
+    #[arg(long)]
+    pub sort: Option<String>,
+    /// 页码（从 1 起）
+    #[arg(long)]
+    pub page: Option<u32>,
+    /// 每页条数；0 = 服务端设置默认（materials.page.size.default）
+    #[arg(long)]
+    pub size: Option<u32>,
+    /// 输出格式：human（表格，默认）| json（完整信封）
+    #[arg(long)]
+    pub format: Option<String>,
+}
+
+/// 素材写入字段（create 与 update 共用；update 为 PUT 全量语义）。
+#[derive(Debug, Clone, Args)]
+pub struct MaterialWriteArgs {
+    /// 分类 id（如 character）
+    #[arg(long)]
+    pub category: String,
+    /// 名称
+    #[arg(long)]
+    pub name: String,
+    /// 摘要
+    #[arg(long)]
+    pub summary: String,
+    /// 标签（逗号分隔）
+    #[arg(long, value_delimiter = ',')]
+    pub tags: Vec<String>,
+    /// 档案·外貌
+    #[arg(long)]
+    pub appearance: Option<String>,
+    /// 档案·性格
+    #[arg(long)]
+    pub personality: Option<String>,
+    /// 档案·背景经历
+    #[arg(long)]
+    pub background: Option<String>,
+    /// 档案·能力技能
+    #[arg(long)]
+    pub abilities: Option<String>,
+    /// 档案·习惯偏好
+    #[arg(long)]
+    pub habits: Option<String>,
+    /// 档案·人际关系
+    #[arg(long)]
+    pub relations: Option<String>,
+    /// 档案·当前状态（人物处境/事态进展；不提供即为空）
+    #[arg(long)]
+    pub current_status: Option<String>,
+    /// 输出格式：human（摘要，默认）| json（完整信封）
+    #[arg(long)]
+    pub format: Option<String>,
+}
+
+/// 素材全量更新参数（PUT；id + 全量写入字段）。
+#[derive(Debug, Clone, Args)]
+pub struct MaterialUpdateArgs {
+    /// 素材 id
+    pub id: String,
+    #[command(flatten)]
+    pub write: MaterialWriteArgs,
+}
+
+/// 收藏管理子命令。
+#[derive(Debug, Clone, Args)]
+pub struct FavoritesArgs {
+    #[command(subcommand)]
+    pub command: FavoritesCommand,
+}
+
+#[derive(Debug, Clone, Subcommand)]
+pub enum FavoritesCommand {
+    /// 收藏列表（GET /api/muse/draws?favoriteOnly=true）
+    List(DrawsArgs),
+    /// 收藏/取消收藏（PATCH /api/muse/draws/{id}，body 带 favorite）
+    Toggle {
+        /// 抽卡历史 id
+        id: String,
+        /// 取消收藏（缺省为收藏）
+        #[arg(long)]
+        off: bool,
+        /// 输出格式：human（摘要，默认）| json（完整信封）
+        #[arg(long)]
+        format: Option<String>,
+    },
+}
+
+/// 联网补全参数（POST /api/muse/materials/refresh）。
+#[derive(Debug, Clone, Args)]
+pub struct RefreshArgs {
+    /// 分类 id（逗号分隔可多值）；缺省 = 全部分类（服务端语义）
+    #[arg(short = 'c', long, value_delimiter = ',')]
+    pub categories: Vec<String>,
+    /// 检索词（长度上限 online.query.max.length）
+    #[arg(short = 'q', long)]
+    pub query: Option<String>,
+    /// 每分类最多补全条数；缺省由服务端取默认（OpenAPI default 20，上限 materials.refresh.limit.max）
+    #[arg(long)]
+    pub limit: Option<u32>,
+    /// 输出格式：human（摘要，默认）| json（完整信封）
+    #[arg(long)]
+    pub format: Option<String>,
 }
 
 #[derive(Debug, Clone, Args)]

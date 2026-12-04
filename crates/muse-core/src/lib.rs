@@ -626,9 +626,16 @@ pub struct DeleteResponse {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RefreshRequest {
+    /// 省略或空数组 = 全部分类（服务端语义，契约 OpenAPI RefreshRequest）。
+    #[serde(default)]
     pub categories: Vec<String>,
+    /// 检索词；长度上限为设置 online.query.max.length。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub query: Option<String>,
-    pub limit: u32,
+    /// 每分类最多补全条数；省略由服务端取默认（OpenAPI default: 20，上限 materials.refresh.limit.max）。
+    /// 客户端不内置默认值：缺省即不下发，由服务端单点决定。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
