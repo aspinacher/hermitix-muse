@@ -5,6 +5,8 @@ mod cli;
 mod commands;
 mod config;
 mod output;
+#[cfg(test)]
+mod tests;
 
 use clap::Parser;
 use cli::Cli;

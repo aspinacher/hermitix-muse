@@ -648,8 +648,14 @@ public final class MuseService implements AutoCloseable {
                 catalog.category(spec.categoryId().trim());
             }
             if (hasFilter) {
-                for (String tagId : spec.tagFilter().include()) requireTag(tagId);
-                for (String tagId : spec.tagFilter().exclude()) requireTag(tagId);
+                // hasFilter 只要求单侧非空：未传侧为 null，遍历前必须防护
+                //（客户端仅传 include 不传 exclude 键时，原实现对 null 侧直接 for-each → NPE → 500）。
+                if (spec.tagFilter().include() != null) {
+                    for (String tagId : spec.tagFilter().include()) requireTag(tagId);
+                }
+                if (spec.tagFilter().exclude() != null) {
+                    for (String tagId : spec.tagFilter().exclude()) requireTag(tagId);
+                }
             }
             if (hasEntry) {
                 for (String entryId : entryIds) requireAccessibleMaterial(entryId, owner);
@@ -1708,60 +1714,27 @@ public final class MuseService implements AutoCloseable {
         long seed = request.seed() == null ? entropy.nextLong() : request.seed();
 
         MuseMaterialTagMapper linkMapper = repository.mapper(MuseMaterialTagMapper.class);
-        List<MuseMaterial> flat = new ArrayList<>();
         Map<Integer, List<MuseMaterial>> slotPools = new LinkedHashMap<>();
-        List<String> categoryIds = new ArrayList<>();
-        List<Map<String, Object>> slotSnapshots = new ArrayList<>();
         for (MuseComboSlot slot : slots) {
-            List<MuseMaterial> pool = buildSlotPool(slot, owner, linkMapper);
-            pool.sort(Comparator.comparing(MuseMaterial::getId));
-            if (pool.size() < slot.getCount()) {
-                throw new IllegalArgumentException("槽位「" + slot.getName() + "」仅有 " + pool.size()
-                        + " 个候选词条，无法无重复抽取 " + slot.getCount() + " 张；请调整槽位或补充词条");
-            }
-            RandomGenerator slotRandom = new Random(slotSeed(seed, comboId, slot.getSlotIndex()));
-            List<MuseMaterial> shuffled = new ArrayList<>(pool);
-            shuffle(shuffled, slotRandom);
-            List<MuseMaterial> picked = new ArrayList<>(shuffled.subList(0, slot.getCount()));
-            slotPools.put(slot.getSlotIndex(), pool);
-            if (slot.getCategoryId() != null && !slot.getCategoryId().isBlank() && !categoryIds.contains(slot.getCategoryId())) {
-                categoryIds.add(slot.getCategoryId());
-            }
-            for (MuseMaterial item : picked) {
-                item.setSlotName(slot.getName());
-                flat.add(item);
-            }
-            Map<String, Object> slotSnapshot = new LinkedHashMap<>();
-            slotSnapshot.put("slotIndex", slot.getSlotIndex());
-            slotSnapshot.put("name", slot.getName());
-            slotSnapshot.put("categoryId", slot.getCategoryId());
-            slotSnapshot.put("tagFilter", slot.getTagFilterJson() == null ? null : readJson(slot.getTagFilterJson()));
-            slotSnapshot.put("entryIds", slot.getEntryIdsJson() == null ? null : readJson(slot.getEntryIdsJson()));
-            slotSnapshot.put("count", slot.getCount());
-            slotSnapshots.add(slotSnapshot);
+            slotPools.put(slot.getSlotIndex(), buildSlotPool(slot, owner, linkMapper));
         }
-
-        Map<String, Object> snapshot = new LinkedHashMap<>();
-        snapshot.put("id", combo.getId());
-        snapshot.put("name", combo.getName());
-        snapshot.put("description", combo.getDescription());
-        snapshot.put("status", combo.getStatus());
-        snapshot.put("slots", slotSnapshots);
-        String snapshotJson = writeJson(snapshot);
-
-        List<MuseDrawGroup> groups = List.of(new MuseDrawGroup(1, List.copyOf(flat)));
+        // 抽取核心（池排序/池不足校验/子种子/洗牌/快照/指纹）抽为包私有静态 comboTake：
+        // 在线 drawCombo 与 CLI S6 oracle 夹具共用同一实现（反第二真源）。
+        MuseService.ComboTakeResult take = comboTake(seed, combo, slots, slotPools);
+        String snapshotJson = take.snapshotJson();
+        List<MuseDrawGroup> groups = List.of(new MuseDrawGroup(1, take.items()));
         String id = UUID.randomUUID().toString();
-        List<MuseCategory> categories = categoryIds.stream().map(catalog::category).toList();
+        List<MuseCategory> categories = take.categoryIds().stream().map(catalog::category).toList();
         Map<String, String> kinds = new LinkedHashMap<>();
         for (MuseCategory category : categories) kinds.put(category.id(), category.contentKind());
         // 文本渲染沿用分类标注；组合卡槽位信息由 slotName 承载（桌面端 P4 按槽分区渲染）。
         String content = MuseFormatter.render(id, groups, format, json, categoryLabels(categories), kinds);
-        String fingerprint = comboFingerprint(snapshotJson, slots, slotPools);
+        String fingerprint = take.fingerprint();
         LocalDateTime createdAt = LocalDateTime.now();
         MuseDraw history = new MuseDraw();
         history.setId(id);
         history.setUserId(owner);
-        history.setCategoriesJson(writeJson(categoryIds));
+        history.setCategoriesJson(writeJson(take.categoryIds()));
         history.setGroupsJson(writeJson(groups));
         history.setFormat(format);
         history.setContent(content);
@@ -1778,6 +1751,82 @@ public final class MuseService implements AutoCloseable {
                 history.getComboId(), readJson(history.getComboSnapshotJson()));
     }
 
+    /**
+     * 组合抽卡核心产物（CLI S6 oracle 夹具与在线 drawCombo 共用，反第二真源）：
+     * items 按槽序平铺且 slotName 已设；snapshotJson 与在线落库的组合快照逐字节一致；
+     * fingerprint 为 combo_fingerprint（D6）；categoryIds 为去重后的槽位分类（首现顺序）。
+     */
+    record ComboTakeResult(List<MuseMaterial> items, String snapshotJson, String fingerprint,
+                           List<String> categoryIds) { }
+
+    /**
+     * 组合抽卡核心（包私有静态：在线 drawCombo 与 CLI S6 oracle 夹具共用同一实现，
+     * Rust 移植见 muse-core offline/combo.rs，回放夹具 evals/combo-draw-vectors.json）：
+     * 每槽——候选池按词条 ID 排序 → 池不足抛既有 IllegalArgumentException 文案 →
+     * slotSeed(seed, comboId, slotIndex) 派生独立 Random → 降序 Fisher-Yates 取前 count
+     * → 置 slotName → categoryIds 去重追加；随后组合快照 LinkedHashMap 序列化 + comboFingerprint。
+     *
+     * <p>快照六键恒写（slotIndex/name/categoryId/tagFilter/entryIds/count），tagFilter 与 entryIds
+     * 对存储态 null 显式写 null（Jackson 默认含 null；与 comboApi 列表回显「空侧省略键」不同源，
+     * 以 draw 快照为准）。
+     *
+     * @param slotPools 调用方按 buildSlotPool 口径预收集的槽位候选池（键 = slotIndex，值可为未排序列表）
+     */
+    static ComboTakeResult comboTake(long seed, MuseCombo combo, List<MuseComboSlot> slots,
+                                    Map<Integer, List<MuseMaterial>> slotPools) {
+        List<MuseMaterial> flat = new ArrayList<>();
+        List<String> categoryIds = new ArrayList<>();
+        List<Map<String, Object>> slotSnapshots = new ArrayList<>();
+        for (MuseComboSlot slot : slots) {
+            List<MuseMaterial> pool = slotPools.get(slot.getSlotIndex());
+            if (pool == null) pool = new ArrayList<>();
+            pool.sort(Comparator.comparing(MuseMaterial::getId));
+            if (pool.size() < slot.getCount()) {
+                throw new IllegalArgumentException("槽位「" + slot.getName() + "」仅有 " + pool.size()
+                        + " 个候选词条，无法无重复抽取 " + slot.getCount() + " 张；请调整槽位或补充词条");
+            }
+            RandomGenerator slotRandom = new Random(slotSeed(seed, combo.getId(), slot.getSlotIndex()));
+            List<MuseMaterial> shuffled = new ArrayList<>(pool);
+            shuffle(shuffled, slotRandom);
+            List<MuseMaterial> picked = new ArrayList<>(shuffled.subList(0, slot.getCount()));
+            if (slot.getCategoryId() != null && !slot.getCategoryId().isBlank() && !categoryIds.contains(slot.getCategoryId())) {
+                categoryIds.add(slot.getCategoryId());
+            }
+            for (MuseMaterial item : picked) {
+                item.setSlotName(slot.getName());
+                flat.add(item);
+            }
+            Map<String, Object> slotSnapshot = new LinkedHashMap<>();
+            slotSnapshot.put("slotIndex", slot.getSlotIndex());
+            slotSnapshot.put("name", slot.getName());
+            slotSnapshot.put("categoryId", slot.getCategoryId());
+            slotSnapshot.put("tagFilter", slot.getTagFilterJson() == null ? null : readSnapshotJson(slot.getTagFilterJson()));
+            slotSnapshot.put("entryIds", slot.getEntryIdsJson() == null ? null : readSnapshotJson(slot.getEntryIdsJson()));
+            slotSnapshot.put("count", slot.getCount());
+            slotSnapshots.add(slotSnapshot);
+        }
+
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("id", combo.getId());
+        snapshot.put("name", combo.getName());
+        snapshot.put("description", combo.getDescription());
+        snapshot.put("status", combo.getStatus());
+        snapshot.put("slots", slotSnapshots);
+        String snapshotJson = writeSnapshotJson(snapshot);
+        return new ComboTakeResult(List.copyOf(flat), snapshotJson,
+                comboFingerprint(snapshotJson, slots, slotPools), List.copyOf(categoryIds));
+    }
+
+    /** 组合快照静态序列化（APPLIED_JSON 同范式）：快照仅含字符串/整数/列表/映射/null，与实例 json 配置输出逐字节等价。 */
+    private static final ObjectMapper COMBO_SNAPSHOT_JSON = new ObjectMapper();
+    private static String writeSnapshotJson(Object value) {
+        try { return COMBO_SNAPSHOT_JSON.writeValueAsString(value); }
+        catch (JsonProcessingException failure) { throw new IllegalStateException("组合快照序列化失败", failure); }
+    }
+    private static Object readSnapshotJson(String value) {
+        try { return COMBO_SNAPSHOT_JSON.readValue(value, new TypeReference<Object>() { }); }
+        catch (JsonProcessingException failure) { throw new IllegalStateException("组合快照解析失败", failure); }
+    }
     /** 槽位候选池构建（D7）：entryIds 显式词条（过滤停用）优先；否则分类启用池；再按槽位 tagFilter include/exclude 过滤。 */
     private List<MuseMaterial> buildSlotPool(MuseComboSlot slot, String owner, MuseMaterialTagMapper linkMapper) {
         List<MuseMaterial> pool;

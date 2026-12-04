@@ -14,9 +14,10 @@
 //! - `updatedAt` 序列化走 `LocalDateTime.toString()`——秒/分钟为零时省略（`T00:00:00`→`T00`、
 //!   `T00:05:00`→`T00:05`），而 API 层恒输出完整 `HH:mm:ss`；离线侧由 API 字符串反向折叠。
 //!
-//! 覆盖范围：均匀路径、偏好链路径与目的通道池组装（S5：目的词条经池快照反查分类分组）；
-//! 不含组合通道、联网补全与生成回退（离线无生成能力）。
+//! 覆盖范围：均匀路径、偏好链路径（S4）、目的通道池组装（S5）与组合通道（S6：`combo` 子模块，
+//! slot_seed 派生 + 槽内均匀 + 组合快照指纹）；不含联网补全与生成回退（离线无生成能力）。
 
+pub mod combo;
 pub mod prefs;
 
 use crate::AppliedPreference;
@@ -117,6 +118,10 @@ pub struct OfflineDraw {
 pub enum OfflineError {
     #[error("分类「{label}」当前只有 {size} 个候选词条，无法无重复抽取 {count} 轮；请减少数量或更换词条组合")]
     PoolTooSmall { label: String, size: usize, count: usize },
+    #[error("槽位「{name}」仅有 {size} 个候选词条，无法无重复抽取 {count} 张；请调整槽位或补充词条")]
+    SlotPoolTooSmall { name: String, size: usize, count: usize },
+    #[error("组合「{name}」没有槽位")]
+    ComboNoSlots { name: String },
     #[error("抽卡数量必须大于 0")]
     InvalidCount,
     #[error("白名单偏好命中词条仅 {filtered} 条，不足 {count} 轮：{names}；请减少数量或调整白名单")]
@@ -289,7 +294,7 @@ pub(crate) fn uniform_take(
 }
 
 /// 服务端 `updateDigest` 移植：null → 单字节 0x00，否则 UTF-8 字节，随后统一 0x1F 分隔。
-fn update_field(hasher: &mut Sha256, value: Option<&str>) {
+pub(crate) fn update_field(hasher: &mut Sha256, value: Option<&str>) {
     match value {
         None => hasher.update(&[0u8]),
         Some(text) => hasher.update(text.as_bytes()),
@@ -323,7 +328,7 @@ fn server_updated_at(value: Option<&str>) -> String {
     }
 }
 
-fn to_lower_hex(bytes: [u8; 32]) -> String {
+pub(crate) fn to_lower_hex(bytes: [u8; 32]) -> String {
     let mut out = String::with_capacity(64);
     for byte in bytes {
         out.push(char::from_digit(byte as u32 >> 4, 16).unwrap_or('0'));

@@ -152,6 +152,31 @@ class ComboTest {
         }
     }
 
+    /** 真机缺陷回归（CLI S6）：tagFilter 仅传单侧（include 不传 exclude 键，或反之）时，
+     * 原 validatedSlots 对 null 侧直接 for-each → NPE → HTTP 500；修复后必须创建成功，
+     * 且 tagFilterJson 只写非空侧（与 tagFilterJson() 序列化口径一致）。 */
+    @Test void combo09TagFilterSingleSideNullIsGuarded() {
+        String tagId = service.tags("local").stream()
+                .filter(tag -> "外观".equals(tag.getName())).findFirst().orElseThrow().getId();
+        Map<String, Object> created = service.createCombo(new MuseComboInput("单侧约束", null, List.of(
+                new MuseComboInput.ComboSlotSpec("限定槽", "character",
+                        new MuseComboInput.TagFilter(List.of(tagId), null), List.of(), 1))), "local");
+        assertEquals("ENABLED", created.get("status"));
+        @SuppressWarnings("unchecked") List<Map<String, Object>> slots = (List<Map<String, Object>>) created.get("slots");
+        @SuppressWarnings("unchecked") Map<String, Object> filter = (Map<String, Object>) slots.get(0).get("tagFilter");
+        assertEquals(List.of(tagId), filter.get("include"));
+        assertFalse(filter.containsKey("exclude"), "未传 exclude 侧不得回显");
+        List<MuseComboSlot> rows = data.mapper(MuseComboMapper.class).listSlots(String.valueOf(created.get("id")));
+        assertEquals("{\"include\":[\"" + tagId + "\"]}", rows.get(0).getTagFilterJson());
+        // 反向单侧（仅 exclude、include=null）同样必须放行。
+        Map<String, Object> reverse = service.createCombo(new MuseComboInput("反向单侧", null, List.of(
+                new MuseComboInput.ComboSlotSpec("排除槽", "character",
+                        new MuseComboInput.TagFilter(null, List.of(tagId)), List.of(), 1))), "local");
+        @SuppressWarnings("unchecked") List<Map<String, Object>> reverseSlots = (List<Map<String, Object>>) reverse.get("slots");
+        @SuppressWarnings("unchecked") Map<String, Object> reverseFilter = (Map<String, Object>) reverseSlots.get(0).get("tagFilter");
+        assertFalse(reverseFilter.containsKey("include"), "未传 include 侧不得回显");
+        assertEquals(List.of(tagId), reverseFilter.get("exclude"));
+    }
     @Test void combo08SlotsRoundTripWithFilterJson() {
         String tagId = service.tags("local").stream()
                 .filter(tag -> "外观".equals(tag.getName())).findFirst().orElseThrow().getId();

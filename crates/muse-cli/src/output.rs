@@ -1,8 +1,9 @@
 //! 输出层：human 本地表格渲染 / markdown·text 透传服务端渲染 / json 完整信封 + --explain。
 
 use muse_core::{
-    offline::OfflineDraw, AppliedPreference, DeleteResponse, DrawGroup, DrawResponse, Material,
-    MaterialPage, OutputFormat, RefreshResponse,
+    offline::{combo::OfflineComboDraw, combo::ALGORITHM_COMBO, OfflineDraw},
+    AppliedPreference, Combo, DeleteResponse, DrawGroup, DrawResponse, Material, MaterialPage,
+    OutputFormat, RefreshResponse,
 };
 use serde::Serialize;
 use std::collections::HashMap;
@@ -49,7 +50,14 @@ pub fn render_human(groups: &[DrawGroup], labels: &HashMap<String, String>) -> S
                 .get(&item.category)
                 .map(String::as_str)
                 .unwrap_or(item.category.as_str());
-            out.push_str(&format!("[{}] {}\n", label, item.name));
+            // 组合通道（S6）：词条行追加「【槽位 X｜分类】」标注，与离线组合渲染的
+            // 「槽位 · X」分区保持同一视觉口径（服务端把槽位信息放在 item.slotName）
+            out.push_str(&format!(
+                "[{}] {}{}\n",
+                label,
+                item.name,
+                slot_annotation(item, label)
+            ));
             if !item.summary.is_empty() {
                 out.push_str(&format!("{}\n", item.summary));
             }
@@ -60,6 +68,15 @@ pub fn render_human(groups: &[DrawGroup], labels: &HashMap<String, String>) -> S
         out.push('\n');
     }
     out
+}
+
+/// 组合槽位行内标注（S6，远程 human）：`【槽位 {slot}｜{label}】`。
+/// 非组合结果（slotName 缺省）不输出任何标注，legacy/目的通道渲染零变化。
+fn slot_annotation(item: &Material, label: &str) -> String {
+    match &item.slot_name {
+        Some(slot) if !slot.is_empty() => format!("【槽位 {slot}｜{label}】"),
+        _ => String::new(),
+    }
 }
 
 /// draw 输出组装。trace_id 仅 json 信封使用。
@@ -372,6 +389,136 @@ pub fn render_draw_offline(
     out
 }
 
+/// 离线组合抽卡 human 渲染（S6）：头部显式标注 source: local + 算法 `java-random-c1`，
+/// 组合行给 id + 名称；词条按槽位分区（徽章「槽位 · {name}」+ 该槽词条，词条行格式与 legacy
+/// 卡片行一致：`[分类] 名称` / 摘要 / 标签）；尾部给池快照与标签快照拉取时间（审计归因，
+/// 组合通道的槽位池与 tagFilter 名称→ID 匹配都基于这两个时刻的本地数据）。
+///
+/// 与服务端 `drawCombo` 渲染的对应关系：服务端把组合指纹填进 `catalogFingerprint` 字段
+/// （`MuseService.drawCombo` 1771 行），故复现信息沿用同一键名，脚本可按 `catalogFingerprint`
+/// 双端交叉核对；组合快照 JSON 原样落在 json 渲染的 `comboSnapshot`。
+pub fn render_draw_offline_combo(
+    draw: &OfflineComboDraw,
+    combo: &Combo,
+    labels: &HashMap<String, String>,
+    seed: i64,
+    explain: bool,
+    pool_fetched_at: u64,
+    tags_fetched_at: u64,
+) -> String {
+    let mut out = format!(
+        "抽卡结果（离线 source: local · 种子 {seed} · 算法 {ALGORITHM_COMBO}）\n组合：{} · {}\n",
+        combo.id, combo.name
+    );
+    // 槽位分区：items 按槽序平铺，同槽连续成组（slot_name 由 offline_combo_draw 填）
+    for (slot_name, items) in combo_slot_sections(draw) {
+        let badge = if slot_name.is_empty() {
+            "（未命名槽位）"
+        } else {
+            slot_name.as_str()
+        };
+        out.push_str(&format!("槽位 · {badge}\n"));
+        for item in items {
+            let label = labels
+                .get(&item.category)
+                .map(String::as_str)
+                .unwrap_or(item.category.as_str());
+            out.push_str(&format!("[{label}] {}\n", item.name));
+            if !item.summary.is_empty() {
+                out.push_str(&format!("{}\n", item.summary));
+            }
+            if !item.tags.is_empty() {
+                out.push_str(&format!("标签：{}\n", item.tags.join("、")));
+            }
+        }
+        out.push('\n');
+    }
+    out.push_str(&format!(
+        "池快照拉取于 {}（离线数据新鲜度以服务端为准）\n标签快照拉取于 {}（组合槽位 tagFilter 按标签 ID 匹配，以该时刻标签字典为准）\n",
+        format_epoch_utc(pool_fetched_at),
+        format_epoch_utc(tags_fetched_at)
+    ));
+    if explain {
+        out.push_str(&format!(
+            "── 复现信息 ──\ncatalogFingerprint: {}\n种子: {}\n算法: {}\n来源: local（离线指纹由本地公式计算，与服务端结果分开归因）\n复现命令: {}\n",
+            draw.fingerprint,
+            seed,
+            ALGORITHM_COMBO,
+            offline_combo_reproduce_command(&combo.id, seed, cli_format_name(CliFormat::Human))
+        ));
+    }
+    out
+}
+
+/// 离线组合抽卡本地 json（S6）：与服务端信封结构区分——`source: local` 常驻、无 traceId、
+/// 无服务端渲染文本；字段 camelCase 与服务端 DrawResponse 对齐（指纹可交叉核对）。
+/// `comboSnapshot` 取 `OfflineComboDraw.snapshot_json`（muse-core 生成的 Jackson 兼容组合快照文本）
+/// **解析后的结构化值**：下游需读槽位定义（slotIndex/name/categoryId/tagFilter/entryIds/count），
+/// 解析失败（理论不可达）才回落为原样字符串，保证键路径稳定。
+/// `items` 为按槽序平铺的单组组合卡，`slotName` 标出所属槽位（服务端同字段）。
+/// poolSnapshotAt/AtEpoch、tagsSnapshotAt/AtEpoch：本地两份快照的拉取时间（ISO UTC + epoch 秒）。
+pub fn render_draw_offline_combo_json(
+    draw: &OfflineComboDraw,
+    combo_id: &str,
+    seed: i64,
+    pool_fetched_at: u64,
+    tags_fetched_at: u64,
+    format: CliFormat,
+) -> String {
+    // 组合快照：Jackson 兼容文本 → 结构化值（解析失败回落原样字符串）
+    let combo_snapshot: serde_json::Value = serde_json::from_str(&draw.snapshot_json)
+        .unwrap_or_else(|_| serde_json::Value::String(draw.snapshot_json.clone()));
+    let items: Vec<serde_json::Value> = draw
+        .items
+        .iter()
+        .map(|item| {
+            serde_json::json!({
+                "id": item.id,
+                "category": item.category,
+                "name": item.name,
+                "summary": item.summary,
+                "tags": item.tags,
+                "slotName": item.slot_name,
+            })
+        })
+        .collect();
+    let payload = serde_json::json!({
+        "source": "local",
+        "algorithm": ALGORITHM_COMBO,
+        "comboId": combo_id,
+        "comboSnapshot": combo_snapshot,
+        "fingerprint": draw.fingerprint,
+        "seed": seed,
+        "items": items,
+        "poolSnapshotAt": format_epoch_utc(pool_fetched_at),
+        "poolSnapshotAtEpoch": pool_fetched_at,
+        "tagsSnapshotAt": format_epoch_utc(tags_fetched_at),
+        "tagsSnapshotAtEpoch": tags_fetched_at,
+        "reproduceCommand": offline_combo_reproduce_command(combo_id, seed, cli_format_name(format)),
+    });
+    serde_json::to_string_pretty(&payload).unwrap_or_default()
+}
+
+/// 组合抽卡槽位分区：把按槽序平铺的 items 切成连续段（同槽位名连续成组）。
+/// 组合结果单组、槽序固定，故按连续段切分与服务端 `List.of(new MuseDrawGroup(1, flat))` 同构。
+fn combo_slot_sections(draw: &OfflineComboDraw) -> Vec<(String, Vec<&Material>)> {
+    let mut sections: Vec<(String, Vec<&Material>)> = Vec::new();
+    for item in &draw.items {
+        let slot_name = item.slot_name.clone().unwrap_or_default();
+        match sections.last_mut() {
+            Some((name, items)) if *name == slot_name => items.push(item),
+            _ => sections.push((slot_name, vec![item])),
+        }
+    }
+    sections
+}
+
+/// 离线组合复现命令（--explain / json 复现）：`musectl --offline draw --combo {id} --seed {seed}`。
+/// 组合通道轮数固定 1，故不带 -r（带了反会要求用户记住固定值）；不带 --preference（服务端拒收）。
+fn offline_combo_reproduce_command(combo_id: &str, seed: i64, format: &str) -> String {
+    format!("musectl --offline draw --combo {combo_id} --seed {seed} --format {format}")
+}
+
 /// 生效偏好单行摘要：id（name · mode · effect · 命中 N），按服务端 applied 展开顺序（分类槽位 × 链序）。
 pub fn applied_preferences_line(applied: &[AppliedPreference]) -> String {
     applied
@@ -466,6 +613,16 @@ fn offline_reproduce_command(
         command.push_str(&format!(" --preference {}", preference_ids.join(",")));
     }
     command
+}
+
+/// 客户端格式名（复现命令 --format 取值；与 CliFormat::parse 的入参集合一致）。
+fn cli_format_name(format: CliFormat) -> &'static str {
+    match format {
+        CliFormat::Human => "human",
+        CliFormat::Markdown => "markdown",
+        CliFormat::Json => "json",
+        CliFormat::Text => "text",
+    }
 }
 
 /// 服务端渲染格式（请求 format 字段；human 映射 markdown——服务端无 human，文本源取 markdown）。

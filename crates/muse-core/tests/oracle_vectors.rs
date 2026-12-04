@@ -313,6 +313,8 @@ fn error_shape(error: &OfflineError) -> (&'static str, String) {
         OfflineError::PurposeAllDisabled { .. } => ("PurposeAllDisabled", error.to_string()),
         OfflineError::PurposeDuplicateTerm { .. } => ("PurposeDuplicateTerm", error.to_string()),
         OfflineError::PreferenceNotApplicable { .. } => ("PreferenceNotApplicable", error.to_string()),
+            &OfflineError::SlotPoolTooSmall { .. } => ("SlotPoolTooSmall", error.to_string()),
+            &OfflineError::ComboNoSlots { .. } => ("ComboNoSlots", error.to_string()),
     }
 }
 

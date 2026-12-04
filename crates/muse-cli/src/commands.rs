@@ -4,6 +4,7 @@
 
 use muse_core::{
     offline::{
+        combo::{offline_combo_draw, TagIndex},
         offline_purpose_categories,
         prefs::{
             narrow_preferences, offline_preference_select, parse_preference, LoadedPref,
@@ -11,22 +12,24 @@ use muse_core::{
         },
         OfflineCategory, OfflineDraw, OfflineError,
     },
-    Bootstrap, DrawRequest, HistoryPatch, Material, MaterialInput, Purpose, RefreshRequest,
+    Bootstrap, Combo, DrawRequest, HistoryPatch, Material, MaterialInput, Purpose, RefreshRequest,
+    Tag,
 };
 use muse_client::{MuseClient, MuseClientError};
 use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
 
-use crate::cache::BootstrapCache;
+use crate::cache::{BootstrapCache, CombosSnapshot};
 use crate::cli::{
     Cli, Command, ConfigSetArgs, DrawsArgs, FavoritesCommand, MaterialsCommand,
 };
 use crate::config::{mask_token, MuseConfig, Profile, Resolved, UsageError};
 use crate::output::{
-    render_delete, render_draw, render_draw_offline, render_draw_offline_json, render_draws,
-    render_envelope, render_history_toggle, render_material, render_materials, render_refresh,
-    request_format, CliFormat,
+    render_delete, render_draw, render_draw_offline, render_draw_offline_combo,
+    render_draw_offline_combo_json, render_draw_offline_json, render_draws, render_envelope,
+    render_history_toggle, render_material, render_materials, render_refresh, request_format,
+    CliFormat,
 };
 
 pub const EXIT_OK: i32 = 0;
@@ -40,6 +43,7 @@ pub const EXIT_INTERNAL: i32 = 5;
 pub const DISPLAY_HISTORY_LIMIT: u32 = 20;
 
 /// 命令级错误：退出码 + stderr 摘要要素。
+#[derive(Debug)]
 pub struct CommandError {
     pub exit_code: i32,
     pub code: Option<i64>,
@@ -207,18 +211,25 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
                 let total: usize = pools.values().map(Vec::len).sum();
                 let preferences = sync_preferences(&client)?;
                 let purposes = sync_purposes(&client)?;
+                // S6：组合/标签快照同批同拉（组合通道离线 = 池快照 + 组合快照 + 标签快照）
+                let combos = sync_combos(&client)?;
+                let tags = sync_tags(&client)?;
                 BootstrapCache::save_with_snapshots(
                     &bootstrap,
                     pools,
                     preferences.clone(),
                     purposes.clone(),
+                    combos.clone(),
+                    tags.clone(),
                 )?;
                 message.push_str(&format!(
-                    "；池快照：{} 个分类共 {} 条启用词条；偏好快照：{} 条偏好（含目的桶，供 draw --offline --preference）；目的快照：{} 个目的（供 draw --offline --purpose）",
+                    "；池快照：{} 个分类共 {} 条启用词条；偏好快照：{} 条偏好（含目的桶，供 draw --offline --preference）；目的快照：{} 个目的（供 draw --offline --purpose）；组合快照：{} 个组合；标签快照：{} 个标签",
                     bootstrap.categories.len(),
                     total,
                     preferences.len(),
-                    purposes.len()
+                    purposes.len(),
+                    combos.len(),
+                    tags.len()
                 ));
             } else {
                 BootstrapCache::save(&bootstrap)?;
@@ -259,7 +270,8 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
         }
         Command::Draw(args) => {
             let resolved = resolved(&cli, &config);
-            // 离线：整缓存一次读入（bootstrap 数据 + 池快照 + 偏好快照），不建客户端、不需要 server/token
+            // 离线：整缓存一次读入（bootstrap 数据 + 池/偏好/目的/组合/标签五类快照），
+            // 不建客户端、不需要 server/token
             let cache = if cli.offline {
                 Some(BootstrapCache::load().ok_or_else(|| {
                     CommandError::usage(
@@ -276,35 +288,55 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
                     load_bootstrap(&client)?
                 }
             };
+            // 组合通道（S6）：trim 去空 = 未指定；given 即组合通道——与分类直传/目的/偏好互斥、
+            // count 固定 1，且不注入 profile defaults.categories（显式通道选择不隐式注入默认分类）。
+            let combo = resolve_draw_combo(args)?;
             // 抽卡目的（S5）：trim 去空 = 未指定；given 即目的通道——不再注入 profile 默认分类
             // （服务端 purposeId + categories 互斥；profile defaults 属于分类直传语义）。
             let purpose = resolve_draw_purpose(args)?;
-            let categories = if purpose.is_some() {
-                // 显式同传 -c 时保留 flag 值，交由本地前置校验报「目的与分类互斥」（与服务端同一文案）
+            let categories = if combo.is_some() || purpose.is_some() {
+                // 显式同传 -c 时保留 flag 值，交由本地前置校验报互斥（与服务端同一文案）
                 let mut categories = args.categories.clone();
                 categories.retain(|item| !item.trim().is_empty());
                 categories
             } else {
                 resolve_draw_categories(args, &resolved)?
             };
-            let count = resolve_draw_rounds(args, &resolved, &bootstrap)?;
-            validate_draw_params(&categories, purpose.as_deref(), count, &bootstrap)?;
+            // 组合通道轮数固定 1：缺省直接按 1 取值（不再回落 bootstrap draw.rounds.default），
+            // 显式传非 1 由前置校验报服务端同款 400 文案。
+            let count = match combo.as_deref() {
+                Some(_) => resolve_combo_rounds(args)?,
+                None => resolve_draw_rounds(args, &resolved, &bootstrap)?,
+            };
+            // 本地前置校验：组合通道镜像服务端 `MuseService.draw` 组合分支的互斥四句 + count 固定 1；
+            // 其余通道走 validate_draw（六参校验链）。服务端仍会复校。
+            match combo.as_deref() {
+                Some(_) => validate_combo_channel(args, &categories, purpose.as_deref(), count)?,
+                None => validate_draw_params(&categories, purpose.as_deref(), count, &bootstrap)?,
+            }
             let format = resolve_draw_format(args, &resolved, cli.offline)?;
-            // 偏好 ID（远程与离线共用同一清洗口径；缺省 None = 服务端/离线默认装载）
+            // 偏好 ID（远程与离线共用同一清洗口径；缺省 None = 服务端/离线默认装载；
+            // 组合通道已被前置校验拒收，此处恒为 None）。
             let preference_ids = resolve_preference_ids(args)?;
 
             if cli.offline {
                 let cache = cache.expect("离线分支缓存必已读入");
-                return run_draw_offline(
-                    args,
-                    &bootstrap,
-                    &cache,
-                    &categories,
-                    purpose.as_deref(),
-                    count,
-                    format,
-                    preference_ids.as_deref().unwrap_or_default(),
-                );
+                return match combo.as_deref() {
+                    // 组合通道（S6）：池 + 组合 + 标签三类快照 → 槽位独立抽样 → 单组组合卡
+                    Some(combo_id) => {
+                        run_draw_offline_combo(args, &bootstrap, &cache, combo_id, format)
+                    }
+                    None => run_draw_offline(
+                        args,
+                        &bootstrap,
+                        &cache,
+                        &categories,
+                        purpose.as_deref(),
+                        count,
+                        format,
+                        preference_ids.as_deref().unwrap_or_default(),
+                    ),
+                };
             }
 
             let client = build_client(&resolved)?;
@@ -319,7 +351,7 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
                 seed: args.seed,
                 purpose_id: purpose.clone(),
                 preference_ids: preference_ids.clone(),
-                combo_id: None,
+                combo_id: combo.clone(),
             };
             // §5.6 幂等重试：连接类失败（退出码 3）且已给定种子 ⇒ 网络层重试一次；--no-retry 可关
             let (response, trace_id) = match client.draw_with_trace(&request) {
@@ -428,6 +460,18 @@ fn sync_purposes(client: &MuseClient) -> Result<Vec<Purpose>, CommandError> {
     client.purposes().map_err(api_error)
 }
 
+/// 组合快照同步（bootstrap --with-pools，S6）：组合定义 + 槽位配方全量（含 DISABLED 组合——
+/// 停用判定在离线抽卡时按缓存内事实镜像服务端 exit 4，不能在此过滤掉）。
+fn sync_combos(client: &MuseClient) -> Result<Vec<Combo>, CommandError> {
+    client.combos().map_err(api_error)
+}
+
+/// 标签快照同步（bootstrap --with-pools，S6）：结构化标签字典全量（含 MERGED/DISABLED 行）；
+/// 组合槽位 tagFilter 按标签 ID 匹配，池快照词条只有名称串，故须名称 → ID 映射索引。
+fn sync_tags(client: &MuseClient) -> Result<Vec<Tag>, CommandError> {
+    client.tags().map_err(api_error)
+}
+
 /// draw 偏好 ID 解析（远程与离线共用清洗口径）：--preference 缺省 = None（服务端/离线
 /// 均走「该目的全部启用偏好」默认装载）；给定则 trim 去空项、保序去重，全空即用法错误。
 /// 重复选择在客户端合并（ID 集合语义，保序），服务端 400「偏好不能重复选择」保留给 API 直连方。
@@ -461,6 +505,56 @@ fn resolve_draw_purpose(args: &crate::cli::DrawArgs) -> Result<Option<String>, C
         Some(value) => Ok(Some(value.to_string())),
         None => Ok(None),
     }
+}
+
+/// draw 组合 ID 解析（S6）：trim 去空 = 未指定（None）；profile 层不设默认组合
+/// （组合是显式通道选择，与目的同一纪律：不应由配置隐式注入）。
+fn resolve_draw_combo(args: &crate::cli::DrawArgs) -> Result<Option<String>, CommandError> {
+    match args.combo.as_deref().map(str::trim) {
+        Some("") => Ok(None),
+        Some(value) => Ok(Some(value.to_string())),
+        None => Ok(None),
+    }
+}
+
+/// 组合通道轮数（S6）：缺省直接按 1 取值（`drawCombo` 要求 count 固定 1），
+/// 不回落 profile defaults.rounds 或 bootstrap draw.rounds.default——那两条路径的缺省
+/// 都会是合法多轮数，回落后再报错只会把「固定 1」伪装成轮数配置问题。
+/// 显式传非 1 时原样返回，由 validate_combo_channel 报服务端同款 400 文案。
+fn resolve_combo_rounds(args: &crate::cli::DrawArgs) -> Result<u32, CommandError> {
+    Ok(args.rounds.unwrap_or(1))
+}
+
+/// 组合通道前置校验（S6）：镜像服务端 `MuseService.draw` 组合分支的拒绝文案（逐字节，exit 2 用法错）：
+/// 1. 与直传分类互斥；2. 与抽卡目的互斥；3. 偏好链不接入（偏好语义锚定目的，复合裁决随协调引擎定义）；
+/// 4. `drawCombo` 另要求 count 固定 1（每次抽取一组组合卡）。
+/// CLI 的 draw 无 --tags（DrawRequest.tags 恒空），服务端第三句「组合通道与标签筛选互斥」在 CLI 不可触发。
+/// categories 为 flag 直传值（组合通道不注入 profile defaults，故为空即未同传）。
+fn validate_combo_channel(
+    args: &crate::cli::DrawArgs,
+    categories: &[String],
+    purpose: Option<&str>,
+    count: u32,
+) -> Result<(), CommandError> {
+    if !categories.is_empty() {
+        return Err(CommandError::usage("组合通道与直传分类互斥：请二选一"));
+    }
+    if purpose.is_some() {
+        return Err(CommandError::usage("组合通道与抽卡目的互斥：请二选一"));
+    }
+    if args
+        .preference
+        .iter()
+        .any(|value| !value.trim().is_empty())
+    {
+        return Err(CommandError::usage(
+            "组合通道暂不接入偏好链：偏好语义锚定目的，复合裁决随协调引擎定义",
+        ));
+    }
+    if count != 1 {
+        return Err(CommandError::usage("组合通道每次抽取一组组合卡，count 固定为 1"));
+    }
+    Ok(())
 }
 
 /// draw 分类解析：flag > profile defaults（环境变量链已在 resolved 内合并）。
@@ -682,6 +776,13 @@ fn run_draw_offline(
         ) => {
             return Err(map_offline_purpose_error(error));
         }
+        // 组合通道变体（S6）不到本路径（组合抽卡走 run_draw_offline_combo）：此处仅为穷竭性兜底，
+        // 与服务端口径同样映射 exit 4 且文案逐字节，避免未来内核复用时静默改变退出码。
+        Err(
+            error @ (OfflineError::SlotPoolTooSmall { .. } | OfflineError::ComboNoSlots { .. }),
+        ) => {
+            return Err(map_combo_slot_error(error));
+        }
     };
     // 渲染口径：目的通道的 categories 传入实际组装出的分类 ID（json 审计用）；
     // 复现命令由 purpose 有无决定走 --purpose 还是 -c。
@@ -722,6 +823,99 @@ fn run_draw_offline(
     Ok(EXIT_OK)
 }
 
+/// 离线组合抽卡（S6）：池快照 + 组合快照 + 标签快照 → 按槽位独立抽样 → 单组组合卡。
+///
+/// 与远程 `drawCombo` 同一确定性内核（muse-core oracle 向量守护 `evals/combo-draw-vectors.json`）：
+/// 槽位候选池装载（entryIds > categoryId > tagFilter）→ 槽内 ID 字典序重排 →
+/// `slot_seed(i)` 派生槽位子种子 → 槽内降序 Fisher-Yates 取前 count → 组合快照 JSON 与组合指纹。
+/// 组合通道**不接入偏好链**（服务端 400 拒绝），故不读偏好快照，也不需要偏好权重设置。
+///
+/// 错误检查优先级（先 seed、再 pools、再 combos/tags 快照、最后定位组合）与 S3/S4/S5 一致：
+/// 越靠前越是「本地运行条件」缺失，越靠后越是「缓存内数据事实」。
+fn run_draw_offline_combo(
+    args: &crate::cli::DrawArgs,
+    bootstrap: &Bootstrap,
+    cache: &BootstrapCache,
+    combo_id: &str,
+    format: CliFormat,
+) -> Result<i32, CommandError> {
+    // 1) 离线不内置随机熵源：缺省种子即显式失败（保证同参本地可复现；远程缺省种子由服务端产生）
+    let seed = args.seed.ok_or_else(|| {
+        CommandError::usage("离线模式必须显式 --seed（本地不内置随机源，保证同参可复现）")
+    })?;
+    // 2) 池快照：组合槽位的 categoryId 候选池与 entryIds 反查都来自它
+    let snapshot = cache.pools.as_ref().ok_or_else(|| {
+        CommandError::usage("离线模式需要池快照：先运行 musectl bootstrap --with-pools（当前缓存无池快照）")
+    })?;
+    // 3) 组合/标签快照（S6 新增两类）：缺任一即显式失败并引导刷新
+    //    （组合定义与标签字典同批拉取，正常情况下一致；缺键多为旧缓存未跑 --with-pools）
+    let combos_snapshot = cache.combos.as_ref().ok_or_else(|| {
+        CommandError::usage(
+            "离线模式需要组合快照：先运行 musectl bootstrap --with-pools 刷新缓存（当前缓存无组合快照）",
+        )
+    })?;
+    let tags_snapshot = cache.tags.as_ref().ok_or_else(|| {
+        CommandError::usage(
+            "离线模式需要标签快照：先运行 musectl bootstrap --with-pools 刷新缓存（当前缓存无标签快照）",
+        )
+    })?;
+    // 4) 定位组合：缓存口径分叉（不在缓存 exit 2 + 刷新提示）；已停用 exit 4 镜像服务端文案逐字节
+    let (combo, _fetched_at) = resolve_offline_combo(combos_snapshot, combo_id)?;
+    // 标签名称 → ID 索引：组合槽位 tagFilter 按标签 ID 匹配，池快照词条只有名称串
+    let tag_index = TagIndex::new(&tags_snapshot.tags);
+    let draw = offline_combo_draw(combo, &snapshot.pools, &tag_index, seed)
+        .map_err(map_combo_slot_error)?;
+    let labels = label_map(bootstrap);
+    let text = match format {
+        CliFormat::Human => render_draw_offline_combo(
+            &draw,
+            combo,
+            &labels,
+            seed,
+            args.explain,
+            snapshot.fetched_at,
+            tags_snapshot.fetched_at,
+        ),
+        CliFormat::Json => render_draw_offline_combo_json(
+            &draw,
+            combo_id,
+            seed,
+            snapshot.fetched_at,
+            tags_snapshot.fetched_at,
+            format,
+        ),
+        CliFormat::Markdown | CliFormat::Text => {
+            unreachable!("离线格式已在 resolve_draw_format 收窄")
+        }
+    };
+    write_out(args.out.as_deref(), &text, seed)?;
+    Ok(EXIT_OK)
+}
+
+/// 离线组合定位（S6）：缓存组合快照按 id 查找——
+/// - 快照缺失：由调用方先判（exit 2，引导 --with-pools 刷新缓存）；
+/// - 组合不在快照：exit 2 + 刷新提示（与服务端 400「组合不存在或无权访问」弱镜像：本地缓存口径分叉）；
+/// - 组合已停用：exit 4 镜像服务端文案逐字节（缓存数据即事实）。
+/// 返回（组合定义, 组合快照拉取时间）。
+/// 已知偏差：服务端另有 owner 隔离语义（离线缓存本就是当前用户视角，无分叉）。
+fn resolve_offline_combo<'a>(
+    snapshot: &'a CombosSnapshot,
+    combo_id: &str,
+) -> Result<(&'a Combo, u64), CommandError> {
+    match snapshot.combos.iter().find(|item| item.id == combo_id) {
+        None => Err(CommandError::usage(format!(
+            "组合不存在（本地缓存口径）：{combo_id}；如刚变更组合，请先运行 musectl bootstrap --with-pools 刷新缓存"
+        ))),
+        Some(combo) if combo.status == "DISABLED" => Err(CommandError {
+            exit_code: EXIT_BUSINESS,
+            code: None,
+            message: format!("组合已停用: {}", combo.name),
+            trace_id: None,
+        }),
+        Some(combo) => Ok((combo, snapshot.fetched_at)),
+    }
+}
+
 /// 离线目的定位（S5）：缓存目的快照按 id 查找——
 /// - 快照缺失：exit 2（缓存口径；旧缓存未同拉目的，刷新后即成立）；
 /// - 目的不在快照：exit 2 + 刷新提示（与服务端 400「抽卡目的不存在或已停用」弱镜像：缓存陈旧分叉）；
@@ -748,6 +942,18 @@ fn resolve_offline_purpose<'a>(
             trace_id: None,
         }),
         Some(purpose) => Ok((purpose, snapshot.fetched_at)),
+    }
+}
+
+/// 组合槽位错误 → 退出码（S6）：槽位池不足 / 组合无槽位与服务端 400 文案逐字节一致，镜像 exit 4，
+/// 且**不追加额外说明**（legacy 通道 PoolTooSmall 的「离线无联网生成回退」提示不适用于组合通道——
+/// 服务端组合通道本就不做联网补全，扩写会破坏双端文案逐字节一致）。
+fn map_combo_slot_error(error: OfflineError) -> CommandError {
+    CommandError {
+        exit_code: EXIT_BUSINESS,
+        code: None,
+        message: error.to_string(),
+        trace_id: None,
     }
 }
 
