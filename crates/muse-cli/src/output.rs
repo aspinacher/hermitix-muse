@@ -302,23 +302,29 @@ pub fn render_envelope<T: Serialize>(data: &T, trace_id: Option<&str>) -> String
     .unwrap_or_default()
 }
 
-/// 离线抽卡 human 渲染（S3/S4）：头部显式标注 source: local（与服务端结果分开归因，设计 §4.2 前置 3）；
+/// 离线抽卡 human 渲染（S3/S4/S5）：头部显式标注 source: local（与服务端结果分开归因，设计 §4.2 前置 3）；
 /// 次行给出本地池快照拉取时间（审计：离线结果基于该时刻的启用池，新鲜度以服务端为准）；
 /// 算法取实际路径（java-random-v1 均匀 / java-random-w1 加权，oracle 双夹具守护），偏好行内联展示。
+/// S5 目的通道：purpose 有值时另给出行「抽卡目的」与目的快照拉取时间，复现命令改走 --purpose。
 pub fn render_draw_offline(
     draw: &OfflineDraw,
     labels: &HashMap<String, String>,
     categories: &[String],
+    purpose: Option<&str>,
     seed: i64,
     explain: bool,
     pool_fetched_at: u64,
     preference_ids: &[String],
     preference_fetched_at: u64,
+    purpose_fetched_at: Option<u64>,
 ) -> String {
     let mut out = format!(
         "抽卡结果（离线 source: local · 种子 {} · 算法 {}）\n",
         seed, draw.algorithm
     );
+    if let Some(purpose) = purpose {
+        out.push_str(&format!("抽卡目的：{purpose}\n"));
+    }
     if !draw.applied.is_empty() {
         out.push_str(&format!(
             "生效偏好：{}\n",
@@ -330,6 +336,12 @@ pub fn render_draw_offline(
         format_epoch_utc(pool_fetched_at),
         format_epoch_utc(preference_fetched_at)
     ));
+    if let Some(fetched_at) = purpose_fetched_at {
+        out.push_str(&format!(
+            "目的快照拉取于 {}（目的词条组合以该时刻配置为准）\n",
+            format_epoch_utc(fetched_at)
+        ));
+    }
     for group in &draw.groups {
         out.push_str(&format!("── 组合 {} ──\n", group.index));
         for item in &group.items {
@@ -354,7 +366,7 @@ pub fn render_draw_offline(
             draw.fingerprint,
             seed,
             draw.algorithm,
-            offline_reproduce_command(categories, rounds, seed, preference_ids)
+            offline_reproduce_command(categories, purpose, rounds, seed, preference_ids)
         ));
     }
     out
@@ -374,17 +386,20 @@ pub fn applied_preferences_line(applied: &[AppliedPreference]) -> String {
         .join("；")
 }
 
-/// 离线抽卡本地 json（S3/S4）：与服务端信封结构区分——`source: local` 常驻、无 traceId、
+/// 离线抽卡本地 json（S3/S4/S5）：与服务端信封结构区分——`source: local` 常驻、无 traceId、
 /// 无服务端渲染文本（human 才有的内容）；字段 camelCase 与服务端响应对齐（指纹可交叉核对）。
 /// poolSnapshotAt/AtEpoch：本地池快照拉取时间（ISO UTC + epoch 秒），供脚本核对数据新鲜度。
+/// purposeId/purposeSnapshotAt/AtEpoch：目的通道归因（S5；legacy 通道不输出）。
 /// algorithm 为实际路径标识；appliedPreferences 为本次生效偏好（服务端 DrawResponse 同字段）。
 pub fn render_draw_offline_json(
     draw: &OfflineDraw,
     categories: &[String],
+    purpose: Option<&str>,
     seed: i64,
     pool_fetched_at: u64,
     preference_ids: &[String],
     preference_fetched_at: u64,
+    purpose_fetched_at: Option<u64>,
 ) -> String {
     let groups: Vec<serde_json::Value> = draw
         .groups
@@ -414,30 +429,39 @@ pub fn render_draw_offline_json(
         "preferenceSnapshotAtEpoch": preference_fetched_at,
         "catalogFingerprint": draw.fingerprint,
         "appliedPreferences": draw.applied,
-        "reproduceCommand": offline_reproduce_command(categories, draw.groups.len().max(1), seed, preference_ids),
+        "reproduceCommand": offline_reproduce_command(categories, purpose, draw.groups.len().max(1), seed, preference_ids),
     });
     // 无偏好时不输出空数组字段（与服务端 DrawResponse「无偏好为空」的可省语义对齐，
     // 同时避免旧脚本把缺省误判为显式清空）。
     if draw.applied.is_empty() {
         payload.as_object_mut().map(|object| object.remove("appliedPreferences"));
     }
+    // 目的通道归因（S5）：purposeId + 目的快照时间；legacy 通道不输出（无目的语义）。
+    match (purpose, purpose_fetched_at) {
+        (Some(purpose_id), Some(fetched_at)) => {
+            payload["purposeId"] = serde_json::json!(purpose_id);
+            payload["purposeSnapshotAt"] = serde_json::json!(format_epoch_utc(fetched_at));
+            payload["purposeSnapshotAtEpoch"] = serde_json::json!(fetched_at);
+        }
+        _ => {}
+    }
     serde_json::to_string_pretty(&payload).unwrap_or_default()
 }
 
 /// 离线复现命令（--explain / json 复现）：与远程 reproduce_command 对齐的离线等价命令
-/// （轮数取实际组数；显式偏好 ID 原样回显，保证同参可复现）。
+/// （轮数取实际组数；显式偏好 ID 原样回显；目的通道走 --purpose 不带 -c，保证同参可复现）。
 fn offline_reproduce_command(
     categories: &[String],
+    purpose: Option<&str>,
     rounds: usize,
     seed: i64,
     preference_ids: &[String],
 ) -> String {
-    let mut command = format!(
-        "musectl draw --offline -c {} -r {} --seed {} --format human",
-        categories.join(","),
-        rounds,
-        seed
-    );
+    let mut command = match purpose {
+        Some(purpose_id) => format!("musectl draw --offline --purpose {purpose_id}"),
+        None => format!("musectl draw --offline -c {}", categories.join(",")),
+    };
+    command.push_str(&format!(" -r {rounds} --seed {seed} --format human"));
     if !preference_ids.is_empty() {
         command.push_str(&format!(" --preference {}", preference_ids.join(",")));
     }
@@ -776,11 +800,13 @@ mod tests {
             &offline_draw(),
             &labels(),
             &["fictional-character".to_string()],
+            None,
             77,
             true,
             1_767_225_600,
             &[],
             1_767_225_600,
+            None,
         );
         assert!(text.contains("离线 source: local"), "头部必须显式标注本地来源");
         assert!(text.contains("种子 77"));
@@ -789,6 +815,7 @@ mod tests {
         assert!(text.contains("来源: local"));
         assert!(text.contains("池快照拉取于 2026-01-01T00:00:00Z"));
         assert!(text.contains("偏好快照拉取于 2026-01-01T00:00:00Z"));
+        assert!(!text.contains("抽卡目的"), "legacy 通道不出现目的行");
         assert!(text.contains("musectl draw --offline -c fictional-character -r 2 --seed 77 --format human"));
     }
 
@@ -797,10 +824,12 @@ mod tests {
         let text = render_draw_offline_json(
             &offline_draw(),
             &["fictional-character".to_string()],
+            None,
             77,
             1_767_225_600,
             &[],
             1_767_225_600,
+            None,
         );
         let parsed: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(parsed["source"], "local");
@@ -819,6 +848,52 @@ mod tests {
             "无偏好的离线 json 不输出空 appliedPreferences（可省语义）"
         );
         assert!(parsed.get("reproduceCommand").is_some(), "离线 json 常驻复现命令");
+        assert!(parsed.get("purposeId").is_none(), "legacy 通道离线 json 不输出 purposeId（无目的语义）");
+    }
+
+    /// 离线目的通道渲染 parity（S5）：目的行 + 目的快照时间 + 复现命令走 --purpose（不带 -c）；
+    /// json 带 purposeId/purposeSnapshotAt* 归因字段，categories 为实际组装出的分类 ID。
+    #[test]
+    fn offline_purpose_channel_renders_purpose_line_and_reproduce_command() {
+        let assembled = vec!["character".to_string(), "fictional-character".to_string()];
+        let text = render_draw_offline(
+            &offline_draw(),
+            &labels(),
+            &assembled,
+            Some("purpose-1"),
+            77,
+            true,
+            1_767_225_600,
+            &[],
+            1_767_225_600,
+            Some(1_767_273_061),
+        );
+        assert!(text.contains("抽卡目的：purpose-1"));
+        assert!(text.contains("目的快照拉取于 2026-01-01T13:11:01Z"));
+        assert!(text.contains(
+            "musectl draw --offline --purpose purpose-1 -r 2 --seed 77 --format human"
+        ));
+        assert!(!text.contains("-c "), "目的通道复现命令不得带 -c（与 --purpose 互斥）");
+
+        let json = render_draw_offline_json(
+            &offline_draw(),
+            &assembled,
+            Some("purpose-1"),
+            77,
+            1_767_225_600,
+            &["pref-1".to_string()],
+            1_767_225_600,
+            Some(1_767_273_061),
+        );
+        let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed["purposeId"], "purpose-1");
+        assert_eq!(parsed["purposeSnapshotAt"], "2026-01-01T13:11:01Z");
+        assert_eq!(parsed["purposeSnapshotAtEpoch"], 1_767_273_061);
+        assert_eq!(parsed["categories"][0], "character", "categories 为实际组装出的分类 ID");
+        assert!(
+            parsed["reproduceCommand"].as_str().unwrap().contains("--purpose purpose-1"),
+            "json 复现命令同样走 --purpose"
+        );
     }
 
     #[test]
@@ -831,11 +906,13 @@ mod tests {
             &draw,
             &labels(),
             &["fictional-character".to_string()],
+            None,
             77,
             true,
             1_767_225_600,
             &["m-cat".to_string(), "m-hot".to_string()],
             1_767_225_600,
+            None,
         );
         assert!(text.contains("算法 java-random-w1"), "算法必须取实际路径标识");
         assert!(
@@ -858,10 +935,12 @@ mod tests {
         let text = render_draw_offline_json(
             &draw,
             &["fictional-character".to_string()],
+            None,
             77,
             1_767_225_600,
             &["m-hot".to_string()],
             1_767_225_600,
+            None,
         );
         let parsed: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(parsed["algorithm"], "java-random-w1");

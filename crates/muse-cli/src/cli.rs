@@ -38,7 +38,7 @@ pub enum Command {
     Bootstrap(BootstrapArgs),
     /// 列出素材分类（读本地缓存，缺失时自动拉取；--offline 时仅读缓存）
     Categories,
-    /// 抽卡（远程；markdown/text 透传服务端渲染，json 输出完整信封）
+    /// 抽卡（远程：--purpose 目的通道或 -c 分类直传，二选一；markdown/text 透传服务端渲染，json 输出完整信封）
     Draw(DrawArgs),
     /// 抽卡历史列表（GET /api/muse/draws）
     Draws(DrawsArgs),
@@ -64,6 +64,10 @@ pub struct DrawArgs {
     /// 素材分类 id（逗号分隔可多值）；缺省读 profile defaults.categories
     #[arg(short = 'c', long, value_delimiter = ',')]
     pub categories: Vec<String>,
+    /// 抽卡目的 id（服务端 V7 起目的通道）：与 -c/--categories 互斥（服务端 400 镜像）；
+    /// 目的的分类与候选池由目的词条组合推导；离线 = 从本地目的快照组装（bootstrap --with-pools 同拉）
+    #[arg(long)]
+    pub purpose: Option<String>,
     /// 组合轮数；缺省读 bootstrap 设置 draw.rounds.default，再无则报错
     #[arg(short = 'r', long)]
     pub rounds: Option<u32>,

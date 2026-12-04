@@ -1,11 +1,12 @@
-//! bootstrap 本地缓存：~/.muse/cache/bootstrap.json（分类目录 + 业务设置 + 可选启用池快照 + 可选偏好快照）。
+//! bootstrap 本地缓存：~/.muse/cache/bootstrap.json（分类目录 + 业务设置 + 可选启用池快照 + 可选偏好快照 + 可选目的快照）。
 //! categories/draw 读缓存（缺失自动拉取）；bootstrap 命令强制刷新。
 //! 池快照（`bootstrap --with-pools`）：按分类分页拉取启用词条，供 `draw --offline` 本地抽卡。
-//! 偏好快照（`bootstrap --with-pools` 同拉）：全局偏好（purposeId='*'）列表，供离线偏好链装载。
+//! 偏好快照（`bootstrap --with-pools` 同拉）：全量偏好列表（含目的桶），供离线偏好链按目的 scope 装载。
+//! 目的快照（`bootstrap --with-pools` 同拉）：目的定义与词条 ID 序列，供 `draw --offline --purpose` 本地组装池。
 //! 过期策略由环境变量 MUSE_CACHE_TTL_HOURS 驱动（未设 = 不自动过期），不在代码内置阈值。
 
 use muse_core::offline::prefs::PreferenceRow;
-use muse_core::{Bootstrap, Material};
+use muse_core::{Bootstrap, Material, Purpose};
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
@@ -21,12 +22,20 @@ pub struct PoolsSnapshot {
     pub pools: HashMap<String, Vec<Material>>,
 }
 
-/// 偏好快照：全局偏好（purposeId='*'）API 列表；启用过滤在离线装载时按
-/// `global_enabled_default` 执行（与服务端 draw 默认装载同口径）。
+/// 偏好快照：全量偏好（API 列表，含目的桶与全局桶）；启用过滤与 scope 装载在离线抽卡时
+/// 按 `narrow_preferences` 执行（与服务端 draw 默认装载同口径）。
 #[derive(Debug, Clone)]
 pub struct PreferencesSnapshot {
     pub fetched_at: u64,
     pub rows: Vec<PreferenceRow>,
+}
+
+/// 目的快照（S5）：目的定义 + 词条 ID 序列（API 顺序 = sort_order, material_id）；
+/// 离线目的抽卡据此反查分类、按首现顺序组装池（与服务端 purposePool LinkedHashMap 同口径）。
+#[derive(Debug, Clone)]
+pub struct PurposesSnapshot {
+    pub fetched_at: u64,
+    pub purposes: Vec<Purpose>,
 }
 
 #[derive(Debug, Clone)]
@@ -36,6 +45,8 @@ pub struct BootstrapCache {
     pub pools: Option<PoolsSnapshot>,
     /// 偏好快照（未跑过 --with-pools 或旧结构缓存时为 None；离线偏好抽卡据此显式失败）。
     pub preferences: Option<PreferencesSnapshot>,
+    /// 目的快照（未跑过 --with-pools 或旧结构缓存时为 None；draw --offline --purpose 据此显式失败）。
+    pub purposes: Option<PurposesSnapshot>,
 }
 
 fn cache_dir() -> PathBuf {
@@ -75,6 +86,8 @@ impl BootstrapCache {
             pools: Option<PoolsSnapshotRaw>,
             #[serde(default)]
             preferences: Option<PreferencesSnapshotRaw>,
+            #[serde(default)]
+            purposes: Option<PurposesSnapshotRaw>,
         }
         #[derive(serde::Deserialize)]
         #[serde(rename_all = "camelCase")]
@@ -87,6 +100,12 @@ impl BootstrapCache {
         struct PreferencesSnapshotRaw {
             fetched_at: u64,
             rows: Vec<PreferenceRow>,
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct PurposesSnapshotRaw {
+            fetched_at: u64,
+            purposes: Vec<Purpose>,
         }
         let parsed: Wrapper = serde_json::from_str(&text).ok()?;
         if let Some(hours) = std::env::var("MUSE_CACHE_TTL_HOURS").ok().and_then(|v| v.parse::<u64>().ok()) {
@@ -105,26 +124,32 @@ impl BootstrapCache {
                 fetched_at: raw.fetched_at,
                 rows: raw.rows,
             }),
+            purposes: parsed.purposes.map(|raw| PurposesSnapshot {
+                fetched_at: raw.fetched_at,
+                purposes: raw.purposes,
+            }),
         })
     }
 
     pub fn save(data: &Bootstrap) -> Result<(), UsageError> {
-        Self::write(data, None, None)
+        Self::write(data, None, None, None)
     }
 
-    /// 写缓存并附带池快照与偏好快照（`bootstrap --with-pools`）。
+    /// 写缓存并附带池/偏好/目的三类快照（`bootstrap --with-pools`）。
     pub fn save_with_snapshots(
         data: &Bootstrap,
         pools: HashMap<String, Vec<Material>>,
         preferences: Vec<PreferenceRow>,
+        purposes: Vec<Purpose>,
     ) -> Result<(), UsageError> {
-        Self::write(data, Some(pools), Some(preferences))
+        Self::write(data, Some(pools), Some(preferences), Some(purposes))
     }
 
     fn write(
         data: &Bootstrap,
         pools: Option<HashMap<String, Vec<Material>>>,
         preferences: Option<Vec<PreferenceRow>>,
+        purposes: Option<Vec<Purpose>>,
     ) -> Result<(), UsageError> {
         let dir = cache_dir();
         fs::create_dir_all(&dir)
@@ -136,6 +161,9 @@ impl BootstrapCache {
         if let Some(rows) = preferences {
             payload["preferences"] = serde_json::json!({ "fetchedAt": now_secs(), "rows": rows });
         }
+        if let Some(purposes) = purposes {
+            payload["purposes"] = serde_json::json!({ "fetchedAt": now_secs(), "purposes": purposes });
+        }
         fs::write(cache_path(), serde_json::to_string_pretty(&payload).unwrap_or_default())
             .map_err(|error| UsageError(format!("写缓存失败：{error}")))
     }
@@ -144,7 +172,7 @@ impl BootstrapCache {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use muse_core::{Bootstrap, Category, Material};
+    use muse_core::{Bootstrap, Category, Material, Purpose};
     use std::collections::HashMap;
 
     /// 缓存测试均改进程级环境变量 MUSE_CACHE_DIR（std::env 跨线程共享）：
@@ -227,6 +255,19 @@ mod tests {
         }
     }
 
+    fn sample_purpose(id: &str) -> Purpose {
+        Purpose {
+            id: id.into(),
+            project_id: Some("project-1".into()),
+            name: format!("目的-{id}"),
+            description: None,
+            enabled: true,
+            term_ids: vec!["mp1".into(), "mp2".into()],
+            created_at: Some("2026-01-01T00:00:00".into()),
+            updated_at: None,
+        }
+    }
+
     /// 回归：save 的 `fetchedAt` 键名与 load 的 Wrapper 反序列化必须一致
     /// （曾因缺 rename 导致解析失败、缓存静默不命中，每次命令都重复拉 bootstrap）。
     #[test]
@@ -243,8 +284,8 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    /// 池 + 偏好快照 round-trip（S4）：save_with_snapshots 的键名与 load 对齐；
-    /// 无快照的旧缓存结构（pools/preferences 缺省）亦兼容读回。
+    /// 池 + 偏好 + 目的快照 round-trip（S5）：save_with_snapshots 的键名与 load 对齐；
+    /// 无快照的旧缓存结构（pools/preferences/purposes 缺省）亦兼容读回。
     #[test]
     fn snapshots_round_trip_and_old_cache_still_loads() {
         let _guard = locked_env_guard();
@@ -257,7 +298,8 @@ mod tests {
             vec![sample_material("mp1"), sample_material("mp2")],
         )]);
         let preferences = vec![sample_preference_row("pref-1"), sample_preference_row("pref-2")];
-        BootstrapCache::save_with_snapshots(&data, pools.clone(), preferences.clone())
+        let purposes = vec![sample_purpose("purpose-1")];
+        BootstrapCache::save_with_snapshots(&data, pools.clone(), preferences.clone(), purposes.clone())
             .expect("带快照写入");
         let loaded = BootstrapCache::load().expect("缓存必须可读回");
         assert_eq!(loaded.data, data);
@@ -269,12 +311,17 @@ mod tests {
         assert_eq!(prefs.rows.len(), 2);
         assert_eq!(prefs.rows[0].id, "pref-1");
         assert_eq!(prefs.rows[1].mode, "weight");
+        let purpose_snapshot = loaded.purposes.expect("目的快照必须读回");
+        assert_eq!(purpose_snapshot.purposes.len(), 1);
+        assert_eq!(purpose_snapshot.purposes[0].id, "purpose-1");
+        assert_eq!(purpose_snapshot.purposes[0].term_ids, vec!["mp1", "mp2"]);
 
-        // 旧结构（无 pools/preferences 键）兼容：读回均为 None，draw --offline 据此显式失败。
+        // 旧结构（无 pools/preferences/purposes 键）兼容：读回均为 None，draw --offline 据此显式失败。
         BootstrapCache::save(&data).expect("无快照写入");
         let legacy = BootstrapCache::load().expect("旧结构缓存必须可读回");
         assert!(legacy.pools.is_none(), "无快照缓存读回 pools=None");
         assert!(legacy.preferences.is_none(), "无快照缓存读回 preferences=None");
+        assert!(legacy.purposes.is_none(), "无快照缓存读回 purposes=None");
         std::env::remove_var("MUSE_CACHE_DIR");
         let _ = fs::remove_dir_all(&dir);
     }

@@ -666,20 +666,35 @@ pub enum MuseError {
 }
 
 /// 上限来自 bootstrap 的数据库配置；分类合法性由服务端校验。
+/// 抽卡参数本地预校验（与服务端 `MuseService.draw` 同一校验链；服务端仍会复校）。
+///
+/// - 目的通道（`purpose` 有值）与分类直传互斥，双缺亦拒绝（服务端三处 400 口径）；
+/// - 轮数区间上下界均来自 bootstrap 设置（`draw.count.min` / `draw.count.max`）；
+/// - 分类直传通道才校验分类非空、条数上限与重复（目的通道的分类由目的词条推导）。
 pub fn validate_draw(
     categories: &[String],
+    purpose: Option<&str>,
     count: u32,
+    min_count: u32,
     max_categories: u32,
     max_count: u32,
 ) -> Result<(), MuseError> {
-    if categories.is_empty() || categories.len() > max_categories as usize {
-        return Err(MuseError::Validation(format!(
-            "请选择 1～{max_categories} 个素材分类"
-        )));
+    if purpose.is_some() && !categories.is_empty() {
+        return Err(MuseError::Validation("抽卡目的与分类选择不能同时使用：请二选一".into()));
     }
-    if count < 1 || count > max_count {
+    if purpose.is_none() {
+        if categories.is_empty() {
+            return Err(MuseError::Validation("请选择抽卡分类或指定抽卡目的".into()));
+        }
+        if categories.len() > max_categories as usize {
+            return Err(MuseError::Validation(format!(
+                "请选择 1～{max_categories} 个素材分类"
+            )));
+        }
+    }
+    if count < min_count || count > max_count {
         return Err(MuseError::Validation(format!(
-            "组合数量必须在 1～{max_count} 之间"
+            "组合数量必须在 {min_count}～{max_count} 之间"
         )));
     }
     let unique: HashSet<_> = categories.iter().collect();

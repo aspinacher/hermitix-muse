@@ -28,23 +28,43 @@ fn material(category: &str, name: &str) -> Material {
 
 #[test]
 fn validates_multi_category_draw_and_rejects_duplicates() {
-    assert!(validate_draw(&["character".into(), "weapon".into()], 4, 8, 20).is_ok());
-    assert!(validate_draw(&[], 1, 8, 20).is_err());
-    assert!(validate_draw(&["character".into(), "character".into()], 1, 8, 20).is_err());
-    assert!(validate_draw(&["character".into()], 0, 8, 20).is_err());
-    assert!(validate_draw(&["character".into()], 21, 8, 20).is_err());
+    assert!(validate_draw(&["character".into(), "weapon".into()], None, 4, 1, 8, 20).is_ok());
+    assert!(validate_draw(&[], None, 1, 8, 8, 20).is_err());
+    assert!(validate_draw(&["character".into(), "character".into()], None, 4, 1, 8, 20).is_err());
+    assert!(validate_draw(&["character".into()], None, 0, 1, 8, 20).is_err());
+    assert!(validate_draw(&["character".into()], None, 21, 1, 8, 20).is_err());
     assert!(
-        validate_draw(&["character".into()], 6, 8, 5).is_err(),
+        validate_draw(&["character".into()], None, 6, 8, 8, 5).is_err(),
         "轮数上限来自 bootstrap 配置"
     );
     assert!(
-        validate_draw(&["a".into(), "b".into(), "c".into()], 1, 2, 20).is_err(),
+        validate_draw(&["a".into(), "b".into(), "c".into()], None, 4, 1, 2, 20).is_err(),
         "分类数上限来自 bootstrap 配置"
     );
     assert!(
-        validate_draw(&["unknown".into()], 1, 8, 20).is_ok(),
+        validate_draw(&["unknown".into()], None, 4, 1, 8, 20).is_ok(),
         "分类合法性由服务端校验，客户端不再持有白名单"
     );
+}
+
+#[test]
+fn validates_purpose_channel_like_server() {
+    // 目的通道单独可用；与分类直传互斥（服务端三处 400 口径镜像）。
+    assert!(validate_draw(&[], Some("写作目的"), 4, 1, 8, 20).is_ok());
+    let error = validate_draw(&["character".into()], Some("写作目的"), 4, 1, 8, 20)
+        .expect_err("purpose and categories are mutually exclusive");
+    assert_eq!(
+        error.to_string(),
+        "抽卡参数无效：抽卡目的与分类选择不能同时使用：请二选一"
+    );
+    let error = validate_draw(&[], None, 4, 1, 8, 20).expect_err("neither purpose nor categories");
+    assert_eq!(error.to_string(), "抽卡参数无效：请选择抽卡分类或指定抽卡目的");
+    let error = validate_draw(&["a".into(), "b".into(), "c".into()], None, 4, 1, 2, 20)
+        .expect_err("too many categories");
+    assert_eq!(error.to_string(), "抽卡参数无效：请选择 1～2 个素材分类");
+    let error =
+        validate_draw(&["character".into()], None, 0, 2, 8, 8).expect_err("count out of range");
+    assert_eq!(error.to_string(), "抽卡参数无效：组合数量必须在 2～8 之间");
 }
 
 #[test]

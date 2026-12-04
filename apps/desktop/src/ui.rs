@@ -229,6 +229,8 @@ fn archive_value<'a>(item: &'a muse_core::Material, key: &str) -> Option<&'a str
 #[derive(Clone, Copy)]
 pub(crate) struct Limits {
     pub(crate) max_categories: u32,
+    /// 组合轮数下界（来自 draw.count.min；本地校验链 validate_draw 需要）。
+    pub(crate) min_count: u32,
     pub(crate) max_count: u32,
     /// 标签筛选数上限（V11，来自 draw.tags.max.count；0 = 服务端禁用标签筛选）。
     pub(crate) max_tags: u32,
@@ -245,7 +247,7 @@ pub(crate) struct Limits {
 }
 impl Default for Limits {
     fn default() -> Self {
-        Self { max_categories: 8, max_count: 20, max_tags: 8, page_size_default: 20, page_size_max: 200,
+        Self { max_categories: 8, min_count: 1, max_count: 20, max_tags: 8, page_size_default: 20, page_size_max: 200,
             combo_slots_max: 8, combo_slot_count_max: 8, combo_name_max: 120 }
     }
 }
@@ -3389,6 +3391,7 @@ fn apply_bootstrap(ui: &Ui, bootstrap: &Bootstrap) {
     ui.tag_filter.set_tooltip_text(Some(tag_tooltip.as_str()));
     *ui.limits.borrow_mut() = Limits {
         max_categories: bootstrap.settings.get("draw.categories.max").copied().unwrap_or(8).max(1) as u32,
+        min_count: bootstrap.settings.get("draw.count.min").copied().unwrap_or(1).max(1) as u32,
         max_count: max_count as u32,
         max_tags,
         page_size_default: bootstrap.settings.get("materials.page.size.default").copied().unwrap_or(20).clamp(1, 2000) as u32,
@@ -3478,7 +3481,17 @@ fn draw_cards_with_seed(ui: &Ui, replay: Option<DrawResponse>, force_random: boo
     }
     let categories = selected_categories(ui);
     let limits = *ui.limits.borrow();
-    if let Err(error) = validate_draw(&categories, ui.count.value() as u32, limits.max_categories, limits.max_count) {
+    // 本地校验链（S5 六参签名）：目的选中即目的通道（与分类互斥已由目的 chip 交互保证），
+    // 分类非空/上限仅约束分类直传通道；轮数区间上下界均来自 bootstrap 设置。
+    let purpose_id = ui.active_purpose_id.borrow().clone();
+    if let Err(error) = validate_draw(
+        &categories,
+        purpose_id.as_deref(),
+        ui.count.value() as u32,
+        limits.min_count,
+        limits.max_categories,
+        limits.max_count,
+    ) {
         ui.status.set_text(&error.to_string());
         append_log(ui, LogLevel::Warn, &error.to_string());
         return;

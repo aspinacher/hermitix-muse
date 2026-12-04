@@ -301,12 +301,18 @@ fn oracle_preference_vectors_replay_byte_for_byte() {
 }
 
 /// 错误 →（类型名, 文案）；类型名与 Java 夹具 `errorTypeOf` 约定一致。
+/// 后四类为 S5 目的组装/缓存口径错误——Java 夹具暂无对应向量（目的组装层由 CLI parity 冒烟守护），
+/// 此处仅保证 match 穷尽，名称沿用 Rust 变体名。
 fn error_shape(error: &OfflineError) -> (&'static str, String) {
     match error {
         OfflineError::WhitelistTooSmall { .. } => ("WhitelistTooSmall", error.to_string()),
         OfflineError::ExcludeTooSmall { .. } => ("ExcludeTooSmall", error.to_string()),
         OfflineError::PoolTooSmall { .. } => ("PoolTooSmall", error.to_string()),
         OfflineError::InvalidCount => ("InvalidCount", error.to_string()),
+        OfflineError::PurposeNoTerms { .. } => ("PurposeNoTerms", error.to_string()),
+        OfflineError::PurposeAllDisabled { .. } => ("PurposeAllDisabled", error.to_string()),
+        OfflineError::PurposeDuplicateTerm { .. } => ("PurposeDuplicateTerm", error.to_string()),
+        OfflineError::PreferenceNotApplicable { .. } => ("PreferenceNotApplicable", error.to_string()),
     }
 }
 

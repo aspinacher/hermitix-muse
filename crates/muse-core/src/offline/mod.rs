@@ -14,13 +14,15 @@
 //! - `updatedAt` 序列化走 `LocalDateTime.toString()`——秒/分钟为零时省略（`T00:00:00`→`T00`、
 //!   `T00:05:00`→`T00:05`），而 API 层恒输出完整 `HH:mm:ss`；离线侧由 API 字符串反向折叠。
 //!
-//! 覆盖范围：均匀路径与偏好链路径；不含目的通道、组合通道、联网补全与生成回退（离线无生成能力）。
+//! 覆盖范围：均匀路径、偏好链路径与目的通道池组装（S5：目的词条经池快照反查分类分组）；
+//! 不含组合通道、联网补全与生成回退（离线无生成能力）。
 
 pub mod prefs;
 
 use crate::AppliedPreference;
 use crate::Material;
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 
 /// java-random-v1 均匀路径算法标识（与服务端 `MuseService.DRAW_ALGORITHM` 一致）。
 pub const ALGORITHM: &str = "java-random-v1";
@@ -121,6 +123,14 @@ pub enum OfflineError {
     WhitelistTooSmall { filtered: usize, count: usize, names: String },
     #[error("排除偏好「{name}」剔除 {removed} 条后仅剩 {left} 条，不足 {count} 轮；请减少数量或放宽排除条件")]
     ExcludeTooSmall { name: String, removed: usize, left: usize, count: usize },
+    #[error("抽卡目的「{name}」未配置任何词条")]
+    PurposeNoTerms { name: String },
+    #[error("抽卡目的「{name}」的词条均已停用，无法抽卡")]
+    PurposeAllDisabled { name: String },
+    #[error("抽卡目的包含重复词条: {id}")]
+    PurposeDuplicateTerm { id: String },
+    #[error("偏好不存在、已停用或不适用于本次抽卡（本地缓存口径）：{ids}；如刚变更偏好，请先运行 musectl bootstrap --with-pools 刷新缓存")]
+    PreferenceNotApplicable { ids: String },
 }
 
 /// 离线均匀抽卡（`java-random-v1` 均匀路径的服务端等价实现）。
@@ -162,6 +172,64 @@ pub fn offline_uniform_select(
         groups: build_groups(&selected),
         selected,
     })
+}
+
+/// 离线目的池组装（S5）：目的词条（缓存快照顺序 = API `termIds` 顺序 = `sort_order, material_id`）
+/// 经池快照反查所属分类并分组。
+///
+/// 与服务端 `MuseService.draw` 目的通道逐字节对齐的口径：
+/// - 仅保留启用池内的词条（服务端 `liveTerms` 过滤 DISABLED 同语义；池快照即启用池）；
+/// - 分类顺序 = 各类别在词条序列中**首次出现的顺序**（服务端 `purposePool` LinkedHashMap 口径，
+///   共享随机流按此序消费——与 legacy 通道「用户传入顺序」不同源，不可排序替代）；
+/// - 空词条 / 全停用 / 重复词条分别镜像服务端 400 文案（调用方映射退出码）。
+pub fn offline_purpose_categories(
+    purpose_name: &str,
+    term_ids: &[String],
+    pools: &HashMap<String, Vec<Material>>,
+    labels: &HashMap<String, String>,
+) -> Result<Vec<OfflineCategory>, OfflineError> {
+    if term_ids.is_empty() {
+        return Err(OfflineError::PurposeNoTerms { name: purpose_name.to_string() });
+    }
+    // 反查索引：词条 ID →（分类 ID, 词条）。池快照键即 bootstrap 分类全集，命中即分类已知。
+    // 生产库词条 ID 全局唯一；病态快照（同 ID 跨池重复）固定按分类 ID 字典序取先，保证确定性。
+    let mut index: HashMap<&str, (&str, Material)> = HashMap::new();
+    let mut pool_keys: Vec<&str> = pools.keys().map(String::as_str).collect();
+    pool_keys.sort_unstable();
+    for category in pool_keys {
+        for material in &pools[category] {
+            index
+                .entry(material.id.as_str())
+                .or_insert_with(|| (category, material.clone()));
+        }
+    }
+    let mut order: Vec<&str> = Vec::new();
+    let mut grouped: HashMap<&str, Vec<Material>> = HashMap::new();
+    let mut seen: HashSet<&str> = HashSet::new();
+    for term in term_ids {
+        // 检重仅对命中词条执行（服务端对 liveTerms 去重；停用词条不参与）
+        if let Some((category, material)) = index.get(term.as_str()) {
+            if !seen.insert(term.as_str()) {
+                return Err(OfflineError::PurposeDuplicateTerm { id: term.clone() });
+            }
+            let entry = grouped.entry(*category).or_insert_with(|| {
+                order.push(category);
+                Vec::new()
+            });
+            entry.push(material.clone());
+        }
+    }
+    if grouped.is_empty() {
+        return Err(OfflineError::PurposeAllDisabled { name: purpose_name.to_string() });
+    }
+    Ok(order
+        .into_iter()
+        .map(|category| OfflineCategory {
+            id: category.to_string(),
+            label: labels.get(category).cloned().unwrap_or_else(|| category.to_string()),
+            pool: grouped.remove(category).unwrap_or_default(),
+        })
+        .collect())
 }
 
 /// 指纹输入累积：分类 ID（无分隔符）+ 每词条 13 字段逐字段 0x1F 分隔（均匀与偏好路径共用）。
@@ -424,6 +492,17 @@ mod tests {
         (0..size).map(|index| material(&format!("m{index:04}"))).collect()
     }
 
+    /// 指定分类、显式词条 ID 的池（与 pool() 的固定 ID 段互补，用于跨分类互斥 ID 夹具）。
+    fn pool_with_ids(category: &str, ids: &[&str]) -> Vec<Material> {
+        ids.iter()
+            .map(|id| {
+                let mut item = material(id);
+                item.category = category.to_string();
+                item
+            })
+            .collect()
+    }
+
     #[test]
     fn java_random_next_int_matches_jvm_golden_sequences() {
         // 黄金序列由本机 JDK 25 实跑 java.util.Random 生成（GoldenRandom.java）。
@@ -607,4 +686,70 @@ fn server_updated_at_collapses_zero_seconds_like_local_date_time() {
     assert_eq!(server_updated_at(Some("2026-01-01T00:00:00.500")), "2026-01-01T00:00:00.500");
     assert_eq!(server_updated_at(Some("2026-01-01T00:00")), "2026-01-01T00:00");
 }
+
+    fn labels_map() -> HashMap<String, String> {
+        HashMap::from([
+            ("character".to_string(), "人物".to_string()),
+            ("weapon".to_string(), "兵器".to_string()),
+        ])
+    }
+
+    #[test]
+    fn offline_purpose_categories_group_by_first_appearance() {
+        // 分类顺序 = 词条序列首现顺序（服务端 purposePool LinkedHashMap 口径；共享随机流按此序消费）。
+        let pools: HashMap<String, Vec<Material>> = HashMap::from([
+            (
+                "character".to_string(),
+                pool_with_ids("character", &["m0000", "m0001", "m0004", "m0005"]),
+            ),
+            ("weapon".to_string(), pool_with_ids("weapon", &["m0002", "m0003", "m0006"])),
+        ]);
+        let terms: Vec<String> =
+            ["m0002", "m0001", "m0003", "m0000"].iter().map(|id| (*id).to_string()).collect();
+        let categories =
+            offline_purpose_categories("冒烟目的", &terms, &pools, &labels_map()).expect("assembly");
+        let ids: Vec<&str> = categories.iter().map(|category| category.id.as_str()).collect();
+        assert_eq!(ids, vec!["weapon", "character"], "weapon 词条先出现");
+        assert_eq!(
+            categories[0].pool.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(),
+            vec!["m0002", "m0003"]
+        );
+        assert_eq!(
+            categories[1].pool.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(),
+            vec!["m0001", "m0000"]
+        );
+        assert_eq!(categories[0].label, "兵器", "label 取自分类标签");
+    }
+
+    #[test]
+    fn offline_purpose_categories_mirrors_server_error_paths() {
+        let pools: HashMap<String, Vec<Material>> =
+            HashMap::from([("character".to_string(), pool(3))]);
+        // 未配置词条 / 全过滤（停用或已删）/ 重复词条（仅命中才检重，服务端 liveTerms 去重口径）。
+        let error = offline_purpose_categories("空目的", &[], &pools, &labels_map())
+            .expect_err("no terms must fail");
+        assert_eq!(error, OfflineError::PurposeNoTerms { name: "空目的".to_string() });
+        let error = offline_purpose_categories(
+            "停用目的",
+            &["gone-1".to_string(), "gone-2".to_string()],
+            &pools,
+            &labels_map(),
+        )
+        .expect_err("all disabled must fail");
+        assert_eq!(error, OfflineError::PurposeAllDisabled { name: "停用目的".to_string() });
+        let error = offline_purpose_categories(
+            "重复目的",
+            &["m0000".to_string(), "m0000".to_string()],
+            &pools,
+            &labels_map(),
+        )
+        .expect_err("duplicate term must fail");
+        assert_eq!(error, OfflineError::PurposeDuplicateTerm { id: "m0000".to_string() });
+        // 被过滤的重复 ID 不触发检重（服务端同序：先过滤 DISABLED 再去重）。
+        let terms = vec!["gone".to_string(), "gone".to_string(), "m0001".to_string()];
+        let categories =
+            offline_purpose_categories("半停用目的", &terms, &pools, &labels_map()).expect("assembly");
+        assert_eq!(categories.len(), 1);
+        assert_eq!(categories[0].pool.len(), 1);
+    }
 }

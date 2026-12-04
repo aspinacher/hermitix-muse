@@ -3,8 +3,9 @@
 //! `MuseService.preferenceAwareFingerprint` 逐字节对齐（oracle 守护见
 //! `evals/preference-draw-vectors.json`）。
 //!
-//! 移植口径（服务端 `MuseService.draw` legacy 通道）：
-//! 1. 偏好装载：缺省 = 该目的（CLI 无目的通道 ⇒ 全局 `*`）全部启用偏好；显式 ID 收窄（CLI 侧校验）；
+//! 移植口径（服务端 `MuseService.draw` 通道族）：
+//! 1. 偏好装载：缺省 = 本次抽卡目的（legacy 通道即全局 `*`；目的通道 = 该目的桶 + 全局桶）
+//!    的全部启用偏好；显式 ID 收窄（适用性按 `applicableTo` 本地镜像，不满足显式报错）；
 //! 2. 链排序 `chainFor`：分类级 > 全局级；同级 priority 降序、createdAt 升序（时序）、id 字典序；
 //! 3. 池变换四阶段：白名单定 membership（intersect 先交、再与 union 求并）→ 生成回退（离线无此能力，
 //!    由调用方对池不足显式报错）→ 排除剔除 → 权重叠乘钳制；全部权重相等 ⇒ 回落均匀快路径（零退化）；
@@ -167,6 +168,58 @@ pub fn global_enabled_default(rows: &[PreferenceRow]) -> Vec<PreferenceRow> {
         .filter(|row| row.enabled && row.purpose_id == "*")
         .cloned()
         .collect()
+}
+
+/// 偏好装载默认集合（服务端 `listEnabledForDraw(owner, purposeId)` 等价，S5 目的通道）：
+/// 启用 + 目的桶（该目的自身）或全局桶（服务端 SQL `purpose_id IN (purposeId, '*')`）。
+pub fn purpose_enabled_default(rows: &[PreferenceRow], purpose_id: &str) -> Vec<PreferenceRow> {
+    rows.iter()
+        .filter(|row| row.enabled && (row.purpose_id == "*" || &row.purpose_id == purpose_id))
+        .cloned()
+        .collect()
+}
+
+/// 偏好装载收窄（S5，CLI 离线通道单一真源；替代 CLI 私有实现）：
+/// - 缺省（`requested` 空）：`purpose_id` 有值走目的桶+全局桶（服务端目的通道口径），
+///   否则全局桶（legacy 通道口径，服务端 `drawPurpose = '*'`）；
+/// - 显式 ID：须在缓存行内、启用且适用本次抽卡（服务端 `applicableTo`：
+///   偏好 `purpose_id == '*'` 或等于本次 `purpose_id`；legacy 通道仅全局桶适用）；
+/// - 不满足 → [`OfflineError::PreferenceNotApplicable`]（本地缓存口径，与服务端 400
+///   「偏好不存在、已停用或不适用于本次抽卡」弱镜像：缓存刷新后同参可能成立，调用方显式分叉）。
+pub fn narrow_preferences(
+    rows: &[PreferenceRow],
+    requested: &[String],
+    purpose_id: Option<&str>,
+) -> Result<Vec<PreferenceRow>, OfflineError> {
+    if requested.is_empty() {
+        return Ok(match purpose_id {
+            Some(purpose) => purpose_enabled_default(rows, purpose),
+            None => global_enabled_default(rows),
+        });
+    }
+    let mut selected: Vec<PreferenceRow> = Vec::new();
+    let mut missing: Vec<String> = Vec::new();
+    for id in requested {
+        match rows.iter().find(|row| &row.id == id) {
+            Some(row) if row.enabled && applicable_offline(row, purpose_id) => {
+                selected.push(row.clone())
+            }
+            _ => missing.push(id.clone()),
+        }
+    }
+    if !missing.is_empty() {
+        return Err(OfflineError::PreferenceNotApplicable { ids: missing.join(", ") });
+    }
+    Ok(selected)
+}
+
+/// 本地缓存口径的适用性（服务端 `applicableTo` 移植）：全局桶恒适用；
+/// 目的桶偏好仅当本次抽卡走同一目的通道时适用（legacy 通道不适用）。
+fn applicable_offline(row: &PreferenceRow, purpose_id: Option<&str>) -> bool {
+    if row.purpose_id == "*" {
+        return true;
+    }
+    purpose_id.is_some_and(|purpose| row.purpose_id == purpose)
 }
 
 /// 库行 → 解析定义（服务端 `parsePreference` 移植）：权重倍率按当前设置钳制；
@@ -1127,5 +1180,75 @@ mod tests {
         assert_eq!(loaded.decay, 0.5);
         assert_eq!(loaded.cap, 3.0);
         assert_eq!(loaded.priority, 7);
+    }
+
+    fn ids(rows: Vec<PreferenceRow>) -> Vec<String> {
+        rows.into_iter().map(|row| row.id).collect()
+    }
+
+    #[test]
+    fn narrow_preferences_default_scopes_like_server() {
+        let mut global = base_pref("g1", "whitelist", "global");
+        global.purpose_id = "*".to_string();
+        let global_disabled = base_pref("g2", "exclude", "global");
+        let mut purpose_pref = base_pref("p1", "weight", "global");
+        purpose_pref.purpose_id = "purpose-1".to_string();
+        let mut other_pref = base_pref("o1", "weight", "global");
+        other_pref.purpose_id = "purpose-2".to_string();
+        let rows = vec![
+            row(&global),
+            {
+                let mut disabled = row(&global_disabled);
+                disabled.enabled = false;
+                disabled
+            },
+            row(&purpose_pref),
+            row(&other_pref),
+        ];
+        // legacy 通道默认 = 仅启用全局桶（服务端 drawPurpose='*'）。
+        assert_eq!(ids(narrow_preferences(&rows, &[], None).unwrap()), vec!["g1".to_string()]);
+        // 目的通道默认 = 启用 +（该目的桶 or 全局桶）（服务端 purpose_id IN (purposeId, '*')）。
+        assert_eq!(
+            ids(narrow_preferences(&rows, &[], Some("purpose-1")).unwrap()),
+            vec!["g1".to_string(), "p1".to_string()]
+        );
+    }
+
+    #[test]
+    fn narrow_preferences_explicit_ids_check_applicability() {
+        let global = base_pref("g1", "whitelist", "global");
+        let mut purpose_pref = base_pref("p1", "weight", "global");
+        purpose_pref.purpose_id = "purpose-1".to_string();
+        let rows = vec![
+            row(&global),
+            {
+                let mut disabled = row(&base_pref("d1", "exclude", "global"));
+                disabled.enabled = false;
+                disabled
+            },
+            row(&purpose_pref),
+        ];
+        // 全局桶偏好对目的通道适用；目的桶偏好仅对同一目的通道适用。
+        assert_eq!(
+            ids(narrow_preferences(&rows, &["g1".to_string()], Some("purpose-1")).unwrap()),
+            vec!["g1".to_string()]
+        );
+        assert_eq!(
+            ids(narrow_preferences(&rows, &["p1".to_string()], Some("purpose-1")).unwrap()),
+            vec!["p1".to_string()]
+        );
+        // 异目的 / legacy 通道适用目的桶偏好 / 停用 / 不存在 → 本地缓存口径报错（调用方 exit 2 分叉）。
+        for (requested, purpose) in [
+            (vec!["p1".to_string()], Some("purpose-2")),
+            (vec!["p1".to_string()], None),
+            (vec!["d1".to_string()], None),
+            (vec!["nope".to_string()], Some("purpose-1")),
+        ] {
+            let error = narrow_preferences(&rows, &requested, purpose).unwrap_err();
+            assert!(
+                matches!(error, OfflineError::PreferenceNotApplicable { .. }),
+                "{requested:?}/{purpose:?} 应报 PreferenceNotApplicable，实际 {error:?}"
+            );
+        }
     }
 }
