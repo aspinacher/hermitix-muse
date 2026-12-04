@@ -1,5 +1,5 @@
 use muse_core::{
-    Bootstrap, Category, Combo, ComboInput, DeleteResponse, DrawRequest, DrawResponse,
+    Bootstrap, Category, Combo, ComboInput, DeleteResponse, DrawRequest, DrawResponse, Health,
     HistoryPatch, Material, MaterialExport, MaterialImportPayload, MaterialImportResult,
     MaterialInput, MaterialPage, Preference, PreferenceInput, Project, ProjectInput, Purpose,
     PurposeInput, RefreshRequest, RefreshResponse, Tag, TagInput,
@@ -19,7 +19,12 @@ pub enum MuseClientError {
     #[error("响应解析失败：{0}")]
     Json(#[from] serde_json::Error),
     #[error("服务返回错误（{code}）：{message}")]
-    Api { code: i64, message: String },
+    Api {
+        code: i64,
+        message: String,
+        /// 服务端 traceId（诊断关联键）；非信封错误或缺失时为 None。
+        trace_id: Option<String>,
+    },
 }
 
 #[derive(Clone)]
@@ -48,6 +53,10 @@ impl MuseClient {
 
     pub fn categories(&self) -> Result<Vec<Category>, MuseClientError> {
         self.get("/api/muse/categories")
+    }
+    /// 健康检查（契约 HealthEnvelope）：data.status=UP 为在线；连接失败由调用方按错误类型映射退出码。
+    pub fn health(&self) -> Result<Health, MuseClientError> {
+        self.get("/health")
     }
     /// 启动元数据：数据库分类列表 + 全部业务配置（键 → 当前值）。
     pub fn bootstrap(&self) -> Result<Bootstrap, MuseClientError> {
@@ -88,6 +97,13 @@ impl MuseClient {
     }
     pub fn draw(&self, request: &DrawRequest) -> Result<DrawResponse, MuseClientError> {
         self.post("/api/muse/draws", request)
+    }
+    /// 抽卡 + 信封元数据（traceId）：CLI json 输出需要完整信封（code/message/traceId）时用。
+    pub fn draw_with_trace(
+        &self,
+        request: &DrawRequest,
+    ) -> Result<(DrawResponse, Option<String>), MuseClientError> {
+        self.post_envelope("/api/muse/draws", request).map(|meta| (meta.data, meta.trace_id))
     }
     /// 当前用户的项目（抽卡目的的唯一归属）。
     pub fn projects(&self) -> Result<Vec<Project>, MuseClientError> {
@@ -282,6 +298,14 @@ impl MuseClient {
     ) -> Result<T, MuseClientError> {
         self.send(self.http.request(Method::POST, self.url(path)), Some(body))
     }
+    /// 与 post 相同，但保留信封元数据（traceId）；CLI 完整信封输出用。
+    fn post_envelope<T: DeserializeOwned, B: Serialize>(
+        &self,
+        path: &str,
+        body: &B,
+    ) -> Result<EnvelopeData<T>, MuseClientError> {
+        self.send_envelope(self.http.request(Method::POST, self.url(path)), Some(body))
+    }
     fn post_empty<T: DeserializeOwned>(&self, path: &str) -> Result<T, MuseClientError> {
         self.send(self.http.request(Method::POST, self.url(path)), None::<&()>)
     }
@@ -310,6 +334,14 @@ impl MuseClient {
         builder: RequestBuilder,
         body: Option<&B>,
     ) -> Result<T, MuseClientError> {
+        self.send_envelope(builder, body).map(|meta| meta.data)
+    }
+
+    fn send_envelope<T: DeserializeOwned, B: Serialize>(
+        &self,
+        builder: RequestBuilder,
+        body: Option<&B>,
+    ) -> Result<EnvelopeData<T>, MuseClientError> {
         let builder = builder.header(
             reqwest::header::AUTHORIZATION,
             format!("Bearer {}", self.token),
@@ -321,25 +353,29 @@ impl MuseClient {
         let response = builder.send()?;
         let status = response.status();
         let bytes = response.bytes()?;
-        self.decode(status, &bytes)
+        self.decode_envelope(status, &bytes)
     }
-    fn decode<T: DeserializeOwned>(
+    fn decode_envelope<T: DeserializeOwned>(
         &self,
         status: StatusCode,
         bytes: &[u8],
-    ) -> Result<T, MuseClientError> {
+    ) -> Result<EnvelopeData<T>, MuseClientError> {
         match serde_json::from_slice::<Envelope<T>>(bytes) {
             Ok(parsed) => {
+                let trace_id = parsed.trace_id;
                 if !status.is_success() || parsed.code != 0 {
                     return Err(MuseClientError::Api {
                         code: parsed.code,
                         message: parsed.message,
+                        trace_id,
                     });
                 }
-                parsed.data.ok_or_else(|| MuseClientError::Api {
+                let data = parsed.data.ok_or_else(|| MuseClientError::Api {
                     code: -1,
                     message: "响应缺少 data".into(),
-                })
+                    trace_id: trace_id.clone(),
+                })?;
+                Ok(EnvelopeData { data, trace_id })
             }
             Err(failure) => {
                 // 非 2xx 且响应体不是标准信封（如代理/网关错误页）时，用 HTTP 状态给出可读错误，而非解析报错
@@ -352,6 +388,7 @@ impl MuseClient {
                             "服务返回异常（HTTP {}），响应体无法按协议解析",
                             status.as_u16()
                         ),
+                        trace_id: None,
                     })
                 }
             }
@@ -367,6 +404,14 @@ struct Envelope<T> {
     code: i64,
     message: String,
     data: Option<T>,
+    #[serde(rename = "traceId", default)]
+    trace_id: Option<String>,
+}
+
+/// 信封解析产物：业务数据 + traceId（诊断关联键，契约 Envelope 必填字段）。
+struct EnvelopeData<T> {
+    data: T,
+    trace_id: Option<String>,
 }
 
 fn url_component(value: &str) -> String {
@@ -475,6 +520,40 @@ mod tests {
     }
 
     #[test]
+    fn draw_with_trace_returns_data_and_trace_id() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buffer = vec![0_u8; 8192];
+            let size = stream.read(&mut buffer).unwrap();
+            let request = String::from_utf8_lossy(&buffer[..size]);
+            assert!(request.contains("\"seed\":42"));
+            let body = r#"{"code":0,"message":"ok","data":{"id":"d1","groups":[],"format":"json","content":"{}","warnings":[],"createdAt":null,"seed":42},"traceId":"trace-draw-1"}"#;
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
+        });
+        let client = MuseClient::new(format!("http://127.0.0.1:{port}"), "token").unwrap();
+        let (response, trace_id) = client
+            .draw_with_trace(&DrawRequest {
+                categories: vec!["character".into()],
+                tags: Vec::new(),
+                count: 1,
+                format: OutputFormat::Json,
+                online: false,
+                query: None,
+                seed: Some(42),
+                purpose_id: None,
+                preference_ids: None,
+                combo_id: None,
+            })
+            .unwrap();
+        assert_eq!(response.id, "d1");
+        assert_eq!(response.seed, 42);
+        assert_eq!(trace_id.as_deref(), Some("trace-draw-1"));
+        handle.join().unwrap();
+    }
+
+    #[test]
     fn maps_error_envelope_to_api_error() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -490,9 +569,14 @@ mod tests {
         let client = MuseClient::new(format!("http://127.0.0.1:{port}"), "bad-token").unwrap();
         let error = client.categories().unwrap_err();
         match error {
-            MuseClientError::Api { code, message } => {
+            MuseClientError::Api {
+                code,
+                message,
+                trace_id,
+            } => {
                 assert_eq!(code, 401);
                 assert!(message.contains("Bearer Token"));
+                assert_eq!(trace_id.as_deref(), Some("t1"));
             }
             other => panic!("expected Api error, got {other:?}"),
         }
@@ -513,9 +597,14 @@ mod tests {
         let client = MuseClient::new(format!("http://127.0.0.1:{port}"), "token").unwrap();
         let error = client.categories().unwrap_err();
         match error {
-            MuseClientError::Api { code, message } => {
+            MuseClientError::Api {
+                code,
+                message,
+                trace_id,
+            } => {
                 assert_eq!(code, 502);
                 assert!(message.contains("502"));
+                assert_eq!(trace_id, None);
             }
             other => panic!("expected Api error, got {other:?}"),
         }

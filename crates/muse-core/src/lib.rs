@@ -2,6 +2,14 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::collections::HashSet;
 
+/// 服务健康检查（契约 HealthEnvelope.data）：CLI/UI/脚本统一探测入口。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Health {
+    pub status: String,
+    pub service: String,
+}
+
 /// 分类与业务配置全部来自服务端 /api/muse/bootstrap（数据库 muse_category / muse_setting /
 /// muse_category_field），客户端不再持有固定分类常量、标签映射、档案字段清单和业务上限。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

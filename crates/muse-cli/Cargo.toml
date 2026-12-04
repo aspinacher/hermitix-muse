@@ -1,0 +1,17 @@
+[package]
+name = "muse-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "musectl: Hermitix Muse 命令行入口（健康检查/元数据/抽卡/profile 管理）"
+
+[[bin]]
+name = "musectl"
+path = "src/main.rs"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+muse-core.workspace = true
+muse-client.workspace = true
+clap = { version = "4", features = ["derive", "env"] }
