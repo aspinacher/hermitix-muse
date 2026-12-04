@@ -1,8 +1,8 @@
 //! 输出层：human 本地表格渲染 / markdown·text 透传服务端渲染 / json 完整信封 + --explain。
 
 use muse_core::{
-    offline::OfflineDraw, DeleteResponse, DrawGroup, DrawResponse, Material, MaterialPage,
-    OutputFormat, RefreshResponse,
+    offline::OfflineDraw, AppliedPreference, DeleteResponse, DrawGroup, DrawResponse, Material,
+    MaterialPage, OutputFormat, RefreshResponse,
 };
 use serde::Serialize;
 use std::collections::HashMap;
@@ -68,11 +68,20 @@ pub fn render_draw(
     format: CliFormat,
     labels: &HashMap<String, String>,
     explain: bool,
+    preference_ids: &[String],
 ) -> String {
     let mut out = match format {
         CliFormat::Human => {
             let body = render_human(&response.groups, labels);
-            format!("抽卡结果（种子 {}，算法 {}）\n{}", response.seed, response.algorithm, body)
+            let mut head = format!("抽卡结果（种子 {}，算法 {}）\n", response.seed, response.algorithm);
+            if !response.applied_preferences.is_empty() {
+                head.push_str(&format!(
+                    "生效偏好：{}\n",
+                    applied_preferences_line(&response.applied_preferences)
+                ));
+            }
+            head.push_str(&body);
+            head
         }
         // markdown/text：服务端渲染文本逐字节透传（与服务端/UI 复制内容一致）
         CliFormat::Markdown | CliFormat::Text => response.content.clone(),
@@ -87,14 +96,14 @@ pub fn render_draw(
             response.catalog_fingerprint,
             response.seed,
             response.algorithm,
-            reproduce_command(response)
+            reproduce_command(response, preference_ids)
         ));
     }
     out
 }
 
 /// 复现命令（--explain）：按本次抽卡实际通道组出等价 musectl 命令（种子已给定即幂等）。
-fn reproduce_command(response: &DrawResponse) -> String {
+fn reproduce_command(response: &DrawResponse, preference_ids: &[String]) -> String {
     let mut categories: Vec<String> = Vec::new();
     for group in &response.groups {
         for item in &group.items {
@@ -117,6 +126,9 @@ fn reproduce_command(response: &DrawResponse) -> String {
         response.seed,
         format_name(response.format)
     ));
+    if !preference_ids.is_empty() {
+        command.push_str(&format!(" --preference {}", preference_ids.join(",")));
+    }
     command
 }
 
@@ -290,8 +302,9 @@ pub fn render_envelope<T: Serialize>(data: &T, trace_id: Option<&str>) -> String
     .unwrap_or_default()
 }
 
-/// 离线抽卡 human 渲染（S3）：头部显式标注 source: local（与服务端结果分开归因，设计 §4.2 前置 3）；
-/// 次行给出本地池快照拉取时间（审计：离线结果基于该时刻的启用池，新鲜度以服务端为准）。
+/// 离线抽卡 human 渲染（S3/S4）：头部显式标注 source: local（与服务端结果分开归因，设计 §4.2 前置 3）；
+/// 次行给出本地池快照拉取时间（审计：离线结果基于该时刻的启用池，新鲜度以服务端为准）；
+/// 算法取实际路径（java-random-v1 均匀 / java-random-w1 加权，oracle 双夹具守护），偏好行内联展示。
 pub fn render_draw_offline(
     draw: &OfflineDraw,
     labels: &HashMap<String, String>,
@@ -299,13 +312,24 @@ pub fn render_draw_offline(
     seed: i64,
     explain: bool,
     pool_fetched_at: u64,
+    preference_ids: &[String],
+    preference_fetched_at: u64,
 ) -> String {
     let mut out = format!(
-        "抽卡结果（离线 source: local · 种子 {} · 算法 {}）\n池快照拉取于 {}（离线数据新鲜度以服务端为准）\n",
-        seed,
-        muse_core::offline::ALGORITHM,
-        format_epoch_utc(pool_fetched_at)
+        "抽卡结果（离线 source: local · 种子 {} · 算法 {}）\n",
+        seed, draw.algorithm
     );
+    if !draw.applied.is_empty() {
+        out.push_str(&format!(
+            "生效偏好：{}\n",
+            applied_preferences_line(&draw.applied)
+        ));
+    }
+    out.push_str(&format!(
+        "池快照拉取于 {}（离线数据新鲜度以服务端为准）\n偏好快照拉取于 {}（生效偏好链以该时刻配置为准）\n",
+        format_epoch_utc(pool_fetched_at),
+        format_epoch_utc(preference_fetched_at)
+    ));
     for group in &draw.groups {
         out.push_str(&format!("── 组合 {} ──\n", group.index));
         for item in &group.items {
@@ -329,21 +353,38 @@ pub fn render_draw_offline(
             "── 复现信息 ──\ncatalogFingerprint: {}\n种子: {}\n算法: {}\n来源: local（离线指纹由本地公式计算，与服务端结果分开归因）\n复现命令: {}\n",
             draw.fingerprint,
             seed,
-            muse_core::offline::ALGORITHM,
-            offline_reproduce_command(categories, rounds, seed)
+            draw.algorithm,
+            offline_reproduce_command(categories, rounds, seed, preference_ids)
         ));
     }
     out
 }
 
-/// 离线抽卡本地 json（S3）：与服务端信封结构区分——`source: local` 常驻、无 traceId、
+/// 生效偏好单行摘要：id（name · mode · effect · 命中 N），按服务端 applied 展开顺序（分类槽位 × 链序）。
+pub fn applied_preferences_line(applied: &[AppliedPreference]) -> String {
+    applied
+        .iter()
+        .map(|record| {
+            format!(
+                "{}（{} · {} · {} · 命中 {}）",
+                record.id, record.name, record.mode, record.effect, record.matched_count
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("；")
+}
+
+/// 离线抽卡本地 json（S3/S4）：与服务端信封结构区分——`source: local` 常驻、无 traceId、
 /// 无服务端渲染文本（human 才有的内容）；字段 camelCase 与服务端响应对齐（指纹可交叉核对）。
 /// poolSnapshotAt/AtEpoch：本地池快照拉取时间（ISO UTC + epoch 秒），供脚本核对数据新鲜度。
+/// algorithm 为实际路径标识；appliedPreferences 为本次生效偏好（服务端 DrawResponse 同字段）。
 pub fn render_draw_offline_json(
     draw: &OfflineDraw,
     categories: &[String],
     seed: i64,
     pool_fetched_at: u64,
+    preference_ids: &[String],
+    preference_fetched_at: u64,
 ) -> String {
     let groups: Vec<serde_json::Value> = draw
         .groups
@@ -361,27 +402,46 @@ pub fn render_draw_offline_json(
             })
         })
         .collect();
-    serde_json::to_string_pretty(&serde_json::json!({
+    let mut payload = serde_json::json!({
         "source": "local",
-        "algorithm": muse_core::offline::ALGORITHM,
+        "algorithm": draw.algorithm,
         "seed": seed,
         "categories": categories,
         "groups": groups,
         "poolSnapshotAt": format_epoch_utc(pool_fetched_at),
         "poolSnapshotAtEpoch": pool_fetched_at,
+        "preferenceSnapshotAt": format_epoch_utc(preference_fetched_at),
+        "preferenceSnapshotAtEpoch": preference_fetched_at,
         "catalogFingerprint": draw.fingerprint,
-    }))
-    .unwrap_or_default()
+        "appliedPreferences": draw.applied,
+        "reproduceCommand": offline_reproduce_command(categories, draw.groups.len().max(1), seed, preference_ids),
+    });
+    // 无偏好时不输出空数组字段（与服务端 DrawResponse「无偏好为空」的可省语义对齐，
+    // 同时避免旧脚本把缺省误判为显式清空）。
+    if draw.applied.is_empty() {
+        payload.as_object_mut().map(|object| object.remove("appliedPreferences"));
+    }
+    serde_json::to_string_pretty(&payload).unwrap_or_default()
 }
 
-/// 离线复现命令（--explain）：与远程 reproduce_command 对齐的离线等价命令（轮数取实际组数）。
-fn offline_reproduce_command(categories: &[String], rounds: usize, seed: i64) -> String {
-    format!(
+/// 离线复现命令（--explain / json 复现）：与远程 reproduce_command 对齐的离线等价命令
+/// （轮数取实际组数；显式偏好 ID 原样回显，保证同参可复现）。
+fn offline_reproduce_command(
+    categories: &[String],
+    rounds: usize,
+    seed: i64,
+    preference_ids: &[String],
+) -> String {
+    let mut command = format!(
         "musectl draw --offline -c {} -r {} --seed {} --format human",
         categories.join(","),
         rounds,
         seed
-    )
+    );
+    if !preference_ids.is_empty() {
+        command.push_str(&format!(" --preference {}", preference_ids.join(",")));
+    }
+    command
 }
 
 /// 服务端渲染格式（请求 format 字段；human 映射 markdown——服务端无 human，文本源取 markdown）。
@@ -460,8 +520,14 @@ mod tests {
             combo_id: None,
             combo_snapshot: None,
         };
-        assert_eq!(render_draw(&response, CliFormat::Markdown, &labels(), false), "# 服务端渲染");
-        assert_eq!(render_draw(&response, CliFormat::Text, &labels(), false), "# 服务端渲染");
+        assert_eq!(
+            render_draw(&response, CliFormat::Markdown, &labels(), false, &[]),
+            "# 服务端渲染"
+        );
+        assert_eq!(
+            render_draw(&response, CliFormat::Text, &labels(), false, &[]),
+            "# 服务端渲染"
+        );
     }
 
     #[test]
@@ -485,10 +551,59 @@ mod tests {
             combo_id: None,
             combo_snapshot: None,
         };
-        let text = render_draw(&response, CliFormat::Human, &labels(), true);
+        let text = render_draw(&response, CliFormat::Human, &labels(), true, &[]);
         assert!(text.contains("catalogFingerprint: fp-1"));
         assert!(text.contains("种子: 7"));
         assert!(text.contains("提示：提示A"));
+    }
+
+    #[test]
+    fn explain_reproduce_command_carries_explicit_preferences() {
+        let response = DrawResponse {
+            id: "d1".into(),
+            groups: vec![group()],
+            format: OutputFormat::Text,
+            content: String::new(),
+            warnings: Vec::new(),
+            created_at: None,
+            seed: 7,
+            favorite: false,
+            note: None,
+            algorithm: "java-random-w1".into(),
+            catalog_fingerprint: "fp-1".into(),
+            purpose_id: None,
+            purpose_snapshot: None,
+            applied_preferences: vec![AppliedPreference {
+                id: "p1".into(),
+                name: "热度".into(),
+                mode: "weight".into(),
+                scope: "global".into(),
+                category: "fictional-character".into(),
+                effect: "applied".into(),
+                matched_count: 1,
+            }],
+            pref_snapshot: None,
+            combo_id: None,
+            combo_snapshot: None,
+        };
+        let with_prefs = render_draw(
+            &response,
+            CliFormat::Human,
+            &labels(),
+            true,
+            &["p1".to_string(), "p2".to_string()],
+        );
+        assert!(
+            with_prefs.contains("musectl draw -c fictional-character -r 1 --seed 7 --format text --preference p1,p2"),
+            "复现命令须带回显请求内的显式偏好 ID"
+        );
+        assert!(with_prefs.contains("生效偏好：p1（热度 · weight · applied · 命中 1）"));
+        let without_prefs = render_draw(&response, CliFormat::Human, &labels(), true, &[]);
+        assert!(
+            !without_prefs.contains("--preference"),
+            "未显式指定偏好时复现命令不得出现 --preference（缺省装载语义不可被固化为显式集合）"
+        );
+        assert!(without_prefs.contains("生效偏好：p1"), "默认装载的生效偏好仍须展示");
     }
 
     #[test]
@@ -611,7 +726,7 @@ mod tests {
     #[test]
     fn explain_appends_reproduce_command_with_categories_and_seed() {
         let response = draw_history("d1", 99, false, None);
-        let text = render_draw(&response, CliFormat::Human, &labels(), true);
+        let text = render_draw(&response, CliFormat::Human, &labels(), true, &[]);
         assert!(text.contains("复现命令: musectl draw -c fictional-character -r 1 --seed 99 --format text"));
     }
 
@@ -623,6 +738,35 @@ mod tests {
                 OfflineGroup { index: 2, items: vec![group().items[0].clone()] },
             ],
             fingerprint: "fp-offline".to_string(),
+            algorithm: "java-random-v1".to_string(),
+            applied: Vec::new(),
+        }
+    }
+
+    /// 加权路径 + 两条生效偏好的离线结果（S4 渲染 parity 夹具）。
+    fn offline_weighted_draw() -> OfflineDraw {
+        OfflineDraw {
+            applied: vec![
+                AppliedPreference {
+                    id: "m-cat".into(),
+                    name: "权重-分类级".into(),
+                    mode: "weight".into(),
+                    scope: "category".into(),
+                    category: "fictional-character".into(),
+                    effect: "applied".into(),
+                    matched_count: 5,
+                },
+                AppliedPreference {
+                    id: "m-hot".into(),
+                    name: "热度".into(),
+                    mode: "weight".into(),
+                    scope: "global".into(),
+                    category: "fictional-character".into(),
+                    effect: "no-op".into(),
+                    matched_count: 5,
+                },
+            ],
+            ..offline_draw()
         }
     }
 
@@ -635,6 +779,8 @@ mod tests {
             77,
             true,
             1_767_225_600,
+            &[],
+            1_767_225_600,
         );
         assert!(text.contains("离线 source: local"), "头部必须显式标注本地来源");
         assert!(text.contains("种子 77"));
@@ -642,6 +788,7 @@ mod tests {
         assert!(text.contains("catalogFingerprint: fp-offline"));
         assert!(text.contains("来源: local"));
         assert!(text.contains("池快照拉取于 2026-01-01T00:00:00Z"));
+        assert!(text.contains("偏好快照拉取于 2026-01-01T00:00:00Z"));
         assert!(text.contains("musectl draw --offline -c fictional-character -r 2 --seed 77 --format human"));
     }
 
@@ -652,6 +799,8 @@ mod tests {
             &["fictional-character".to_string()],
             77,
             1_767_225_600,
+            &[],
+            1_767_225_600,
         );
         let parsed: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(parsed["source"], "local");
@@ -660,10 +809,69 @@ mod tests {
         assert_eq!(parsed["catalogFingerprint"], "fp-offline");
         assert_eq!(parsed["poolSnapshotAt"], "2026-01-01T00:00:00Z");
         assert_eq!(parsed["poolSnapshotAtEpoch"], 1_767_225_600);
+        assert_eq!(parsed["preferenceSnapshotAt"], "2026-01-01T00:00:00Z");
         assert_eq!(parsed["groups"][0]["index"], 1);
         assert_eq!(parsed["groups"][0]["items"][0]["id"], "m1");
         assert_eq!(parsed["groups"][0]["items"][0]["name"], "宋拾遗");
         assert!(parsed.get("traceId").is_none(), "离线结果无服务端 traceId");
+        assert!(
+            parsed.get("appliedPreferences").is_none(),
+            "无偏好的离线 json 不输出空 appliedPreferences（可省语义）"
+        );
+        assert!(parsed.get("reproduceCommand").is_some(), "离线 json 常驻复现命令");
+    }
+
+    #[test]
+    fn offline_human_renders_weighted_algorithm_and_applied_preferences() {
+        let draw = OfflineDraw {
+            algorithm: "java-random-w1".to_string(),
+            ..offline_weighted_draw()
+        };
+        let text = render_draw_offline(
+            &draw,
+            &labels(),
+            &["fictional-character".to_string()],
+            77,
+            true,
+            1_767_225_600,
+            &["m-cat".to_string(), "m-hot".to_string()],
+            1_767_225_600,
+        );
+        assert!(text.contains("算法 java-random-w1"), "算法必须取实际路径标识");
+        assert!(
+            text.contains("生效偏好：m-cat（权重-分类级 · weight · applied · 命中 5）；m-hot（热度 · weight · no-op · 命中 5）"),
+            "生效偏好须内联展示（id·name·mode·effect·命中数）"
+        );
+        assert!(
+            text.contains("musectl draw --offline -c fictional-character -r 2 --seed 77 --format human --preference m-cat,m-hot"),
+            "复现命令须带回显 --preference"
+        );
+        assert!(text.contains("算法: java-random-w1"));
+    }
+
+    #[test]
+    fn offline_json_carries_weighted_algorithm_and_applied_preferences() {
+        let draw = OfflineDraw {
+            algorithm: "java-random-w1".to_string(),
+            ..offline_weighted_draw()
+        };
+        let text = render_draw_offline_json(
+            &draw,
+            &["fictional-character".to_string()],
+            77,
+            1_767_225_600,
+            &["m-hot".to_string()],
+            1_767_225_600,
+        );
+        let parsed: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(parsed["algorithm"], "java-random-w1");
+        let applied = parsed["appliedPreferences"].as_array().expect("appliedPreferences 数组");
+        assert_eq!(applied.len(), 2);
+        assert_eq!(applied[0]["id"], "m-cat");
+        assert_eq!(applied[0]["effect"], "applied");
+        assert_eq!(applied[0]["matchedCount"], 5);
+        assert_eq!(applied[1]["effect"], "no-op");
+        assert_eq!(parsed["reproduceCommand"], "musectl draw --offline -c fictional-character -r 2 --seed 77 --format human --preference m-hot");
     }
 
     #[test]

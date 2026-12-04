@@ -436,7 +436,7 @@ pub struct PreferenceParams {
 }
 
 /// 单条偏好在某分类槽位的参与记录。
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppliedPreference {
     pub id: String,

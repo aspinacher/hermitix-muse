@@ -3,7 +3,13 @@
 //! 4 服务端业务拒绝（4xx 类信封）、5 服务端内部错误（5xx 类信封/解析失败）。
 
 use muse_core::{
-    offline::{offline_uniform_select, OfflineCategory, OfflineDraw, OfflineError},
+    offline::{
+        prefs::{
+            global_enabled_default, offline_preference_select, parse_preference, LoadedPref,
+            PreferenceRow, PreferenceSettings,
+        },
+        OfflineCategory, OfflineDraw, OfflineError,
+    },
     Bootstrap, DrawRequest, HistoryPatch, Material, MaterialInput, RefreshRequest,
 };
 use muse_client::{MuseClient, MuseClientError};
@@ -27,6 +33,9 @@ pub const EXIT_USAGE: i32 = 2;
 pub const EXIT_CONNECTION: i32 = 3;
 pub const EXIT_BUSINESS: i32 = 4;
 pub const EXIT_INTERNAL: i32 = 5;
+
+/// 全局目的桶（服务端 `MuseService.GLOBAL_PURPOSE`）：CLI draw 无目的通道，偏好装载口径 = 全局启用偏好。
+const GLOBAL_PURPOSE: &str = "*";
 
 /// 历史列表展示层缺省条数（与 format=human 同级的展示层缺省，可被 --limit 覆盖；
 /// 服务端另夹取 1..100）。
@@ -198,11 +207,13 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
             if args.with_pools {
                 let pools = sync_pools(&client, &bootstrap)?;
                 let total: usize = pools.values().map(Vec::len).sum();
-                BootstrapCache::save_with_pools(&bootstrap, pools)?;
+                let preferences = sync_preferences(&client)?;
+                BootstrapCache::save_with_snapshots(&bootstrap, pools, preferences.clone())?;
                 message.push_str(&format!(
-                    "；池快照：{} 个分类共 {} 条启用词条（供 draw --offline）",
+                    "；池快照：{} 个分类共 {} 条启用词条；偏好快照：{} 条全局偏好（供 draw --offline）",
                     bootstrap.categories.len(),
-                    total
+                    total,
+                    preferences.len()
                 ));
             } else {
                 BootstrapCache::save(&bootstrap)?;
@@ -243,24 +254,41 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
         }
         Command::Draw(args) => {
             let resolved = resolved(&cli, &config);
-            let bootstrap = if cli.offline {
-                // 离线：bootstrap + 池快照均来自本地缓存，不建客户端、不需要 server/token
-                BootstrapCache::load().map(|cache| cache.data).ok_or_else(|| {
+            // 离线：整缓存一次读入（bootstrap 数据 + 池快照 + 偏好快照），不建客户端、不需要 server/token
+            let cache = if cli.offline {
+                Some(BootstrapCache::load().ok_or_else(|| {
                     CommandError::usage(
                         "离线模式需要本地缓存：先联网运行 musectl bootstrap --with-pools（--offline 不拉取服务端）",
                     )
-                })?
+                })?)
             } else {
-                let client = build_client(&resolved)?;
-                load_bootstrap(&client)?
+                None
+            };
+            let bootstrap = match &cache {
+                Some(cache) => cache.data.clone(),
+                None => {
+                    let client = build_client(&resolved)?;
+                    load_bootstrap(&client)?
+                }
             };
             let categories = resolve_draw_categories(args, &resolved)?;
             let count = resolve_draw_rounds(args, &resolved, &bootstrap)?;
             validate_draw_params(&categories, count, &bootstrap)?;
             let format = resolve_draw_format(args, &resolved, cli.offline)?;
+            // 偏好 ID（远程与离线共用同一清洗口径；缺省 None = 服务端/离线默认装载）
+            let preference_ids = resolve_preference_ids(args)?;
 
             if cli.offline {
-                return run_draw_offline(args, &bootstrap, &categories, count, format);
+                let cache = cache.expect("离线分支缓存必已读入");
+                return run_draw_offline(
+                    args,
+                    &bootstrap,
+                    &cache,
+                    &categories,
+                    count,
+                    format,
+                    preference_ids.as_deref().unwrap_or_default(),
+                );
             }
 
             let client = build_client(&resolved)?;
@@ -274,7 +302,7 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
                 query: None,
                 seed: args.seed,
                 purpose_id: None,
-                preference_ids: None,
+                preference_ids: preference_ids.clone(),
                 combo_id: None,
             };
             // §5.6 幂等重试：连接类失败（退出码 3）且已给定种子 ⇒ 网络层重试一次；--no-retry 可关
@@ -293,9 +321,13 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
 
             let text = match format {
                 CliFormat::Json => render_envelope(&response, trace_id.as_deref()),
-                CliFormat::Human | CliFormat::Markdown | CliFormat::Text => {
-                    render_draw(&response, format, &labels, args.explain)
-                }
+                CliFormat::Human | CliFormat::Markdown | CliFormat::Text => render_draw(
+                    &response,
+                    format,
+                    &labels,
+                    args.explain,
+                    preference_ids.as_deref().unwrap_or_default(),
+                ),
             };
             write_out(args.out.as_deref(), &text, response.seed)?;
             Ok(EXIT_OK)
@@ -365,6 +397,38 @@ fn sync_pools(
         pools.insert(category.id.clone(), collected);
     }
     Ok(pools)
+}
+
+/// 偏好快照同步（bootstrap --with-pools）：全局偏好（purposeId='*'）API 列表转离线行；
+/// 「仅启用」过滤在离线装载时按 global_enabled_default 执行（服务端 draw 默认装载同口径）。
+fn sync_preferences(client: &MuseClient) -> Result<Vec<PreferenceRow>, CommandError> {
+    let preferences = client.preferences(Some(GLOBAL_PURPOSE)).map_err(api_error)?;
+    Ok(preferences.iter().map(PreferenceRow::from).collect())
+}
+
+/// draw 偏好 ID 解析（远程与离线共用清洗口径）：--preference 缺省 = None（服务端/离线
+/// 均走「该目的全部启用偏好」默认装载）；给定则 trim 去空项、保序去重，全空即用法错误。
+/// 重复选择在客户端合并（ID 集合语义，保序），服务端 400「偏好不能重复选择」保留给 API 直连方。
+fn resolve_preference_ids(args: &crate::cli::DrawArgs) -> Result<Option<Vec<String>>, CommandError> {
+    if args.preference.is_empty() {
+        return Ok(None);
+    }
+    let mut ids: Vec<String> = Vec::new();
+    for raw in &args.preference {
+        let id = raw.trim();
+        if id.is_empty() {
+            continue;
+        }
+        if !ids.iter().any(|value| value == id) {
+            ids.push(id.to_string());
+        }
+    }
+    if ids.is_empty() {
+        return Err(CommandError::usage(
+            "偏好 ID 不能为空：--preference 需要至少一个非空 ID（逗号分隔）",
+        ));
+    }
+    Ok(Some(ids))
 }
 
 /// draw 分类解析：flag > profile defaults（环境变量链已在 resolved 内合并）。
@@ -451,25 +515,42 @@ fn resolve_draw_format(
     Ok(format)
 }
 
-/// 离线抽卡（S3）：本地缓存 bootstrap + 池快照 → offline_uniform_select → 本地渲染。
-/// 与远程 draw 同一确定性内核（muse-core oracle 向量守护，≥1000 组逐字节一致）。
+/// 离线抽卡（S3/S4）：本地缓存 bootstrap + 池快照 + 偏好快照 → offline_preference_select → 本地渲染。
+/// 与远程 draw 同一确定性内核（muse-core oracle 向量守护，双夹具 ≥1000 组逐字节一致）；
+/// 无偏好链时自动退化为均匀路径（与 offline_uniform_select 同构同果）。
 fn run_draw_offline(
     args: &crate::cli::DrawArgs,
     bootstrap: &Bootstrap,
+    cache: &BootstrapCache,
     categories: &[String],
     count: u32,
     format: CliFormat,
+    preference_ids: &[String],
 ) -> Result<i32, CommandError> {
     // 离线不内置随机熵源：缺省种子即显式失败（保证同参本地可复现；远程缺省种子由服务端产生）
     let seed = args.seed.ok_or_else(|| {
         CommandError::usage("离线模式必须显式 --seed（本地不内置随机源，保证同参可复现）")
     })?;
-    let cache = BootstrapCache::load().ok_or_else(|| {
-        CommandError::usage("离线模式需要本地缓存：先联网运行 musectl bootstrap --with-pools")
-    })?;
-    let snapshot = cache.pools.ok_or_else(|| {
+    let snapshot = cache.pools.as_ref().ok_or_else(|| {
         CommandError::usage("离线模式需要池快照：先运行 musectl bootstrap --with-pools（当前缓存无池快照）")
     })?;
+    // 偏好装载（S4）：权重钳制设置来自 bootstrap（数据驱动）；偏好行来自缓存快照。
+    // 偏好快照缺失（旧缓存/未跑 --with-pools）显式失败，不静默按「无偏好」抽卡（与远程结果分叉）。
+    let pref_snapshot = cache.preferences.as_ref().ok_or_else(|| {
+        CommandError::usage(
+            "离线模式需要偏好快照：先运行 musectl bootstrap --with-pools（当前缓存无偏好快照）",
+        )
+    })?;
+    let settings = PreferenceSettings::from_settings(&bootstrap.settings).ok_or_else(|| {
+        CommandError::usage(
+            "bootstrap 未下发偏好权重设置（preference.weight.min / preference.weight.max / preference.cap.max），离线偏好抽卡无法进行",
+        )
+    })?;
+    let selected_rows = narrow_offline_preferences(&pref_snapshot.rows, preference_ids)?;
+    let loaded: Vec<LoadedPref> = selected_rows
+        .iter()
+        .map(|row| parse_preference(row, &settings))
+        .collect();
     let labels = label_map(bootstrap);
     let mut offline_categories = Vec::with_capacity(categories.len());
     for id in categories {
@@ -484,14 +565,34 @@ fn run_draw_offline(
             pool: pool.clone(),
         });
     }
-    let draw: OfflineDraw = match offline_uniform_select(&offline_categories, seed, count as usize) {
+    let draw: OfflineDraw = match offline_preference_select(
+        &offline_categories,
+        &loaded,
+        &settings,
+        seed,
+        count as usize,
+    ) {
         Ok(draw) => draw,
         Err(OfflineError::PoolTooSmall { label, size, count }) => {
-            // 与服务端同参数 400 业务拒绝同一语义：映射退出码 4（脚本与远程体验一致）
+            // 与服务端同参数 400 业务拒绝同一语义：映射退出码 4；离线无联网生成回退能力（显式提示）
             return Err(CommandError {
                 exit_code: EXIT_BUSINESS,
                 code: None,
-                message: OfflineError::PoolTooSmall { label, size, count }.to_string(),
+                message: format!(
+                    "{}（离线模式无联网生成回退，请减少数量或先扩充词条池）",
+                    OfflineError::PoolTooSmall { label, size, count }
+                ),
+                trace_id: None,
+            });
+        }
+        // 白名单/排除严格失败：与服务端 400 文案逐字节一致，镜像退出码 4
+        Err(
+            error @ (OfflineError::WhitelistTooSmall { .. } | OfflineError::ExcludeTooSmall { .. }),
+        ) => {
+            return Err(CommandError {
+                exit_code: EXIT_BUSINESS,
+                code: None,
+                message: error.to_string(),
                 trace_id: None,
             });
         }
@@ -500,14 +601,56 @@ fn run_draw_offline(
         }
     };
     let text = match format {
-        CliFormat::Human => {
-            render_draw_offline(&draw, &labels, categories, seed, args.explain, snapshot.fetched_at)
-        }
-        CliFormat::Json => render_draw_offline_json(&draw, categories, seed, snapshot.fetched_at),
+        CliFormat::Human => render_draw_offline(
+            &draw,
+            &labels,
+            categories,
+            seed,
+            args.explain,
+            snapshot.fetched_at,
+            preference_ids,
+            pref_snapshot.fetched_at,
+        ),
+        CliFormat::Json => render_draw_offline_json(
+            &draw,
+            categories,
+            seed,
+            snapshot.fetched_at,
+            preference_ids,
+            pref_snapshot.fetched_at,
+        ),
         CliFormat::Markdown | CliFormat::Text => unreachable!("离线格式已在 resolve_draw_format 收窄"),
     };
     write_out(args.out.as_deref(), &text, seed)?;
     Ok(EXIT_OK)
+}
+
+/// 离线偏好收窄：缺省（空）= 全部启用全局偏好（服务端 draw 默认装载同口径）；
+/// 显式 ID 必须存在于缓存、启用且为全局桶（离线无目的通道）——否则显式失败并提示刷新
+/// （本地缓存口径判定，与服务端 400「偏好不存在、已停用或不适用」弱镜像：缓存刷新后同参可能成立）。
+/// 入参假定已经 resolve_preference_ids 清洗（trim/去空/保序去重）。
+fn narrow_offline_preferences(
+    rows: &[PreferenceRow],
+    requested: &[String],
+) -> Result<Vec<PreferenceRow>, CommandError> {
+    if requested.is_empty() {
+        return Ok(global_enabled_default(rows));
+    }
+    let mut selected: Vec<PreferenceRow> = Vec::new();
+    let mut missing: Vec<String> = Vec::new();
+    for id in requested {
+        match rows.iter().find(|row| &row.id == id) {
+            Some(row) if row.enabled && row.purpose_id == GLOBAL_PURPOSE => selected.push(row.clone()),
+            _ => missing.push(id.clone()),
+        }
+    }
+    if !missing.is_empty() {
+        return Err(CommandError::usage(format!(
+            "偏好不存在、已停用或不适用于本次抽卡（本地缓存口径）：{}；如刚变更偏好，请先运行 musectl bootstrap --with-pools 刷新缓存",
+            missing.join(", ")
+        )));
+    }
+    Ok(selected)
 }
 
 /// 输出落盘/stdout（远程与离线共用）。

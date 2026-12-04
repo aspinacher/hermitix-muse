@@ -1,5 +1,6 @@
 package com.hermitix.muse.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
@@ -1407,17 +1408,33 @@ public final class MuseService implements AutoCloseable {
         double boost = params.boost() == null ? 1.0 : params.boost();
         double decay = params.decay() == null ? 1.0 : params.decay();
         double cap = params.cap() == null ? capMax : params.cap();
+        WeightClamps clamps = weightClamps(boost, decay, cap, weightMin, weightMax, capMax);
         return new MusePreferenceResolver.Loaded(row.getId(), row.getName(), row.getPurposeId(), row.getScope(),
                 row.getCategory(), row.getMode(), entryIds, tagInclude, tagExclude,
                 params.strict() == null || params.strict(), "union".equals(params.combine()),
-                Math.min(Math.max(boost, 1.0), weightMax), Math.min(Math.max(decay, weightMin), 1.0),
-                Math.min(Math.max(cap, weightMin), Math.min(capMax, weightMax)),
+                clamps.boost(), clamps.decay(), clamps.cap(),
                 row.getPriority(), row.getCreatedAt());
     }
 
-    /** 全序裁决（设计 §6.1）：分类级 > 全局级；同级 priority 降序、created_at 升序、id 字典序。 */
-    private static List<MusePreferenceResolver.Loaded> chainFor(List<MusePreferenceResolver.Loaded> loaded,
-                                                                String categoryId) {
+    /** 权重钳制记录：boost∈[1,weightMax]、decay∈[weightMin,1]、cap∈[weightMin,min(capMax,weightMax)]。 */
+    record WeightClamps(double boost, double decay, double cap) { }
+
+    /**
+     * 权重钳制（parsePreference 与 CLI S4 oracle 夹具共用同一实现，避免双侧漂移）：
+     * boost≥1 只增、decay≤1 只减、cap 双重上限；单位均为「倍」。
+     */
+    static WeightClamps weightClamps(double boost, double decay, double cap,
+                                     double weightMin, double weightMax, double capMax) {
+        return new WeightClamps(
+                Math.min(Math.max(boost, 1.0), weightMax),
+                Math.min(Math.max(decay, weightMin), 1.0),
+                Math.min(Math.max(cap, weightMin), Math.min(capMax, weightMax)));
+    }
+
+    /** 全序裁决（设计 §6.1）：分类级 > 全局级；同级 priority 降序、created_at 升序、id 字典序。
+     * 包私有静态：在线路径与 CLI S4 oracle 夹具共用。 */
+    static List<MusePreferenceResolver.Loaded> chainFor(List<MusePreferenceResolver.Loaded> loaded,
+                                                                    String categoryId) {
         List<MusePreferenceResolver.Loaded> chain = new ArrayList<>();
         for (MusePreferenceResolver.Loaded pref : loaded) {
             if (!"category".equals(pref.scope()) || categoryId.equals(pref.category())) chain.add(pref);
@@ -1430,7 +1447,8 @@ public final class MuseService implements AutoCloseable {
         return chain;
     }
 
-    private static Map<String, Object> appliedMap(MusePreferenceResolver.Applied applied) {
+    /** 单条偏好生效记录 → API/指纹摘要映射（在线路径与 CLI S4 oracle 夹具共用）。 */
+    static Map<String, Object> appliedMap(MusePreferenceResolver.Applied applied) {
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("id", applied.id());
         item.put("name", applied.name());
@@ -2160,8 +2178,9 @@ public final class MuseService implements AutoCloseable {
         return new ArrayList<>(shuffled.subList(0, count));
     }
 
-    /** 指数键无放回加权抽样：k(e) = -ln(u)/w(e)，k 升序取前 count；并列按词条 ID 字典序，保证同种子可复现。 */
-    private static List<MuseMaterial> weightedSample(List<MuseMaterial> pool, double[] weights, int count,
+    /** 指数键无放回加权抽样：k(e) = -ln(u)/w(e)，k 升序取前 count；并列按词条 ID 字典序，保证同种子可复现。
+     * 包私有可见：在线 draw 路径与 CLI S4 oracle 夹具共用同一实现。 */
+    static List<MuseMaterial> weightedSample(List<MuseMaterial> pool, double[] weights, int count,
                                                      RandomGenerator random) {
         record Keyed(int index, double key, String id) { }
         List<Keyed> keyed = new ArrayList<>(pool.size());
@@ -2176,19 +2195,26 @@ public final class MuseService implements AutoCloseable {
         return result;
     }
 
-    /** 加权路径指纹：在目录指纹输入之外并入生效偏好摘要（模式/命中数/effect），历史复现以快照为准。 */
-    private String preferenceAwareFingerprint(List<MuseCategory> categories, Map<String, List<MuseMaterial>> pools,
+    /**
+     * 加权路径指纹：在目录指纹输入之外并入生效偏好摘要（模式/命中数/effect），历史复现以快照为准。
+     * 包私有静态：在线路径与 CLI S4 oracle 夹具共用（摘要 JSON 由静态 mapper 序列化，
+     * 仅含字符串/整数字段，与实例 json 配置等价）。
+     */
+    static String preferenceAwareFingerprint(List<MuseCategory> categories, Map<String, List<MuseMaterial>> pools,
                                               List<Map<String, Object>> applied) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             digest.update(catalogFingerprint(categories, pools).getBytes(StandardCharsets.UTF_8));
             digest.update((byte) 31);
-            digest.update(writeJson(applied).getBytes(StandardCharsets.UTF_8));
+            digest.update(APPLIED_JSON.writeValueAsString(applied).getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(digest.digest());
         } catch (java.security.NoSuchAlgorithmException impossible) {
             throw new IllegalStateException(impossible);
+        } catch (JsonProcessingException failure) {
+            throw new IllegalStateException("偏好摘要序列化失败", failure);
         }
     }
+    private static final ObjectMapper APPLIED_JSON = new ObjectMapper();
     private String writeJson(Object value) {
         try { return json.writeValueAsString(value); }
         catch (Exception failure) { throw new IllegalStateException("抽卡历史序列化失败", failure); }

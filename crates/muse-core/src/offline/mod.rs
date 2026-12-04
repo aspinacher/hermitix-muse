@@ -1,23 +1,31 @@
-//! 离线抽卡内核（CLI S3）：`java-random-v1` 均匀路径的 Rust 移植。
+//! 离线抽卡内核（CLI S3 均匀路径 / S4 偏好路径）：`java-random-v1` 与 `java-random-w1` 的 Rust 移植。
 //!
-//! 与服务端 `MuseService` 的流式约定逐字节对齐（oracle 向量守护，见 `evals/draw-vectors.json`）：
+//! 与服务端 `MuseService` 的流式约定逐字节对齐（oracle 向量守护，见 `evals/draw-vectors.json`
+//! 与 `evals/preference-draw-vectors.json`）：
 //! 1. 一个 `java.util.Random(seed)` 实例按「请求分类顺序」逐类消费随机流（分类顺序即用户传入顺序，服务端不排序）；
 //! 2. 每类池按词条 ID 字典序重排（ASCII ID 下与 Java `String.compareTo` 一致）；
-//! 3. 降序 Fisher-Yates（`index` 从 `size-1` 到 1，`other = nextInt(index+1)`）取前 `count`；
-//! 4. `catalogFingerprint` = SHA-256（分类 ID 无分隔符 + 每词条 13 字段逐字段 0x1F 分隔，null → 单字节 0x00）。
+//! 3. 均匀路径：降序 Fisher-Yates（`index` 从 `size-1` 到 1，`other = nextInt(index+1)`）取前 `count`；
+//! 4. 偏好路径（`prefs` 子模块）：白名单/排除/权重四阶段解析后，加权走指数键无放回抽样；
+//! 5. `catalogFingerprint` = SHA-256（分类 ID 无分隔符 + 每词条 13 字段逐字段 0x1F 分隔，null → 单字节 0x00）；
+//!    加权路径并入生效偏好摘要（`preferenceAwareFingerprint`）。
 //!
 //! 输入形态规范化（服务端 `MuseService.catalogFingerprint` 逐字节对齐的两个真实数据陷阱）：
 //! - `updatedAt == null` 时服务端哈希 **空串**（`getUpdatedAt() == null ? "" : …`），非 0x00 空标记；
 //! - `updatedAt` 序列化走 `LocalDateTime.toString()`——秒/分钟为零时省略（`T00:00:00`→`T00`、
 //!   `T00:05:00`→`T00:05`），而 API 层恒输出完整 `HH:mm:ss`；离线侧由 API 字符串反向折叠。
 //!
-//! 覆盖范围仅限均匀路径（无偏好/无目的/无组合/无联网补全）；加权路径与生成回退仍属服务端。
+//! 覆盖范围：均匀路径与偏好链路径；不含目的通道、组合通道、联网补全与生成回退（离线无生成能力）。
 
+pub mod prefs;
+
+use crate::AppliedPreference;
 use crate::Material;
 use serde::{Deserialize, Serialize};
 
 /// java-random-v1 均匀路径算法标识（与服务端 `MuseService.DRAW_ALGORITHM` 一致）。
 pub const ALGORITHM: &str = "java-random-v1";
+/// java-random-w1 加权路径算法标识（与服务端 `MuseService.DRAW_ALGORITHM_WEIGHTED` 一致）。
+pub const ALGORITHM_WEIGHTED: &str = "java-random-w1";
 
 /// `java.util.Random` 48-bit LCG 等价实现（`new Random(seed)` + `nextInt(bound)`）。
 ///
@@ -63,6 +71,14 @@ impl JavaRandom {
         }
         r
     }
+
+    /// 等价于 `Random.nextDouble()`：`((long) next(26) << 27) + next(5)` 乘 `2^-53`。
+    /// next(bits) 为无符号右移，两个分量均非负，结果 ∈ [0, 1)。
+    pub fn next_double(&mut self) -> f64 {
+        let high = i64::from(self.next(26)) << 27;
+        let low = i64::from(self.next(5));
+        ((high + low) as f64) / ((1u64 << 53) as f64)
+    }
 }
 
 /// 离线分类输入：分类 ID、展示名（错误信息用）与候选池（顺序任意，内部按 ID 重排）。
@@ -81,22 +97,30 @@ pub struct OfflineGroup {
     pub items: Vec<Material>,
 }
 
-/// 离线抽卡结果：每分类命中序列、按轮重组的分组与目录指纹。
+/// 离线抽卡结果：每分类命中序列、按轮重组的分组、算法标识与目录/偏好指纹。
 #[derive(Debug, Clone, PartialEq)]
 pub struct OfflineDraw {
     /// 每分类按抽卡顺序选中的词条（key = 分类 ID，顺序 = 请求顺序）。
     pub selected: Vec<(String, Vec<Material>)>,
     pub groups: Vec<OfflineGroup>,
     pub fingerprint: String,
+    /// 本次抽卡算法标识：均匀路径 java-random-v1；任一分类走加权则为 java-random-w1。
+    pub algorithm: String,
+    /// 本次抽卡实际参与的偏好（分类槽位 × 全序展开，应用序）；无偏好时为空。
+    pub applied: Vec<AppliedPreference>,
 }
 
-/// 离线抽卡前置条件不满足（池不足）。
+/// 离线抽卡前置条件不满足（池不足/偏好链无法满足取数）。
 #[derive(Debug, Clone, thiserror::Error, PartialEq, Eq)]
 pub enum OfflineError {
     #[error("分类「{label}」当前只有 {size} 个候选词条，无法无重复抽取 {count} 轮；请减少数量或更换词条组合")]
     PoolTooSmall { label: String, size: usize, count: usize },
     #[error("抽卡数量必须大于 0")]
     InvalidCount,
+    #[error("白名单偏好命中词条仅 {filtered} 条，不足 {count} 轮：{names}；请减少数量或调整白名单")]
+    WhitelistTooSmall { filtered: usize, count: usize, names: String },
+    #[error("排除偏好「{name}」剔除 {removed} 条后仅剩 {left} 条，不足 {count} 轮；请减少数量或放宽排除条件")]
+    ExcludeTooSmall { name: String, removed: usize, left: usize, count: usize },
 }
 
 /// 离线均匀抽卡（`java-random-v1` 均匀路径的服务端等价实现）。
@@ -114,8 +138,8 @@ pub fn offline_uniform_select(
     }
     let mut random = JavaRandom::new(seed);
     let mut selected: Vec<(String, Vec<Material>)> = Vec::with_capacity(categories.len());
-    // 指纹输入 = 每分类排序后的生效池（洗牌前，与服务端 pools 快照一致），按分类顺序即时累积。
-    let mut hasher = Sha256::new();
+    // 指纹输入 = 每分类排序后的完整生效池（洗牌前，与服务端 pools 快照一致）。
+    let mut pools: Vec<(String, Vec<Material>)> = Vec::with_capacity(categories.len());
     for category in categories {
         let mut pool = category.pool.clone();
         pool.sort_by(|a, b| a.id.cmp(&b.id));
@@ -126,31 +150,52 @@ pub fn offline_uniform_select(
                 count,
             });
         }
-        hasher.update(category.id.as_bytes());
-        for item in &pool {
-            update_field(&mut hasher, Some(item.id.as_str()));
-            update_field(&mut hasher, Some(item.name.as_str()));
-            update_field(&mut hasher, Some(item.summary.as_str()));
-            update_field(&mut hasher, Some(item.tags.join(",").as_str()));
-            update_field(&mut hasher, Some(item.source.as_str()));
-            update_field(&mut hasher, item.source_url.as_deref());
-            update_field(&mut hasher, item.appearance.as_deref());
-            update_field(&mut hasher, item.personality.as_deref());
-            update_field(&mut hasher, item.background.as_deref());
-            update_field(&mut hasher, item.abilities.as_deref());
-            update_field(&mut hasher, item.habits.as_deref());
-            update_field(&mut hasher, item.relations.as_deref());
-            update_field(&mut hasher, Some(server_updated_at(item.updated_at.as_deref()).as_str()));
-        }
+        pools.push((category.id.clone(), pool.clone()));
         // 降序 Fisher-Yates：与服务端 shuffle() 逐字节同流。
-        for index in (1..pool.len()).rev() {
-            let other = random.next_int(index as i32 + 1) as usize;
-            pool.swap(index, other);
-        }
-        let taken: Vec<Material> = pool.into_iter().take(count).collect();
+        let taken = uniform_take(&mut pool, &mut random, count);
         selected.push((category.id.clone(), taken));
     }
-    let fingerprint = to_lower_hex(hasher.finish());
+    Ok(OfflineDraw {
+        fingerprint: catalog_fingerprint_of_pools(&pools),
+        algorithm: ALGORITHM.to_string(),
+        applied: Vec::new(),
+        groups: build_groups(&selected),
+        selected,
+    })
+}
+
+/// 指纹输入累积：分类 ID（无分隔符）+ 每词条 13 字段逐字段 0x1F 分隔（均匀与偏好路径共用）。
+pub(crate) fn digest_pool(hasher: &mut Sha256, category_id: &str, pool: &[Material]) {
+    hasher.update(category_id.as_bytes());
+    for item in pool {
+        update_field(hasher, Some(item.id.as_str()));
+        update_field(hasher, Some(item.name.as_str()));
+        update_field(hasher, Some(item.summary.as_str()));
+        update_field(hasher, Some(item.tags.join(",").as_str()));
+        update_field(hasher, Some(item.source.as_str()));
+        update_field(hasher, item.source_url.as_deref());
+        update_field(hasher, item.appearance.as_deref());
+        update_field(hasher, item.personality.as_deref());
+        update_field(hasher, item.background.as_deref());
+        update_field(hasher, item.abilities.as_deref());
+        update_field(hasher, item.habits.as_deref());
+        update_field(hasher, item.relations.as_deref());
+        update_field(hasher, Some(server_updated_at(item.updated_at.as_deref()).as_str()));
+    }
+}
+
+/// 目录指纹（`catalogFingerprint`）：按分类顺序累积各分类排序后生效池。
+pub(crate) fn catalog_fingerprint_of_pools(pools: &[(String, Vec<Material>)]) -> String {
+    let mut hasher = Sha256::new();
+    for (id, pool) in pools {
+        digest_pool(&mut hasher, id, pool);
+    }
+    to_lower_hex(hasher.finish())
+}
+
+/// 按轮重组（第 N 轮 × 各分类一件；分类顺序 = 请求顺序）。
+pub(crate) fn build_groups(selected: &[(String, Vec<Material>)]) -> Vec<OfflineGroup> {
+    let count = selected.first().map(|(_, items)| items.len()).unwrap_or(0);
     let mut groups = Vec::with_capacity(count);
     for index in 0..count {
         let items = selected
@@ -159,7 +204,20 @@ pub fn offline_uniform_select(
             .collect::<Vec<_>>();
         groups.push(OfflineGroup { index: index as u32 + 1, items });
     }
-    Ok(OfflineDraw { selected, groups, fingerprint })
+    groups
+}
+
+/// 降序 Fisher-Yates 取前 count（池须已按 ID 排序且 `len() >= count`；与服务端 shuffle 同流）。
+pub(crate) fn uniform_take(
+    sorted_pool: &mut Vec<Material>,
+    random: &mut JavaRandom,
+    count: usize,
+) -> Vec<Material> {
+    for index in (1..sorted_pool.len()).rev() {
+        let other = random.next_int(index as i32 + 1) as usize;
+        sorted_pool.swap(index, other);
+    }
+    sorted_pool.drain(..count).collect()
 }
 
 /// 服务端 `updateDigest` 移植：null → 单字节 0x00，否则 UTF-8 字节，随后统一 0x1F 分隔。

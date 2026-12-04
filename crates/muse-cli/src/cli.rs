@@ -70,6 +70,10 @@ pub struct DrawArgs {
     /// 种子（给定即幂等，可网络层安全重试）
     #[arg(long, allow_hyphen_values = true)]
     pub seed: Option<i64>,
+    /// 生效偏好 ID（逗号分隔可多值）；远程 = request.preferenceIds 显式收窄（缺省 = 该目的全部启用偏好）；
+    /// 离线 = 从本地偏好缓存收窄（缓存缺失即显式失败）
+    #[arg(long, value_delimiter = ',')]
+    pub preference: Vec<String>,
     /// 输出格式：human（本地表格，默认）| markdown | json（完整信封）| text
     #[arg(long)]
     pub format: Option<String>,
