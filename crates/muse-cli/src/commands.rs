@@ -3,7 +3,8 @@
 //! 4 服务端业务拒绝（4xx 类信封）、5 服务端内部错误（5xx 类信封/解析失败）。
 
 use muse_core::{
-    Bootstrap, DrawRequest, HistoryPatch, MaterialInput, RefreshRequest,
+    offline::{offline_uniform_select, OfflineCategory, OfflineDraw, OfflineError},
+    Bootstrap, DrawRequest, HistoryPatch, Material, MaterialInput, RefreshRequest,
 };
 use muse_client::{MuseClient, MuseClientError};
 use std::collections::HashMap;
@@ -16,8 +17,9 @@ use crate::cli::{
 };
 use crate::config::{mask_token, MuseConfig, Profile, Resolved, UsageError};
 use crate::output::{
-    render_delete, render_draw, render_draws, render_envelope, render_history_toggle,
-    render_material, render_materials, render_refresh, request_format, CliFormat,
+    render_delete, render_draw, render_draw_offline, render_draw_offline_json, render_draws,
+    render_envelope, render_history_toggle, render_material, render_materials, render_refresh,
+    request_format, CliFormat,
 };
 
 pub const EXIT_OK: i32 = 0;
@@ -161,6 +163,9 @@ fn material_input(write: &crate::cli::MaterialWriteArgs) -> MaterialInput {
 }
 
 pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
+    if cli.offline {
+        check_offline_command(&cli)?;
+    }
     match &cli.command {
         Command::Health => {
             let client = build_client(&resolved(&cli, &config))?;
@@ -181,21 +186,42 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
                 Err(error) => Err(api_error(error)),
             }
         }
-        Command::Bootstrap => {
+        Command::Bootstrap(args) => {
             let client = build_client(&resolved(&cli, &config))?;
             let bootstrap = client.bootstrap().map_err(api_error)?;
-            BootstrapCache::save(&bootstrap)?;
-            println!(
+            let mut message = format!(
                 "bootstrap 已刷新：{} 个分类 / {} 项设置 / {} 个标签维度",
                 bootstrap.categories.len(),
                 bootstrap.settings.len(),
                 bootstrap.tag_dimensions.len()
             );
+            if args.with_pools {
+                let pools = sync_pools(&client, &bootstrap)?;
+                let total: usize = pools.values().map(Vec::len).sum();
+                BootstrapCache::save_with_pools(&bootstrap, pools)?;
+                message.push_str(&format!(
+                    "；池快照：{} 个分类共 {} 条启用词条（供 draw --offline）",
+                    bootstrap.categories.len(),
+                    total
+                ));
+            } else {
+                BootstrapCache::save(&bootstrap)?;
+            }
+            println!("{message}");
             Ok(EXIT_OK)
         }
         Command::Categories => {
-            let client = build_client(&resolved(&cli, &config))?;
-            let bootstrap = load_bootstrap(&client)?;
+            let bootstrap = if cli.offline {
+                // 离线：仅读本地缓存（设计 §4.3），缺失即显式失败、不联网回退
+                BootstrapCache::load().map(|cache| cache.data).ok_or_else(|| {
+                    CommandError::usage(
+                        "离线模式需要本地缓存：先联网运行一次 musectl bootstrap（--offline 不拉取服务端）",
+                    )
+                })?
+            } else {
+                let client = build_client(&resolved(&cli, &config))?;
+                load_bootstrap(&client)?
+            };
             let mut rows: Vec<(String, String, u64, u64)> = bootstrap
                 .categories
                 .iter()
@@ -217,65 +243,28 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
         }
         Command::Draw(args) => {
             let resolved = resolved(&cli, &config);
-            let client = build_client(&resolved)?;
-            let bootstrap = load_bootstrap(&client)?;
-            let labels = label_map(&bootstrap);
-
-            // 分类：flag > profile defaults（环境变量链已在 resolved 内合并）
-            let mut categories = if !args.categories.is_empty() {
-                args.categories.clone()
+            let bootstrap = if cli.offline {
+                // 离线：bootstrap + 池快照均来自本地缓存，不建客户端、不需要 server/token
+                BootstrapCache::load().map(|cache| cache.data).ok_or_else(|| {
+                    CommandError::usage(
+                        "离线模式需要本地缓存：先联网运行 musectl bootstrap --with-pools（--offline 不拉取服务端）",
+                    )
+                })?
             } else {
-                resolved.default_categories.clone()
+                let client = build_client(&resolved)?;
+                load_bootstrap(&client)?
             };
-            categories.retain(|item| !item.trim().is_empty());
-            if categories.is_empty() {
-                return Err(CommandError::usage(
-                    "未指定分类：用 -c a,b 或 profile 的 defaults.categories",
-                ));
+            let categories = resolve_draw_categories(args, &resolved)?;
+            let count = resolve_draw_rounds(args, &resolved, &bootstrap)?;
+            validate_draw_params(&categories, count, &bootstrap)?;
+            let format = resolve_draw_format(args, &resolved, cli.offline)?;
+
+            if cli.offline {
+                return run_draw_offline(args, &bootstrap, &categories, count, format);
             }
 
-            // 轮数：flag > profile defaults > bootstrap 设置 draw.rounds.default；再无显式失败
-            let count = match args.rounds.or(resolved.default_rounds) {
-                Some(value) => value,
-                None => bootstrap
-                    .settings
-                    .get("draw.rounds.default")
-                    .map(|value| *value as u32)
-                    .ok_or_else(|| {
-                        CommandError::usage(
-                            "未指定轮数：用 -r N、profile 的 defaults.rounds，或在库内配置 draw.rounds.default",
-                        )
-                    })?,
-            };
-
-            // 本地前置校验（与服务端同一校验链 muse-core::validate_draw；服务端仍会复校）
-            let max_categories = bootstrap
-                .settings
-                .get("draw.categories.max")
-                .copied()
-                .unwrap_or(0) as u32;
-            let max_count = bootstrap.settings.get("draw.count.max").copied().unwrap_or(0) as u32;
-            if max_categories == 0 || max_count == 0 {
-                return Err(CommandError {
-                    exit_code: EXIT_USAGE,
-                    code: None,
-                    message: "bootstrap 未下发抽卡上限（draw.categories.max / draw.count.max），无法校验参数".into(),
-                    trace_id: None,
-                });
-            }
-            if let Err(error) = muse_core::validate_draw(&categories, count, max_categories, max_count) {
-                return Err(CommandError::usage(format!("抽卡参数无效：{error}")));
-            }
-
-            let format = match &args.format {
-                Some(value) => CliFormat::parse(value).ok_or_else(|| {
-                    CommandError::usage(format!("未知输出格式：{value}（human|markdown|json|text）"))
-                })?,
-                None => CliFormat::parse(&resolved.default_format).ok_or_else(|| {
-                    CommandError::usage(format!("profile 默认格式无效：{}", resolved.default_format))
-                })?,
-            };
-
+            let client = build_client(&resolved)?;
+            let labels = label_map(&bootstrap);
             let request = DrawRequest {
                 categories,
                 tags: Vec::new(),
@@ -308,28 +297,7 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
                     render_draw(&response, format, &labels, args.explain)
                 }
             };
-            match &args.out {
-                Some(path) => {
-                    if let Some(parent) = path.parent() {
-                        if !parent.as_os_str().is_empty() {
-                            fs::create_dir_all(parent).map_err(|error| {
-                                CommandError::usage(format!(
-                                    "创建输出目录失败（{}）：{error}",
-                                    parent.display()
-                                ))
-                            })?;
-                        }
-                    }
-                    let mut file = fs::File::create(path).map_err(|error| {
-                        CommandError::usage(format!("创建输出文件失败（{}）：{error}", path.display()))
-                    })?;
-                    file.write_all(text.as_bytes()).map_err(|error| {
-                        CommandError::usage(format!("写输出文件失败（{}）：{error}", path.display()))
-                    })?;
-                    println!("已写入 {}（种子 {}）", path.display(), response.seed);
-                }
-                None => println!("{text}"),
-            }
+            write_out(args.out.as_deref(), &text, response.seed)?;
             Ok(EXIT_OK)
         }
         Command::Draws(args) => run_draws(&cli, &config, args, false),
@@ -337,6 +305,238 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
         Command::Favorites(args) => run_favorites(&cli, &config, args),
         Command::Refresh(args) => run_refresh(&cli, &config, args),
         Command::Config(config_args) => run_config(&cli, config, config_args.clone()),
+    }
+}
+
+/// 离线模式命令门禁（设计 §4.3 语义缩减）：仅 draw/categories（与不涉服务端的 config）；
+/// 其余命令需要服务端能力，显式拒绝（退出码 2）。
+fn check_offline_command(cli: &Cli) -> Result<(), CommandError> {
+    let rejection = match &cli.command {
+        Command::Draw(_) | Command::Categories | Command::Config(_) => None,
+        Command::Health => Some("health 需要探测服务端"),
+        Command::Bootstrap(_) => Some("bootstrap 定义上从服务端拉取"),
+        Command::Draws(_) => Some("抽卡历史需要服务端"),
+        Command::Materials(_) => Some("素材读写需要服务端"),
+        Command::Favorites(_) => Some("收藏需要服务端"),
+        Command::Refresh(_) => Some("联网补全需要服务端"),
+    };
+    match rejection {
+        Some(reason) => Err(CommandError::usage(format!(
+            "离线模式仅支持 draw 与 categories（§4.3）：{reason}，请去掉 --offline"
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// 池快照同步（bootstrap --with-pools）：按分类分页拉取启用词条至拉齐 total；
+/// 每页大小来自 bootstrap 设置 materials.page.size.max（数据驱动，客户端不内置分页缺省）。
+fn sync_pools(
+    client: &MuseClient,
+    bootstrap: &Bootstrap,
+) -> Result<HashMap<String, Vec<Material>>, CommandError> {
+    let page_size = bootstrap
+        .settings
+        .get("materials.page.size.max")
+        .copied()
+        .unwrap_or(0) as u32;
+    let mut pools: HashMap<String, Vec<Material>> = HashMap::new();
+    for category in &bootstrap.categories {
+        let mut collected: Vec<Material> = Vec::new();
+        let mut page = 1u32;
+        loop {
+            let (snapshot, _trace) = client
+                .materials_page_with_trace(
+                    Some(category.id.as_str()),
+                    None,
+                    Some("ENABLED"),
+                    "name",
+                    page,
+                    page_size,
+                )
+                .map_err(api_error)?;
+            let total = snapshot.total as usize;
+            let items_len = snapshot.items.len();
+            collected.extend(snapshot.items);
+            if collected.len() >= total || items_len == 0 {
+                break;
+            }
+            page += 1;
+        }
+        pools.insert(category.id.clone(), collected);
+    }
+    Ok(pools)
+}
+
+/// draw 分类解析：flag > profile defaults（环境变量链已在 resolved 内合并）。
+fn resolve_draw_categories(
+    args: &crate::cli::DrawArgs,
+    resolved: &Resolved,
+) -> Result<Vec<String>, CommandError> {
+    let mut categories = if !args.categories.is_empty() {
+        args.categories.clone()
+    } else {
+        resolved.default_categories.clone()
+    };
+    categories.retain(|item| !item.trim().is_empty());
+    if categories.is_empty() {
+        return Err(CommandError::usage(
+            "未指定分类：用 -c a,b 或 profile 的 defaults.categories",
+        ));
+    }
+    Ok(categories)
+}
+
+/// draw 轮数：flag > profile defaults > bootstrap 设置 draw.rounds.default；再无显式失败。
+fn resolve_draw_rounds(
+    args: &crate::cli::DrawArgs,
+    resolved: &Resolved,
+    bootstrap: &Bootstrap,
+) -> Result<u32, CommandError> {
+    if let Some(value) = args.rounds.or(resolved.default_rounds) {
+        return Ok(value);
+    }
+    bootstrap
+        .settings
+        .get("draw.rounds.default")
+        .map(|value| *value as u32)
+        .ok_or_else(|| {
+            CommandError::usage(
+                "未指定轮数：用 -r N、profile 的 defaults.rounds，或在库内配置 draw.rounds.default",
+            )
+        })
+}
+
+/// 本地前置校验（与服务端同一校验链 muse-core::validate_draw；服务端仍会复校）。
+fn validate_draw_params(
+    categories: &[String],
+    count: u32,
+    bootstrap: &Bootstrap,
+) -> Result<(), CommandError> {
+    let max_categories = bootstrap
+        .settings
+        .get("draw.categories.max")
+        .copied()
+        .unwrap_or(0) as u32;
+    let max_count = bootstrap.settings.get("draw.count.max").copied().unwrap_or(0) as u32;
+    if max_categories == 0 || max_count == 0 {
+        return Err(CommandError {
+            exit_code: EXIT_USAGE,
+            code: None,
+            message: "bootstrap 未下发抽卡上限（draw.categories.max / draw.count.max），无法校验参数".into(),
+            trace_id: None,
+        });
+    }
+    muse_core::validate_draw(categories, count, max_categories, max_count)
+        .map_err(|error| CommandError::usage(format!("抽卡参数无效：{error}")))
+}
+
+/// draw 输出格式解析；离线模式仅 human|json（markdown/text 为服务端渲染透传，不在离线口径内）。
+fn resolve_draw_format(
+    args: &crate::cli::DrawArgs,
+    resolved: &Resolved,
+    offline: bool,
+) -> Result<CliFormat, CommandError> {
+    let value = args
+        .format
+        .clone()
+        .unwrap_or_else(|| resolved.default_format.clone());
+    let format = CliFormat::parse(&value).ok_or_else(|| {
+        CommandError::usage(format!("未知输出格式：{value}（human|markdown|json|text）"))
+    })?;
+    if offline && !matches!(format, CliFormat::Human | CliFormat::Json) {
+        return Err(CommandError::usage(format!(
+            "离线模式仅支持 human|json（{value} 为服务端渲染文本透传语义，离线无服务端渲染源；§4.3）"
+        )));
+    }
+    Ok(format)
+}
+
+/// 离线抽卡（S3）：本地缓存 bootstrap + 池快照 → offline_uniform_select → 本地渲染。
+/// 与远程 draw 同一确定性内核（muse-core oracle 向量守护，≥1000 组逐字节一致）。
+fn run_draw_offline(
+    args: &crate::cli::DrawArgs,
+    bootstrap: &Bootstrap,
+    categories: &[String],
+    count: u32,
+    format: CliFormat,
+) -> Result<i32, CommandError> {
+    // 离线不内置随机熵源：缺省种子即显式失败（保证同参本地可复现；远程缺省种子由服务端产生）
+    let seed = args.seed.ok_or_else(|| {
+        CommandError::usage("离线模式必须显式 --seed（本地不内置随机源，保证同参可复现）")
+    })?;
+    let cache = BootstrapCache::load().ok_or_else(|| {
+        CommandError::usage("离线模式需要本地缓存：先联网运行 musectl bootstrap --with-pools")
+    })?;
+    let snapshot = cache.pools.ok_or_else(|| {
+        CommandError::usage("离线模式需要池快照：先运行 musectl bootstrap --with-pools（当前缓存无池快照）")
+    })?;
+    let labels = label_map(bootstrap);
+    let mut offline_categories = Vec::with_capacity(categories.len());
+    for id in categories {
+        let pool = snapshot.pools.get(id).ok_or_else(|| {
+            CommandError::usage(format!(
+                "离线池快照缺少分类「{id}」：先运行 musectl bootstrap --with-pools 刷新"
+            ))
+        })?;
+        offline_categories.push(OfflineCategory {
+            id: id.clone(),
+            label: labels.get(id).cloned().unwrap_or_else(|| id.clone()),
+            pool: pool.clone(),
+        });
+    }
+    let draw: OfflineDraw = match offline_uniform_select(&offline_categories, seed, count as usize) {
+        Ok(draw) => draw,
+        Err(OfflineError::PoolTooSmall { label, size, count }) => {
+            // 与服务端同参数 400 业务拒绝同一语义：映射退出码 4（脚本与远程体验一致）
+            return Err(CommandError {
+                exit_code: EXIT_BUSINESS,
+                code: None,
+                message: OfflineError::PoolTooSmall { label, size, count }.to_string(),
+                trace_id: None,
+            });
+        }
+        Err(OfflineError::InvalidCount) => {
+            return Err(CommandError::usage("抽卡轮数必须大于 0"));
+        }
+    };
+    let text = match format {
+        CliFormat::Human => {
+            render_draw_offline(&draw, &labels, categories, seed, args.explain, snapshot.fetched_at)
+        }
+        CliFormat::Json => render_draw_offline_json(&draw, categories, seed, snapshot.fetched_at),
+        CliFormat::Markdown | CliFormat::Text => unreachable!("离线格式已在 resolve_draw_format 收窄"),
+    };
+    write_out(args.out.as_deref(), &text, seed)?;
+    Ok(EXIT_OK)
+}
+
+/// 输出落盘/stdout（远程与离线共用）。
+fn write_out(out: Option<&std::path::Path>, text: &str, seed: i64) -> Result<(), CommandError> {
+    match out {
+        Some(path) => {
+            if let Some(parent) = path.parent() {
+                if !parent.as_os_str().is_empty() {
+                    fs::create_dir_all(parent).map_err(|error| {
+                        CommandError::usage(format!(
+                            "创建输出目录失败（{}）：{error}",
+                            parent.display()
+                        ))
+                    })?;
+                }
+            }
+            let mut file = fs::File::create(path).map_err(|error| {
+                CommandError::usage(format!("创建输出文件失败（{}）：{error}", path.display()))
+            })?;
+            file.write_all(text.as_bytes()).map_err(|error| {
+                CommandError::usage(format!("写输出文件失败（{}）：{error}", path.display()))
+            })?;
+            println!("已写入 {}（种子 {}）", path.display(), seed);
+            Ok(())
+        }
+        None => {
+            println!("{text}");
+            Ok(())
+        }
     }
 }
 

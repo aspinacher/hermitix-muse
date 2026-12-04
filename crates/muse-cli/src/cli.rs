@@ -23,6 +23,9 @@ pub struct Cli {
     /// 配置文件路径（默认 ~/.muse/config.toml；测试隔离用）
     #[arg(long, global = true, env = "MUSE_CONFIG_PATH")]
     pub config: Option<PathBuf>,
+    /// 离线模式（S3）：仅 draw/categories 可用，读本地缓存不联网（设计 §4.2/§4.3）
+    #[arg(long, global = true)]
+    pub offline: bool,
     #[command(subcommand)]
     pub command: Command,
 }
@@ -32,8 +35,8 @@ pub enum Command {
     /// 健康检查（GET /health）
     Health,
     /// 拉取分类与业务配置并刷新本地缓存
-    Bootstrap,
-    /// 列出素材分类（读本地缓存，缺失时自动拉取）
+    Bootstrap(BootstrapArgs),
+    /// 列出素材分类（读本地缓存，缺失时自动拉取；--offline 时仅读缓存）
     Categories,
     /// 抽卡（远程；markdown/text 透传服务端渲染，json 输出完整信封）
     Draw(DrawArgs),
@@ -47,6 +50,13 @@ pub enum Command {
     Refresh(RefreshArgs),
     /// profile 配置管理（~/.muse/config.toml）
     Config(ConfigArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct BootstrapArgs {
+    /// 同时按分类分页拉取启用池快照入缓存（draw --offline 的前置；不传仅刷分类与设置）
+    #[arg(long)]
+    pub with_pools: bool,
 }
 
 #[derive(Debug, Args)]

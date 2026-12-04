@@ -2,6 +2,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::collections::HashSet;
 
+/// 离线抽卡内核（CLI S3）：java-random-v1 均匀路径的服务端等价实现与 oracle 向量守护。
+pub mod offline;
+
 /// 服务健康检查（契约 HealthEnvelope.data）：CLI/UI/脚本统一探测入口。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

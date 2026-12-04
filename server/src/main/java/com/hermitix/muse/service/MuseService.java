@@ -1609,9 +1609,7 @@ public final class MuseService implements AutoCloseable {
                 anyWeighted = true;
                 selected.put(category.id(), weightedSample(effective, weights, request.count(), random));
             } else {
-                List<MuseMaterial> shuffled = new ArrayList<>(effective);
-                shuffle(shuffled, random);
-                selected.put(category.id(), new ArrayList<>(shuffled.subList(0, request.count())));
+                selected.put(category.id(), uniformTake(category, effective, random, request.count()));
             }
         }
         // 指纹：均匀路径保持原输入零退化；加权路径并入生效偏好摘要（算法标识同步区分版本）。
@@ -2078,7 +2076,8 @@ public final class MuseService implements AutoCloseable {
         return false;
     }
 
-    private static String catalogFingerprint(List<MuseCategory> categories, Map<String, List<MuseMaterial>> pools) {
+    /** 目录指纹（CLI S3 oracle 与服务端共用同一公式，包私有可见供测试夹具调用）。 */
+    static String catalogFingerprint(List<MuseCategory> categories, Map<String, List<MuseMaterial>> pools) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             for (MuseCategory category : categories) {
@@ -2104,7 +2103,7 @@ public final class MuseService implements AutoCloseable {
             throw new IllegalStateException(impossible);
         }
     }
-    private static void updateDigest(MessageDigest digest, String value) {
+    static void updateDigest(MessageDigest digest, String value) {
         digest.update(value == null ? new byte[]{0} : value.getBytes(StandardCharsets.UTF_8));
         digest.update((byte) 31);
     }
@@ -2143,6 +2142,22 @@ public final class MuseService implements AutoCloseable {
             items.set(index, items.get(other));
             items.set(other, swap);
         }
+    }
+
+    /**
+     * java-random-v1 均匀路径单类选区（CLI S3 离线移植 oracle 与服务端共用同一实现）：
+     * 池须已按 ID 排序；消费共享随机流；降序 Fisher-Yates 后取前 count。
+     * 池不足时抛与服务端 draw() 相同文案的 IllegalArgumentException。
+     */
+    static List<MuseMaterial> uniformTake(MuseCategory category, List<MuseMaterial> sortedPool,
+                                          RandomGenerator random, int count) {
+        if (sortedPool.size() < count) {
+            throw new IllegalArgumentException("分类「" + category.label() + "」当前只有 " + sortedPool.size()
+                    + " 个候选词条，无法无重复抽取 " + count + " 轮；请减少数量或更换词条组合");
+        }
+        List<MuseMaterial> shuffled = new ArrayList<>(sortedPool);
+        shuffle(shuffled, random);
+        return new ArrayList<>(shuffled.subList(0, count));
     }
 
     /** 指数键无放回加权抽样：k(e) = -ln(u)/w(e)，k 升序取前 count；并列按词条 ID 字典序，保证同种子可复现。 */

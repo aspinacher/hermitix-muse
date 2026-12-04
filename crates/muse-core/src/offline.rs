@@ -1,0 +1,552 @@
+//! 离线抽卡内核（CLI S3）：`java-random-v1` 均匀路径的 Rust 移植。
+//!
+//! 与服务端 `MuseService` 的流式约定逐字节对齐（oracle 向量守护，见 `evals/draw-vectors.json`）：
+//! 1. 一个 `java.util.Random(seed)` 实例按「请求分类顺序」逐类消费随机流（分类顺序即用户传入顺序，服务端不排序）；
+//! 2. 每类池按词条 ID 字典序重排（ASCII ID 下与 Java `String.compareTo` 一致）；
+//! 3. 降序 Fisher-Yates（`index` 从 `size-1` 到 1，`other = nextInt(index+1)`）取前 `count`；
+//! 4. `catalogFingerprint` = SHA-256（分类 ID 无分隔符 + 每词条 13 字段逐字段 0x1F 分隔，null → 单字节 0x00）。
+//!
+//! 输入形态规范化（服务端 `MuseService.catalogFingerprint` 逐字节对齐的两个真实数据陷阱）：
+//! - `updatedAt == null` 时服务端哈希 **空串**（`getUpdatedAt() == null ? "" : …`），非 0x00 空标记；
+//! - `updatedAt` 序列化走 `LocalDateTime.toString()`——秒/分钟为零时省略（`T00:00:00`→`T00`、
+//!   `T00:05:00`→`T00:05`），而 API 层恒输出完整 `HH:mm:ss`；离线侧由 API 字符串反向折叠。
+//!
+//! 覆盖范围仅限均匀路径（无偏好/无目的/无组合/无联网补全）；加权路径与生成回退仍属服务端。
+
+use crate::Material;
+use serde::{Deserialize, Serialize};
+
+/// java-random-v1 均匀路径算法标识（与服务端 `MuseService.DRAW_ALGORITHM` 一致）。
+pub const ALGORITHM: &str = "java-random-v1";
+
+/// `java.util.Random` 48-bit LCG 等价实现（`new Random(seed)` + `nextInt(bound)`）。
+///
+/// 边界说明：Java 状态仅 48 位，故高位不同的种子会碰撞（如 `0` 与 `Long.MIN_VALUE`
+/// 序列相同、`-1` 与 `Long.MAX_VALUE` 序列相同）——这是 Java 原生语义，按兼容处理。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JavaRandom {
+    state: u64,
+}
+
+impl JavaRandom {
+    pub const MULTIPLIER: u64 = 0x5DEEC_E66D;
+    pub const ADDEND: u64 = 0xB;
+    pub const MASK: u64 = (1u64 << 48) - 1;
+
+    /// 等价于 `new Random(seed)`：`state = (seed ^ multiplier) & mask`。
+    pub fn new(seed: i64) -> Self {
+        Self { state: ((seed as u64) ^ Self::MULTIPLIER) & Self::MASK }
+    }
+
+    /// 等价于 `Random.next(bits)`：推进 LCG 一次，取新状态高 `bits` 位（`(int)` 截断语义）。
+    pub fn next(&mut self, bits: u32) -> i32 {
+        self.state = self.state.wrapping_mul(Self::MULTIPLIER).wrapping_add(Self::ADDEND) & Self::MASK;
+        (self.state >> (48 - bits)) as i32
+    }
+
+    /// 等价于 `Random.nextInt(bound)`（`bound > 0`）：2 的幂快速路径 + 拒绝采样修正取模偏差。
+    pub fn next_int(&mut self, bound: i32) -> i32 {
+        assert!(bound > 0, "bound must be positive");
+        let mut r = self.next(31);
+        let m = bound - 1;
+        if (bound & m) == 0 {
+            r = ((i64::from(bound) * i64::from(r)) >> 31) as i32;
+        } else {
+            let mut u = r;
+            loop {
+                r = u % bound;
+                if !(u - r + m < 0) {
+                    break;
+                }
+                u = self.next(31);
+            }
+        }
+        r
+    }
+}
+
+/// 离线分类输入：分类 ID、展示名（错误信息用）与候选池（顺序任意，内部按 ID 重排）。
+#[derive(Debug, Clone)]
+pub struct OfflineCategory {
+    pub id: String,
+    pub label: String,
+    pub pool: Vec<Material>,
+}
+
+/// 单轮抽卡组（与 `DrawGroup` 同构：第 N 轮 × 各分类一件）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OfflineGroup {
+    pub index: u32,
+    pub items: Vec<Material>,
+}
+
+/// 离线抽卡结果：每分类命中序列、按轮重组的分组与目录指纹。
+#[derive(Debug, Clone, PartialEq)]
+pub struct OfflineDraw {
+    /// 每分类按抽卡顺序选中的词条（key = 分类 ID，顺序 = 请求顺序）。
+    pub selected: Vec<(String, Vec<Material>)>,
+    pub groups: Vec<OfflineGroup>,
+    pub fingerprint: String,
+}
+
+/// 离线抽卡前置条件不满足（池不足）。
+#[derive(Debug, Clone, thiserror::Error, PartialEq, Eq)]
+pub enum OfflineError {
+    #[error("分类「{label}」当前只有 {size} 个候选词条，无法无重复抽取 {count} 轮；请减少数量或更换词条组合")]
+    PoolTooSmall { label: String, size: usize, count: usize },
+    #[error("抽卡数量必须大于 0")]
+    InvalidCount,
+}
+
+/// 离线均匀抽卡（`java-random-v1` 均匀路径的服务端等价实现）。
+///
+/// - 分类顺序 = 传入顺序（镜像服务端 `validateCategories` 保序）；
+/// - 池不足时报 [`OfflineError::PoolTooSmall`]（与服务端 400 文案一致）；
+/// - 无随机源缺省：seed 由调用方给定（CLI `--seed` 缺省时由离线侧显式报错指引，不自行生成）。
+pub fn offline_uniform_select(
+    categories: &[OfflineCategory],
+    seed: i64,
+    count: usize,
+) -> Result<OfflineDraw, OfflineError> {
+    if count == 0 {
+        return Err(OfflineError::InvalidCount);
+    }
+    let mut random = JavaRandom::new(seed);
+    let mut selected: Vec<(String, Vec<Material>)> = Vec::with_capacity(categories.len());
+    // 指纹输入 = 每分类排序后的生效池（洗牌前，与服务端 pools 快照一致），按分类顺序即时累积。
+    let mut hasher = Sha256::new();
+    for category in categories {
+        let mut pool = category.pool.clone();
+        pool.sort_by(|a, b| a.id.cmp(&b.id));
+        if pool.len() < count {
+            return Err(OfflineError::PoolTooSmall {
+                label: category.label.clone(),
+                size: pool.len(),
+                count,
+            });
+        }
+        hasher.update(category.id.as_bytes());
+        for item in &pool {
+            update_field(&mut hasher, Some(item.id.as_str()));
+            update_field(&mut hasher, Some(item.name.as_str()));
+            update_field(&mut hasher, Some(item.summary.as_str()));
+            update_field(&mut hasher, Some(item.tags.join(",").as_str()));
+            update_field(&mut hasher, Some(item.source.as_str()));
+            update_field(&mut hasher, item.source_url.as_deref());
+            update_field(&mut hasher, item.appearance.as_deref());
+            update_field(&mut hasher, item.personality.as_deref());
+            update_field(&mut hasher, item.background.as_deref());
+            update_field(&mut hasher, item.abilities.as_deref());
+            update_field(&mut hasher, item.habits.as_deref());
+            update_field(&mut hasher, item.relations.as_deref());
+            update_field(&mut hasher, Some(server_updated_at(item.updated_at.as_deref()).as_str()));
+        }
+        // 降序 Fisher-Yates：与服务端 shuffle() 逐字节同流。
+        for index in (1..pool.len()).rev() {
+            let other = random.next_int(index as i32 + 1) as usize;
+            pool.swap(index, other);
+        }
+        let taken: Vec<Material> = pool.into_iter().take(count).collect();
+        selected.push((category.id.clone(), taken));
+    }
+    let fingerprint = to_lower_hex(hasher.finish());
+    let mut groups = Vec::with_capacity(count);
+    for index in 0..count {
+        let items = selected
+            .iter()
+            .map(|(_, items)| items[index].clone())
+            .collect::<Vec<_>>();
+        groups.push(OfflineGroup { index: index as u32 + 1, items });
+    }
+    Ok(OfflineDraw { selected, groups, fingerprint })
+}
+
+/// 服务端 `updateDigest` 移植：null → 单字节 0x00，否则 UTF-8 字节，随后统一 0x1F 分隔。
+fn update_field(hasher: &mut Sha256, value: Option<&str>) {
+    match value {
+        None => hasher.update(&[0u8]),
+        Some(text) => hasher.update(text.as_bytes()),
+    }
+    hasher.update(&[0x1F]);
+}
+
+/// `updatedAt` 的服务端口径规范化（`MuseService.catalogFingerprint` 对齐）：
+/// 1. `None` → 空串（服务端 `getUpdatedAt() == null ? "" : …`，非 0x00 空标记）；
+/// 2. 非空值折叠为 `LocalDateTime.toString()` 形态：秒为零且无小数时省略 `:ss`，
+///    分钟与秒均为零时进一步省略 `:mm`（API 层恒输出完整 `HH:mm:ss`，需反向还原）。
+fn server_updated_at(value: Option<&str>) -> String {
+    let Some(text) = value else {
+        return String::new();
+    };
+    let Some((date, time)) = text.split_once('T') else {
+        return text.to_string();
+    };
+    let parts: Vec<&str> = time.split(':').collect();
+    if parts.len() != 3 {
+        return text.to_string(); // 非 HH:MM:SS 形态（带小数/偏移/缺秒）保持原样
+    }
+    let [hour, minute, second] = [parts[0], parts[1], parts[2]];
+    if second != "00" {
+        return text.to_string();
+    }
+    if minute == "00" {
+        format!("{date}T{hour}")
+    } else {
+        format!("{date}T{hour}:{minute}")
+    }
+}
+
+fn to_lower_hex(bytes: [u8; 32]) -> String {
+    let mut out = String::with_capacity(64);
+    for byte in bytes {
+        out.push(char::from_digit(byte as u32 >> 4, 16).unwrap_or('0'));
+        out.push(char::from_digit(byte as u32 & 0xF, 16).unwrap_or('0'));
+    }
+    out
+}
+
+/// 零依赖 SHA-256（FIPS 180-4）；oracle 向量指纹与服务端 `MessageDigest` 输出逐字节一致。
+#[derive(Clone)]
+pub struct Sha256 {
+    state: [u32; 8],
+    buffer: [u8; 64],
+    buffered: usize,
+    length: u64,
+}
+
+const SHA256_K: [u32; 64] = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+];
+
+impl Sha256 {
+    pub fn new() -> Self {
+        Self {
+            state: [
+                0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+                0x5be0cd19,
+            ],
+            buffer: [0u8; 64],
+            buffered: 0,
+            length: 0,
+        }
+    }
+
+    pub fn update(&mut self, mut data: &[u8]) {
+        self.length = self.length.wrapping_add(data.len() as u64);
+        if self.buffered > 0 {
+            let need = 64 - self.buffered;
+            let take = need.min(data.len());
+            self.buffer[self.buffered..self.buffered + take].copy_from_slice(&data[..take]);
+            self.buffered += take;
+            data = &data[take..];
+            if self.buffered == 64 {
+                let block = self.buffer;
+                self.process(&block);
+                self.buffered = 0;
+            }
+        }
+        while data.len() >= 64 {
+            let mut block = [0u8; 64];
+            block.copy_from_slice(&data[..64]);
+            self.process(&block);
+            data = &data[64..];
+        }
+        if !data.is_empty() {
+            self.buffer[..data.len()].copy_from_slice(data);
+            self.buffered = data.len();
+        }
+    }
+
+    pub fn finish(mut self) -> [u8; 32] {
+        let bits = self.length.wrapping_mul(8);
+        self.update(&[0x80]);
+        while self.buffered != 56 {
+            self.update(&[0x00]);
+        }
+        let length_bytes = bits.to_be_bytes();
+        self.update(&length_bytes);
+        debug_assert_eq!(self.buffered, 0);
+        let mut out = [0u8; 32];
+        for (index, word) in self.state.iter().enumerate() {
+            out[index * 4..index * 4 + 4].copy_from_slice(&word.to_be_bytes());
+        }
+        out
+    }
+
+    fn process(&mut self, block: &[u8; 64]) {
+        let mut w = [0u32; 64];
+        for index in 0..16 {
+            w[index] = u32::from_be_bytes([
+                block[index * 4],
+                block[index * 4 + 1],
+                block[index * 4 + 2],
+                block[index * 4 + 3],
+            ]);
+        }
+        for index in 16..64 {
+            let s0 = w[index - 15].rotate_right(7) ^ w[index - 15].rotate_right(18) ^ (w[index - 15] >> 3);
+            let s1 = w[index - 2].rotate_right(17) ^ w[index - 2].rotate_right(19) ^ (w[index - 2] >> 10);
+            w[index] = w[index - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[index - 7])
+                .wrapping_add(s1);
+        }
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = self.state;
+        for index in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let temp1 = h
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(SHA256_K[index])
+                .wrapping_add(w[index]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let temp2 = s0.wrapping_add(maj);
+            h = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(temp1);
+            d = c;
+            c = b;
+            b = a;
+            a = temp1.wrapping_add(temp2);
+        }
+        let deltas = [a, b, c, d, e, f, g, h];
+        for (slot, delta) in self.state.iter_mut().zip(deltas) {
+            *slot = slot.wrapping_add(delta);
+        }
+    }
+}
+
+impl Default for Sha256 {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn material(id: &str) -> Material {
+        Material {
+            id: id.to_string(),
+            category: "character".to_string(),
+            name: format!("name-{id}"),
+            summary: format!("summary-{id}"),
+            source: "seed".to_string(),
+            source_url: None,
+            tags: vec![format!("tag-{id}")],
+            status: "ENABLED".to_string(),
+            owner_user_id: None,
+            seed_batch: None,
+            appearance: None,
+            personality: None,
+            background: None,
+            abilities: None,
+            habits: None,
+            relations: None,
+            current_status: None,
+            slot_name: None,
+            created_at: None,
+            updated_at: Some("2026-01-01T00:00:01".to_string()),
+        }
+    }
+
+    fn pool(size: usize) -> Vec<Material> {
+        (0..size).map(|index| material(&format!("m{index:04}"))).collect()
+    }
+
+    #[test]
+    fn java_random_next_int_matches_jvm_golden_sequences() {
+        // 黄金序列由本机 JDK 25 实跑 java.util.Random 生成（GoldenRandom.java）。
+        let cases: &[(i64, &[i32])] = &[
+            (0, &[60, 48, 29, 47, 15, 53]),
+            (1, &[85, 88, 47, 13, 54, 4]),
+            (-1, &[13, 25, 79, 39, 4, 38]),
+            (42, &[30, 63, 48, 84, 70, 25]),
+            (1234567890123, &[10, 30, 78, 79, 48, 65]),
+        ];
+        for (seed, expected) in cases {
+            let mut random = JavaRandom::new(*seed);
+            let actual: Vec<i32> = (0..expected.len()).map(|_| random.next_int(100)).collect();
+            assert_eq!(actual, *expected, "nextInt(100) sequence for seed {seed}");
+        }
+        // 小 bound + 高位种子碰撞（48 位状态语义）。
+        let mut random = JavaRandom::new(i64::MIN);
+        assert_eq!(
+            (0..4).map(|_| random.next_int(7)).collect::<Vec<_>>(),
+            vec![5, 2, 4, 2]
+        );
+        assert_eq!(JavaRandom::new(7).next_int(1), 0, "nextInt(1) 恒 0（2 的幂快速路径）");
+    }
+
+    #[test]
+    fn sha256_matches_published_digest_vectors() {
+        assert_eq!(
+            to_lower_hex({
+                let mut hasher = Sha256::new();
+                hasher.update(b"");
+                hasher.finish()
+            }),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        assert_eq!(
+            to_lower_hex({
+                let mut hasher = Sha256::new();
+                hasher.update(b"abc");
+                hasher.finish()
+            }),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        // 跨块边界（>64 字节）与逐段 update 一致性。
+        let mut chunked = Sha256::new();
+        for chunk in b"the quick brown fox jumps over the lazy dog".chunks(7) {
+            chunked.update(chunk);
+        }
+        let mut whole = Sha256::new();
+        whole.update(b"the quick brown fox jumps over the lazy dog");
+        assert_eq!(chunked.finish(), whole.finish());
+    }
+
+    #[test]
+    fn offline_select_sorts_pool_by_id_before_shuffle() {
+        // 同一池不同传入顺序 → 同一结果（排序确定性）。
+        let forward = pool(12);
+        let mut reversed = pool(12);
+        reversed.reverse();
+        let a = vec![OfflineCategory {
+            id: "character".to_string(),
+            label: "人物".to_string(),
+            pool: forward,
+        }];
+        let b = vec![OfflineCategory {
+            id: "character".to_string(),
+            label: "人物".to_string(),
+            pool: reversed,
+        }];
+        let first = offline_uniform_select(&a, 42, 3).expect("select");
+        let second = offline_uniform_select(&b, 42, 3).expect("select");
+        assert_eq!(first.groups, second.groups);
+        assert_eq!(first.fingerprint, second.fingerprint);
+        // 同 seed 复现；异 seed 不同（确定性 + 敏感性）。
+        assert_eq!(
+            first.groups,
+            offline_uniform_select(&a, 42, 3).expect("select").groups
+        );
+        assert_ne!(
+            first.groups,
+            offline_uniform_select(&a, 43, 3).expect("select").groups
+        );
+    }
+
+    #[test]
+    fn offline_select_shares_random_stream_across_categories() {
+        // 共享随机流：两类同时抽 vs 逐类抽的消耗顺序固定为请求顺序。
+        let categories = vec![
+            OfflineCategory {
+                id: "character".to_string(),
+                label: "人物".to_string(),
+                pool: pool(10),
+            },
+            OfflineCategory {
+                id: "weapon".to_string(),
+                label: "兵器".to_string(),
+                pool: pool(8),
+            },
+        ];
+        let result = offline_uniform_select(&categories, 99, 2).expect("select");
+        assert_eq!(result.selected.len(), 2);
+        assert_eq!(result.selected[0].1.len(), 2);
+        assert_eq!(result.groups.len(), 2);
+        assert_eq!(result.groups[0].items.len(), 2, "每组每分类一件");
+        assert_eq!(result.groups[0].items[0].id, result.selected[0].1[0].id);
+    }
+
+    #[test]
+    fn offline_select_pool_too_small_mirrors_server_error() {
+        let categories = vec![OfflineCategory {
+            id: "plant".to_string(),
+            label: "植物".to_string(),
+            pool: pool(2),
+        }];
+        assert_eq!(
+            offline_uniform_select(&categories, 1, 3),
+            Err(OfflineError::PoolTooSmall {
+                label: "植物".to_string(),
+                size: 2,
+                count: 3
+            })
+        );
+        assert_eq!(
+            offline_uniform_select(&categories, 1, 0),
+            Err(OfflineError::InvalidCount)
+        );
+    }
+
+    #[test]
+fn fingerprint_normalizes_updated_at_to_server_semantics() {
+    // 服务端口径（MuseService.catalogFingerprint）：
+    // - null updatedAt 哈希空串（非 0x00 空标记）——曾因此整库指纹漂移（10:28 现网 parity 冒烟失配）；
+    // - LocalDateTime.toString() 零秒省略：T00:00:00→T00、T00:05:00→T00:05（API 恒输出完整 HH:mm:ss）。
+    let with_updated_at = |value: Option<&str>| {
+        let mut materials = pool(3);
+        for material in materials.iter_mut() {
+            material.updated_at = value.map(str::to_string);
+        }
+        materials
+    };
+    let categories = |pool: Vec<Material>| {
+        vec![OfflineCategory {
+            id: "character".to_string(),
+            label: "人物".to_string(),
+            pool,
+        }]
+    };
+    let fingerprint = |value: Option<&str>| {
+        offline_uniform_select(&categories(with_updated_at(value)), 7, 2)
+            .expect("select")
+            .fingerprint
+    };
+    let ids = |value: Option<&str>| {
+        offline_uniform_select(&categories(with_updated_at(value)), 7, 2)
+            .expect("select")
+            .selected
+            .iter()
+            .map(|(_, items)| items.iter().map(|item| item.id.clone()).collect::<Vec<_>>())
+            .collect::<Vec<_>>()
+    };
+
+    // null 与空串同指纹（服务端三元等价）。
+    assert_eq!(fingerprint(None), fingerprint(Some("")));
+    // 零秒折叠：完整串与折叠串同指纹；分钟为零折叠到小时。
+    assert_eq!(fingerprint(Some("2026-01-01T00:00:00")), fingerprint(Some("2026-01-01T00")));
+    assert_eq!(fingerprint(Some("2026-01-01T00:05:00")), fingerprint(Some("2026-01-01T00:05")));
+    // 非零秒保持原样，且与零秒串可区分。
+    assert_ne!(fingerprint(Some("2026-01-01T00:00:00")), fingerprint(Some("2026-01-01T00:00:01")));
+    // 选区不受时间戳形态影响。
+    assert_eq!(ids(Some("2026-01-01T00:00:00")), ids(Some("2026-01-01T00")));
+}
+
+#[test]
+fn server_updated_at_collapses_zero_seconds_like_local_date_time() {
+    assert_eq!(server_updated_at(None), "");
+    assert_eq!(server_updated_at(Some("2026-01-01T00:00:00")), "2026-01-01T00");
+    assert_eq!(server_updated_at(Some("2026-01-01T00:05:00")), "2026-01-01T00:05");
+    assert_eq!(server_updated_at(Some("2026-01-01T00:05:03")), "2026-01-01T00:05:03");
+    assert_eq!(server_updated_at(Some("2026-01-01T13:11:01")), "2026-01-01T13:11:01");
+    // 非标准形态（无 T / 带小数 / 缺秒）原样返回，不做猜测性改写。
+    assert_eq!(server_updated_at(Some("2026-01-01")), "2026-01-01");
+    assert_eq!(server_updated_at(Some("2026-01-01T00:00:00.500")), "2026-01-01T00:00:00.500");
+    assert_eq!(server_updated_at(Some("2026-01-01T00:00")), "2026-01-01T00:00");
+}
+}
