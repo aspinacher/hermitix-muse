@@ -162,6 +162,9 @@ window { background-color: #F6F8FD; }
 .page-tab-title { font-size: 13px; font-weight: 600; color: #1F2536; }
 
 /* 设置页 key/value 行（服务端业务配置只读列表）。 */
+.settings-kv-head { border-bottom: 1px solid #C9D2E3; padding-bottom: 4px; margin-bottom: 2px; }
+.settings-kv-head .settings-kv-key, .settings-kv-head .settings-kv-value { font-weight: 700; }
+.settings-kv-row { border-bottom: 1px solid #EDF1F7; padding: 3px 0; }
 .settings-kv-key { font-size: 11px; color: #4E5872; }
 .settings-kv-value { font-size: 11px; font-weight: 700; color: #33409E; }
 
@@ -1320,9 +1323,20 @@ fn render_settings_server_list(ui: &Ui) {
         ui.settings_server_list.append(&hint);
         return;
     }
-    for (key, value) in rows {
+    // 表头：两列对齐（配置键 / 当前值），行间细分隔线——36 项可逐行扫读。
+    let head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    head.add_css_class("settings-kv-head");
+    let head_key = gtk::Label::new(Some("配置键"));
+    head_key.add_css_class("settings-kv-key"); head_key.set_halign(gtk::Align::Start); head_key.set_hexpand(true);
+    let head_value = gtk::Label::new(Some("当前值"));
+    head_value.add_css_class("settings-kv-value"); head_value.set_halign(gtk::Align::End);
+    head.append(&head_key); head.append(&head_value);
+    ui.settings_server_list.append(&head);
+    for (index, (key, value)) in rows.iter().enumerate() {
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        let key_label = gtk::Label::new(Some(&key));
+        row.add_css_class("settings-kv-row");
+        if index % 2 == 1 { row.add_css_class("settings-kv-row--alt"); }
+        let key_label = gtk::Label::new(Some(key));
         key_label.add_css_class("settings-kv-key");
         key_label.set_halign(gtk::Align::Start); key_label.set_hexpand(true);
         key_label.set_wrap(false); key_label.set_selectable(true);
