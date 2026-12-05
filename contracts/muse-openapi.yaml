@@ -252,68 +252,6 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
-  /api/muse/combos:
-    get:
-      summary: 列出当前用户的组合（V13，含槽位明细）
-      responses:
-        "200": { $ref: "#/components/responses/Combos" }
-        "401": { $ref: "#/components/responses/Error" }
-        "405": { $ref: "#/components/responses/MethodNotAllowed" }
-    post:
-      summary: 新建组合（槽位候选来源至少一种、count 区间、分类/标签/词条存在性与数量上限校验）
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/ComboInput" }
-      responses:
-        "200": { $ref: "#/components/responses/ComboItem" }
-        "400": { $ref: "#/components/responses/Error" }
-        "401": { $ref: "#/components/responses/Error" }
-        "405": { $ref: "#/components/responses/MethodNotAllowed" }
-  /api/muse/combos/{id}:
-    get:
-      summary: 读取当前用户拥有的组合（含槽位明细）
-      parameters:
-        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
-      responses:
-        "200": { $ref: "#/components/responses/ComboItem" }
-        "400": { $ref: "#/components/responses/Error" }
-        "401": { $ref: "#/components/responses/Error" }
-        "405": { $ref: "#/components/responses/MethodNotAllowed" }
-    put:
-      summary: 更新当前用户拥有的组合（名称与槽位整体替换，槽位按数组顺序重排；DISABLED 组合返回 400）
-      parameters:
-        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/ComboInput" }
-      responses:
-        "200": { $ref: "#/components/responses/ComboItem" }
-        "400": { $ref: "#/components/responses/Error" }
-        "401": { $ref: "#/components/responses/Error" }
-        "405": { $ref: "#/components/responses/MethodNotAllowed" }
-    post:
-      summary: 组合状态操作：disable（不参与抽卡装载并冻结编辑）或 enable（恢复）
-      parameters:
-        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
-        - { name: action, in: query, required: true, schema: { type: string, enum: [enable, disable] }, description: 其他取值 400 }
-      responses:
-        "200": { $ref: "#/components/responses/ComboItem" }
-        "400": { $ref: "#/components/responses/Error" }
-        "401": { $ref: "#/components/responses/Error" }
-        "405": { $ref: "#/components/responses/MethodNotAllowed" }
-    delete:
-      summary: 删除当前用户拥有的组合（内置全局组合 owner='' 不可删除）
-      parameters:
-        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
-      responses:
-        "200": { $ref: "#/components/responses/Delete" }
-        "400": { $ref: "#/components/responses/Error" }
-        "401": { $ref: "#/components/responses/Error" }
-        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/muse/materials/{id}:
     put:
       summary: 更新当前用户拥有的自定义素材，内置与联网素材不可修改
@@ -525,24 +463,6 @@ components:
               - $ref: "#/components/schemas/Envelope"
               - type: object
                 properties: { data: { type: array, items: { $ref: "#/components/schemas/Tag" } } }
-    ComboItem:
-      description: 单个组合
-      content:
-        application/json:
-          schema:
-            allOf:
-              - $ref: "#/components/schemas/Envelope"
-              - type: object
-                properties: { data: { $ref: "#/components/schemas/Combo" } }
-    Combos:
-      description: 组合列表
-      content:
-        application/json:
-          schema:
-            allOf:
-              - $ref: "#/components/schemas/Envelope"
-              - type: object
-                properties: { data: { type: array, items: { $ref: "#/components/schemas/Combo" } } }
     Delete:
       description: 删除结果
       content:
@@ -671,7 +591,7 @@ components:
         settings:
           type: object
           additionalProperties: { type: integer, format: int64 }
-          description: 业务配置键值对，例如 draw.count.max、draw.categories.max、online.query.max.length、materials.page.size.default、materials.page.size.max、materials.refresh.limit.max、combo.name.max.length、combo.slots.max、combo.slot.count.max、combo.max.per.owner、combo.slot.name.max.length
+          description: 业务配置键值对，例如 draw.count.max、draw.categories.max、online.query.max.length、materials.page.size.default、materials.page.size.max、materials.refresh.limit.max、history.note.max.length
         tagDimensions:
           type: object
           additionalProperties: { type: integer, format: int64 }
@@ -710,9 +630,8 @@ components:
     DrawRequest:
       type: object
       required: [count]
-      description: comboId（组合通道）与 categories/purposeId/tags 互斥（同传 400）；categories 与 purposeId 二选一；同时提供返回 400。tags 仅可用于 categories 通道（与 purposeId 同时提供返回 400）
+      description: categories 与 purposeId 二选一；同时提供返回 400。tags 仅可用于 categories 通道（与 purposeId 同时提供返回 400）
       properties:
-        comboId:
           type: string
           nullable: true
           format: uuid
@@ -765,8 +684,6 @@ components:
           description: 本次抽卡实际参与的偏好（按分类槽位 × 全序展开）；空数组 = 无偏好参与
           items: { $ref: "#/components/schemas/AppliedPreference" }
         prefSnapshot: { type: object, nullable: true, description: 生效偏好快照（即时响应与历史接口均返回），复现以快照为准 }
-        comboId: { type: string, nullable: true, format: uuid, description: 本次抽卡所用组合（V13/P2 组合通道）；legacy/目的通道为 null }
-        comboSnapshot: { type: object, nullable: true, description: 组合快照（V13/P2：id/name/status/slots 槽位定义全量），复现以快照为准；非组合通道为 null }
         createdAt: { type: string, format: date-time }
     ProjectInput:
       type: object
@@ -866,60 +783,6 @@ components:
       required: [name]
       properties:
         name: { type: string, minLength: 1, description: 名称全局唯一（跨所有者）；长度上限为设置 material.tag.max.length（默认 24） }
-    ComboInput:
-      type: object
-      required: [name, slots]
-      description: 组合写入载荷（V13，P1 仅 CRUD）：槽位按数组顺序整体替换（slotIndex = 数组下标，0 起）；槽位数量上限为设置 combo.slots.max（默认 8），组合数量上限为设置 combo.max.per.owner（默认 50）
-      properties:
-        name: { type: string, minLength: 1, description: 同一用户内唯一；长度上限为设置 combo.name.max.length（默认 120） }
-        description: { type: string, nullable: true }
-        slots:
-          type: array
-          minItems: 1
-          maxItems: 8
-          description: 至少一槽；同一组合内槽名去重
-          items: { $ref: "#/components/schemas/ComboSlotSpec" }
-    ComboSlotSpec:
-      type: object
-      description: 槽位候选来源（entryIds / categoryId / tagFilter）至少一种非空；count 上限为设置 combo.slot.count.max（默认 8，缺省 1）
-      properties:
-        name: { type: string, description: 槽名，同一组合内唯一；长度上限为设置 combo.slot.name.max.length（默认 60） }
-        categoryId: { type: string, nullable: true, description: 按分类抽取该槽位词条；未知或停用分类返回 400 }
-        tagFilter: { $ref: "#/components/schemas/ComboTagFilter" }
-        entryIds:
-          type: array
-          nullable: true
-          uniqueItems: true
-          description: 显式词条 ID；词条不存在或当前用户无权访问返回 400
-          items: { type: string }
-        count: { type: integer, minimum: 1, default: 1, description: 该槽位抽卡张数，区间 [1, combo.slot.count.max] }
-    ComboTagFilter:
-      type: object
-      description: 按标签命中槽位候选（与偏好 tagRule 同构，含任一 include 即命中、含任一 exclude 即排除且优先）；引用标签 ID 必须为 ACTIVE 标签
-      properties:
-        include: { type: array, items: { type: string } }
-        exclude: { type: array, items: { type: string } }
-    Combo:
-      type: object
-      description: 组合（V13）：多槽位词条组合定义；P2 起作为独立抽卡通道参与装载
-      properties:
-        id: { type: string, format: uuid }
-        name: { type: string }
-        description: { type: string, nullable: true }
-        status: { type: string, enum: [ENABLED, DISABLED], description: DISABLED 组合冻结编辑（PUT 返回 400）且不参与抽卡装载 }
-        slots:
-          type: array
-          items:
-            type: object
-            properties:
-              slotIndex: { type: integer, description: 槽位序号（0 起，按写入数组顺序） }
-              name: { type: string }
-              categoryId: { type: string, nullable: true }
-              tagFilter: { $ref: "#/components/schemas/ComboTagFilter" }
-              entryIds: { type: array, nullable: true, items: { type: string } }
-              count: { type: integer }
-        createdAt: { type: string, format: date-time }
-        updatedAt: { type: string, format: date-time }
     CategoryField:
       type: object
       description: 分类档案字段定义（V11）：客户端按 (categoryId, fieldKey) 下发定义渲染档案标题
