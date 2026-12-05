@@ -7,5 +7,4 @@ public record MuseDrawResult(String id, List<MuseDrawGroup> groups, String forma
                              List<String> warnings, LocalDateTime createdAt, long seed,
                              boolean favorite, String note, String algorithm, String catalogFingerprint,
                              String purposeId, Object purposeSnapshot, Object prefSnapshot,
-                             List<java.util.Map<String, Object>> appliedPreferences,
-                             String comboId, Object comboSnapshot) { }
+                             List<java.util.Map<String, Object>> appliedPreferences) { }

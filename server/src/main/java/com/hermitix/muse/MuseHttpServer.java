@@ -5,7 +5,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.hermitix.muse.model.MuseDrawRequest;
-import com.hermitix.muse.model.MuseComboInput;
 import com.hermitix.muse.model.MuseMaterialImportPayload;
 import com.hermitix.muse.model.MuseMaterialInput;
 import com.hermitix.muse.model.MuseMaterialQuery;
@@ -62,7 +61,6 @@ public final class MuseHttpServer implements AutoCloseable {
             Map.entry("/api/muse/materials/export", Set.of("GET")),
             Map.entry("/api/muse/draws", Set.of("GET", "POST")),
             Map.entry("/api/muse/purposes", Set.of("GET", "POST")),
-            Map.entry("/api/muse/combos", Set.of("GET", "POST")),
             Map.entry("/api/muse/preferences", Set.of("GET", "POST")),
             Map.entry("/api/muse/tags", Set.of("GET", "POST")),
             Map.entry("/api/muse/projects", Set.of("GET", "POST")));
@@ -296,31 +294,6 @@ public final class MuseHttpServer implements AutoCloseable {
                 service.deletePurpose(id, "local");
                 return success(Map.of("id", id, "deleted", true), traceId);
             }
-            if ("GET".equals(method) && "/api/muse/combos".equals(path)) {
-                return success(service.combos("local"), traceId);
-            }
-            if ("POST".equals(method) && "/api/muse/combos".equals(path)) {
-                MuseComboInput payload = json.readValue(body(request), MuseComboInput.class);
-                return success(service.createCombo(payload, "local"), traceId);
-            }
-            if (path.startsWith("/api/muse/combos/")) {
-                String id = singlePathSegment(path, "/api/muse/combos/", "组合不存在");
-                if ("GET".equals(method)) {
-                    return success(service.combo("local", id), traceId);
-                }
-                if ("PUT".equals(method)) {
-                    MuseComboInput payload = json.readValue(body(request), MuseComboInput.class);
-                    return success(service.updateCombo(id, payload, "local"), traceId);
-                }
-                if ("POST".equals(method)) {
-                    String action = parameter(query, "action", "");
-                    if ("enable".equals(action)) return success(service.setComboStatus(id, true, "local"), traceId);
-                    if ("disable".equals(action)) return success(service.setComboStatus(id, false, "local"), traceId);
-                    throw new HttpError(400, "组合操作仅支持 enable 或 disable");
-                }
-                service.deleteCombo(id, "local");
-                return success(Map.of("id", id, "deleted", true), traceId);
-            }
             if ("GET".equals(method) && "/api/muse/preferences".equals(path)) {
                 return success(service.preferences("local", parameter(query, "purposeId", null)), traceId);
             }
@@ -408,7 +381,6 @@ public final class MuseHttpServer implements AutoCloseable {
         if (path.startsWith("/api/muse/materials/")) return Set.of("PUT", "DELETE", "POST");
         if (path.startsWith("/api/muse/draws/")) return Set.of("GET", "PATCH", "DELETE");
         if (path.startsWith("/api/muse/purposes/")) return Set.of("PUT", "DELETE");
-        if (path.startsWith("/api/muse/combos/")) return Set.of("GET", "PUT", "DELETE", "POST");
         if (path.startsWith("/api/muse/preferences/")) return Set.of("PUT", "DELETE");
         if (path.startsWith("/api/muse/tags/")) return Set.of("POST");
         if (path.startsWith("/api/muse/projects/")) return Set.of("PUT", "POST");

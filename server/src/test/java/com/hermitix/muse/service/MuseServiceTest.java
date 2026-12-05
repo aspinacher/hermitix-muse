@@ -71,7 +71,7 @@ class MuseServiceTest {
         data.executeStatement("UPDATE muse_category SET label = '科幻人物' WHERE id = 'character'");
         assertEquals("科幻人物", service.categories().stream()
                 .filter(item -> "character".equals(item.get("id"))).findFirst().orElseThrow().get("label"));
-        MuseDrawResult result = service.draw(new MuseDrawRequest(List.of("character"), null, 1, "markdown", false, null, null, null, null, null), "local");
+        MuseDrawResult result = service.draw(new MuseDrawRequest(List.of("character"), null, 1, "markdown", false, null, null, null, null), "local");
         assertTrue(result.content().contains("科幻人物"), "格式化输出的分类名应来自数据库");
         assertTrue(result.content().contains("虚构人物") == false);
         data.executeStatement("UPDATE muse_category SET label = '虚构人物' WHERE id = 'character'");
@@ -87,7 +87,7 @@ class MuseServiceTest {
         assertTrue(service.allMaterials("character", "local").stream()
                 .anyMatch(item -> id.equals(item.getId()) && "改名后的星图师".equals(item.getName())),
                 "直接改库后完整素材列表应立即可见（绕过检索扫描上限）");
-        MuseDrawResult result = service.draw(new MuseDrawRequest(List.of("character"), null, 20, "text", false, null, 5L, null, null, null), "local");
+        MuseDrawResult result = service.draw(new MuseDrawRequest(List.of("character"), null, 20, "text", false, null, 5L, null, null), "local");
         Set<String> currentNames = service.allMaterials("character", "local").stream()
                 .map(MuseMaterial::getName).collect(java.util.stream.Collectors.toSet());
         assertTrue(result.groups().stream().flatMap(group -> group.items().stream())
@@ -97,7 +97,7 @@ class MuseServiceTest {
 
     @Test void offlineTwentyRoundsAreSupportedAndReproducible() {
         // 用户确认的产品边界：离线也必须支持 20 轮；素材池 20 条/类，恰好支持单分类 20 轮无重复。
-        MuseDrawRequest request = new MuseDrawRequest(List.of("plant"), null, 20, "json", false, null, 20261130L, null, null, null);
+        MuseDrawRequest request = new MuseDrawRequest(List.of("plant"), null, 20, "json", false, null, 20261130L, null, null);
         MuseDrawResult first = service.draw(request, "local");
         MuseDrawResult second = service.draw(request, "local");
         assertEquals(20, first.groups().size());
@@ -109,13 +109,13 @@ class MuseServiceTest {
         assertEquals(20, names.size(), "同分类 20 轮内不允许重复");
         assertEquals(first.groups(), second.groups());
         assertEquals(first.catalogFingerprint(), second.catalogFingerprint());
-        MuseDrawResult multi = service.draw(new MuseDrawRequest(List.of("plant", "animal", "weapon"), null, 20, "text", false, null, null, null, null, null), "local");
+        MuseDrawResult multi = service.draw(new MuseDrawRequest(List.of("plant", "animal", "weapon"), null, 20, "text", false, null, null, null, null), "local");
         assertEquals(20, multi.groups().size());
     }
 
     @Test void drawsExactCombinationsWithoutRepeatingWithinCategory() {
         MuseDrawResult result = service.draw(new MuseDrawRequest(
-                List.of("character", "weapon", "world"), null, 4, "markdown", false, null, null, null, null, null), "u1");
+                List.of("character", "weapon", "world"), null, 4, "markdown", false, null, null, null, null), "u1");
         assertEquals(4, result.groups().size());
         Map<String, Set<String>> names = new java.util.HashMap<>();
         for (MuseDrawGroup group : result.groups()) {
@@ -133,29 +133,29 @@ class MuseServiceTest {
     }
 
     @Test void seededDrawsAreReproducibleAndEveryResultExposesItsSeed() {
-        MuseDrawRequest request = new MuseDrawRequest(List.of("character", "weapon"), null, 5, "json", false, null, 20261123L, null, null, null);
+        MuseDrawRequest request = new MuseDrawRequest(List.of("character", "weapon"), null, 5, "json", false, null, 20261123L, null, null);
         MuseDrawResult first = service.draw(request, "u1");
         MuseDrawResult second = service.draw(request, "u1");
         assertEquals(first.seed(), 20261123L);
         assertEquals(first.groups(), second.groups());
         assertNotEquals(first.id(), second.id());
-        MuseDrawResult random = service.draw(new MuseDrawRequest(List.of("character"), null, 1, "text", false, null, null, null, null, null), "u1");
+        MuseDrawResult random = service.draw(new MuseDrawRequest(List.of("character"), null, 1, "text", false, null, null, null, null), "u1");
         assertNotNull(random.seed());
         assertEquals(random.seed(), service.history("u1", 1).get(0).get("seed"));
     }
     @Test void rendersJsonAndPlainText() throws Exception {
-        MuseDrawResult json = service.draw(new MuseDrawRequest(List.of("plant"), null, 2, "json", false, null, null, null, null, null), "u1");
+        MuseDrawResult json = service.draw(new MuseDrawRequest(List.of("plant"), null, 2, "json", false, null, null, null, null), "u1");
         JsonNode root = new ObjectMapper().readTree(json.content());
         assertEquals(2, root.get("groups").size());
         assertEquals(json.id(), root.get("drawId").asText());
-        MuseDrawResult text = service.draw(new MuseDrawRequest(List.of("animal"), null, 1, "text", false, null, null, null, null, null), "u1");
+        MuseDrawResult text = service.draw(new MuseDrawRequest(List.of("animal"), null, 1, "text", false, null, null, null, null), "u1");
         assertTrue(text.content().contains("灵感组合 1"));
         assertFalse(text.content().contains("{"));
     }
 
     @Test void onlineFailureFallsBackToBuiltinAndReportsWarning() {
         online.failure = new IllegalStateException("network unavailable");
-        MuseDrawResult result = service.draw(new MuseDrawRequest(List.of("character", "prop"), null, 2, "text", true, null, null, null, null, null), "u1");
+        MuseDrawResult result = service.draw(new MuseDrawRequest(List.of("character", "prop"), null, 2, "text", true, null, null, null, null), "u1");
         assertEquals(2, result.groups().size());
         assertEquals(2, result.warnings().size());
         assertTrue(result.warnings().get(0).contains("本地素材"));
@@ -163,7 +163,7 @@ class MuseServiceTest {
 
     @Test void onlineMaterialsAreMergedPersistedAndSourceLinked() {
         online.items = List.of(material("character", "星港引路人"), material("character", "时间典当商"));
-        MuseDrawResult result = service.draw(new MuseDrawRequest(List.of("character"), null, 1, "json", true, "星际", null, null, null, null), "u1");
+        MuseDrawResult result = service.draw(new MuseDrawRequest(List.of("character"), null, 1, "json", true, "星际", null, null, null), "u1");
         assertEquals(1, online.calls);
         assertEquals("星际", online.lastQuery);
         List<MuseMaterial> stored = data.mapper(MuseMaterialMapper.class).listByCategory("character", 100);
@@ -173,8 +173,8 @@ class MuseServiceTest {
     }
 
     @Test void historyIsUserScopedAndContainsFormattedOutput() {
-        MuseDrawResult mine = service.draw(new MuseDrawRequest(List.of("event"), null, 1, "markdown", false, null, null, null, null, null), "u1");
-        service.draw(new MuseDrawRequest(List.of("event"), null, 1, "text", false, null, null, null, null, null), "u2");
+        MuseDrawResult mine = service.draw(new MuseDrawRequest(List.of("event"), null, 1, "markdown", false, null, null, null, null), "u1");
+        service.draw(new MuseDrawRequest(List.of("event"), null, 1, "text", false, null, null, null, null), "u2");
         List<Map<String, Object>> u1 = service.history("u1", 20);
         List<Map<String, Object>> u2 = service.history("u2", 20);
         assertEquals(1, u1.size());
@@ -185,12 +185,12 @@ class MuseServiceTest {
     }
 
     @Test void rejectsInvalidRequestsAndInsufficientMaterial() {
-        assertThrows(IllegalArgumentException.class, () -> service.draw(new MuseDrawRequest(List.of(), null, 1, "text", false, null, null, null, null, null), "u1"));
-        assertThrows(IllegalArgumentException.class, () -> service.draw(new MuseDrawRequest(List.of("character", "character"), null, 1, "text", false, null, null, null, null, null), "u1"));
-        assertThrows(IllegalArgumentException.class, () -> service.draw(new MuseDrawRequest(List.of("missing"), null, 1, "text", false, null, null, null, null, null), "u1"));
-        assertThrows(IllegalArgumentException.class, () -> service.draw(new MuseDrawRequest(List.of("plant"), null, 0, "text", false, null, null, null, null, null), "u1"));
-        assertThrows(IllegalArgumentException.class, () -> service.draw(new MuseDrawRequest(List.of("plant"), null, 21, "text", false, null, null, null, null, null), "u1"));
-        assertThrows(IllegalArgumentException.class, () -> service.draw(new MuseDrawRequest(List.of("plant"), null, 1, "yaml", false, null, null, null, null, null), "u1"));
+        assertThrows(IllegalArgumentException.class, () -> service.draw(new MuseDrawRequest(List.of(), null, 1, "text", false, null, null, null, null), "u1"));
+        assertThrows(IllegalArgumentException.class, () -> service.draw(new MuseDrawRequest(List.of("character", "character"), null, 1, "text", false, null, null, null, null), "u1"));
+        assertThrows(IllegalArgumentException.class, () -> service.draw(new MuseDrawRequest(List.of("missing"), null, 1, "text", false, null, null, null, null), "u1"));
+        assertThrows(IllegalArgumentException.class, () -> service.draw(new MuseDrawRequest(List.of("plant"), null, 0, "text", false, null, null, null, null), "u1"));
+        assertThrows(IllegalArgumentException.class, () -> service.draw(new MuseDrawRequest(List.of("plant"), null, 21, "text", false, null, null, null, null), "u1"));
+        assertThrows(IllegalArgumentException.class, () -> service.draw(new MuseDrawRequest(List.of("plant"), null, 1, "yaml", false, null, null, null, null), "u1"));
         // 20 轮离线要求单分类至少 20 条；把 V6 词条池缩到 19 条后必须失败并给出可读提示
         List<MuseMaterial> plantBuiltin = service.allMaterials("plant", "local").stream()
                 .filter(item -> "builtin".equals(item.getSource())).toList();
@@ -198,7 +198,7 @@ class MuseServiceTest {
             data.executeStatement("DELETE FROM muse_material WHERE id = '" + item.getId() + "'");
         }
         IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
-                () -> service.draw(new MuseDrawRequest(List.of("plant"), null, 20, "text", false, null, null, null, null, null), "u1"));
+                () -> service.draw(new MuseDrawRequest(List.of("plant"), null, 20, "text", false, null, null, null, null), "u1"));
         assertTrue(failure.getMessage().contains("无法无重复抽取"), failure.getMessage());
     }
 
@@ -208,7 +208,7 @@ class MuseServiceTest {
         List<MuseMaterial> pool = service.allMaterials("plant", "local");
         assertEquals(1010 + builtinBefore, pool.size());
         assertTrue(pool.stream().anyMatch(m -> m.getName().equals("池完整性素材1009")));
-        MuseDrawResult result = service.draw(new MuseDrawRequest(List.of("plant"), null, 20, "text", false, null, 7L, null, null, null), "local");
+        MuseDrawResult result = service.draw(new MuseDrawRequest(List.of("plant"), null, 20, "text", false, null, 7L, null, null), "local");
         assertEquals(20, result.groups().size());
         assertEquals(pool.size() > 1000, true);
     }

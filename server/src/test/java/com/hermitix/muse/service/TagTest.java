@@ -40,7 +40,7 @@ class TagTest {
     }
 
     private MuseDrawResult draw(List<String> tags) {
-        return service.draw(new MuseDrawRequest(List.of("character"), tags, 1, "json", false, null, 42L, null, null, null), "local");
+        return service.draw(new MuseDrawRequest(List.of("character"), tags, 1, "json", false, null, 42L, null, null), "local");
     }
 
     @Test void tag01CreateListAndValidate() {
@@ -128,7 +128,7 @@ class TagTest {
         tag("目的互斥标签");
         IllegalArgumentException failure = assertThrows(IllegalArgumentException.class, () -> service.draw(
                 new MuseDrawRequest(List.of("character"), List.of("目的互斥标签"), 1, "json", false, null, 42L,
-                        String.valueOf(purpose.get("id")), null, null), "local"));
+                        String.valueOf(purpose.get("id")), null), "local"));
         assertTrue(failure.getMessage().contains("不能同时使用"), failure.getMessage());
     }
 
@@ -160,7 +160,7 @@ class TagTest {
         @SuppressWarnings("unchecked")
         Map<String, Object> settings = (Map<String, Object>) bootstrap.get("settings");
         assertEquals(8, ((Number) settings.get("draw.tags.max.count")).intValue());
-        assertEquals(41, settings.size(), "V13 组合 5 键 + V14 导入上限 1 键，设置键总数 35 → 41");
+        assertEquals(36, settings.size(), "V15 下线组合 5 键后：V13 标签维度保留、组合配置移除，设置键总数 41 → 36");
         @SuppressWarnings("unchecked")
         Map<String, Object> tagDimensions = (Map<String, Object>) bootstrap.get("tagDimensions");
         assertEquals(12, tagDimensions.size(), "11 档案维度 + 主题（元维度「标签」），各 1 个 ACTIVE 标签");

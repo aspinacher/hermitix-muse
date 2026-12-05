@@ -7,7 +7,6 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.hermitix.muse.mapper.MuseDrawMapper;
 import com.hermitix.muse.mapper.MuseCategoryFieldMapper;
-import com.hermitix.muse.mapper.MuseComboMapper;
 import com.hermitix.muse.mapper.MuseMaterialMapper;
 import com.hermitix.muse.mapper.MuseMaterialTagMapper;
 import com.hermitix.muse.mapper.MusePreferenceMapper;
@@ -16,9 +15,6 @@ import com.hermitix.muse.mapper.MuseProjectMapper;
 import com.hermitix.muse.mapper.MuseTagMapper;
 import com.hermitix.muse.model.MuseCategory;
 import com.hermitix.muse.model.MuseCategoryField;
-import com.hermitix.muse.model.MuseCombo;
-import com.hermitix.muse.model.MuseComboInput;
-import com.hermitix.muse.model.MuseComboSlot;
 import com.hermitix.muse.model.MuseDraw;
 import com.hermitix.muse.model.MuseDrawGroup;
 import com.hermitix.muse.model.MuseDrawRequest;
@@ -516,250 +512,6 @@ public final class MuseService implements AutoCloseable {
         return repository.mapper(MusePurposeMapper.class).countByProject(projectId);
     }
 
-    // ---- 组合模板（V13 / 组合化重设计 P1）：槽位序列即配方；CRUD 先行，组合抽卡通道随 P2 引擎落地 ----
-
-    /** 组合状态口径常量（数据访问层唯一定义）。 */
-    public static final String COMBO_ENABLED = "ENABLED";
-    public static final String COMBO_DISABLED = "DISABLED";
-
-    /** 列出当前用户组合（含槽位全量），供桌面端与抽卡通道消费。 */
-    public List<Map<String, Object>> combos(String userId) {
-        String owner = normalizeUser(userId);
-        List<Map<String, Object>> result = new ArrayList<>();
-        int limit = setting("combo.max.per.owner");
-        for (MuseCombo combo : repository.mapper(MuseComboMapper.class).listByOwner(owner, limit)) {
-            result.add(comboApi(combo));
-        }
-        return result;
-    }
-
-    /** 单查当前用户组合（含槽位明细）；不存在或无权访问按资源级语义拒绝。 */
-    public Map<String, Object> combo(String userId, String id) {
-        String owner = normalizeUser(userId);
-        return comboApi(requireCombo(id, owner));
-    }
-
-    public Map<String, Object> createCombo(MuseComboInput input, String userId) {
-        String owner = normalizeUser(userId);
-        List<MuseComboSlot> slots = validatedSlots(input, owner);
-        String clean = comboName(input);
-        MuseComboMapper mapper = repository.mapper(MuseComboMapper.class);
-        if (mapper.countByOwner(owner) >= setting("combo.max.per.owner")) {
-            throw new IllegalArgumentException("组合数量已达上限 " + setting("combo.max.per.owner"));
-        }
-        if (mapper.findByName(clean, owner) != null) throw new IllegalArgumentException("已存在同名组合: " + clean);
-        MuseCombo combo = new MuseCombo();
-        combo.setId(UUID.randomUUID().toString());
-        combo.setOwnerUserId(owner);
-        combo.setName(clean);
-        combo.setDescription(comboDescription(input));
-        combo.setStatus(COMBO_ENABLED);
-        combo.setCreatedAt(LocalDateTime.now());
-        combo.setUpdatedAt(combo.getCreatedAt());
-        mapper.insert(combo);
-        saveSlots(mapper, combo.getId(), slots);
-        return comboApi(mapper.findById(combo.getId(), owner));
-    }
-
-    /** PUT 全量更新：名称/说明 + 槽位整体替换（按数组顺序重建 slot_index）；DISABLED 组合禁止修改。 */
-    public Map<String, Object> updateCombo(String id, MuseComboInput input, String userId) {
-        String owner = normalizeUser(userId);
-        MuseCombo existing = requireCombo(id, owner);
-        if (COMBO_DISABLED.equals(existing.getStatus())) {
-            throw new IllegalArgumentException("组合已停用，请先启用再修改");
-        }
-        List<MuseComboSlot> slots = validatedSlots(input, owner);
-        String clean = comboName(input);
-        MuseComboMapper mapper = repository.mapper(MuseComboMapper.class);
-        MuseCombo clash = mapper.findByName(clean, owner);
-        if (clash != null && !clash.getId().equals(existing.getId())) {
-            throw new IllegalArgumentException("已存在同名组合: " + clean);
-        }
-        existing.setName(clean);
-        existing.setDescription(comboDescription(input));
-        existing.setUpdatedAt(LocalDateTime.now());
-        mapper.update(existing);
-        mapper.deleteSlots(existing.getId());
-        saveSlots(mapper, existing.getId(), slots);
-        return comboApi(mapper.findById(existing.getId(), owner));
-    }
-
-    /** 删除：仅自定义组合（内置 owner='' 只读，沿用 builtin 语义）；历史快照不失效。 */
-    public Map<String, Object> deleteCombo(String id, String userId) {
-        String owner = normalizeUser(userId);
-        requireCombo(id, owner);
-        if (owner.isEmpty()) throw new IllegalArgumentException("内置组合不可删除");
-        MuseComboMapper mapper = repository.mapper(MuseComboMapper.class);
-        mapper.deleteSlots(id.trim());
-        mapper.deleteById(id.trim(), owner);
-        return Map.of("id", id.trim(), "deleted", true);
-    }
-
-    /** 停用/启用：DISABLED 组合不可抽卡（P2 引擎落地校验）。 */
-    public Map<String, Object> setComboStatus(String id, boolean enable, String userId) {
-        String owner = normalizeUser(userId);
-        requireCombo(id, owner);
-        MuseComboMapper mapper = repository.mapper(MuseComboMapper.class);
-        mapper.updateStatus(id.trim(), owner, enable ? COMBO_ENABLED : COMBO_DISABLED, LocalDateTime.now());
-        return comboApi(mapper.findById(id.trim(), owner));
-    }
-
-    private MuseCombo requireCombo(String id, String owner) {
-        if (id == null || id.isBlank()) throw new IllegalArgumentException("组合 ID 不能为空");
-        MuseCombo combo = repository.mapper(MuseComboMapper.class).findById(id.trim(), owner);
-        if (combo == null) throw new IllegalArgumentException("组合不存在或无权访问: " + id);
-        return combo;
-    }
-
-    /** 槽位校验（D7）：至少一槽；名称/数量阈值来自 muse_setting；候选来源至少一种非空；词条存在且可访问。 */
-    private List<MuseComboSlot> validatedSlots(MuseComboInput input, String owner) {
-        if (input == null || input.slots().isEmpty()) throw new IllegalArgumentException("组合至少要有一个槽位");
-        int slotsMax = setting("combo.slots.max");
-        if (input.slots().size() > slotsMax) throw new IllegalArgumentException("单个组合最多 " + slotsMax + " 个槽位");
-        int nameMax = setting("combo.slot.name.max.length");
-        int countMax = setting("combo.slot.count.max");
-        List<MuseComboSlot> slots = new ArrayList<>();
-        Set<String> seenNames = new LinkedHashSet<>();
-        int index = 0;
-        for (MuseComboInput.ComboSlotSpec spec : input.slots()) {
-            if (spec == null) throw new IllegalArgumentException("槽位定义不能为空");
-            if (spec.name() == null || spec.name().isBlank()) throw new IllegalArgumentException("槽位名称不能为空");
-            String name = spec.name().trim();
-            if (name.length() > nameMax) throw new IllegalArgumentException("槽位名称最多 " + nameMax + " 个字符");
-            if (!seenNames.add(name)) throw new IllegalArgumentException("槽位名称不能重复: " + name);
-            List<String> entryIds = new ArrayList<>();
-            if (spec.entryIds() != null) {
-                Set<String> unique = new LinkedHashSet<>();
-                for (String entryId : spec.entryIds()) {
-                    if (entryId == null || entryId.isBlank()) throw new IllegalArgumentException("词条 ID 不能为空");
-                    if (!unique.add(entryId.trim())) throw new IllegalArgumentException("词条不能重复选择: " + entryId);
-                }
-                entryIds.addAll(unique);
-            }
-            boolean hasEntry = !entryIds.isEmpty();
-            boolean hasCategory = spec.categoryId() != null && !spec.categoryId().isBlank();
-            boolean hasFilter = spec.tagFilter() != null
-                    && ((spec.tagFilter().include() != null && !spec.tagFilter().include().isEmpty())
-                        || (spec.tagFilter().exclude() != null && !spec.tagFilter().exclude().isEmpty()));
-            if (!hasEntry && !hasCategory && !hasFilter) {
-                throw new IllegalArgumentException("槽位「" + name + "」至少需要一种候选来源（词条/分类/维度约束）");
-            }
-            if (hasCategory) {
-                catalog.category(spec.categoryId().trim());
-            }
-            if (hasFilter) {
-                // hasFilter 只要求单侧非空：未传侧为 null，遍历前必须防护
-                //（客户端仅传 include 不传 exclude 键时，原实现对 null 侧直接 for-each → NPE → 500）。
-                if (spec.tagFilter().include() != null) {
-                    for (String tagId : spec.tagFilter().include()) requireTag(tagId);
-                }
-                if (spec.tagFilter().exclude() != null) {
-                    for (String tagId : spec.tagFilter().exclude()) requireTag(tagId);
-                }
-            }
-            if (hasEntry) {
-                for (String entryId : entryIds) requireAccessibleMaterial(entryId, owner);
-            }
-            int count = spec.count() == null ? 1 : spec.count();
-            if (count < 1 || count > countMax) {
-                throw new IllegalArgumentException("槽位「" + name + "」每槽张数须在 1~" + countMax + " 之间");
-            }
-            MuseComboSlot slot = new MuseComboSlot();
-            slot.setSlotIndex(index++);
-            slot.setName(name);
-            slot.setCategoryId(hasCategory ? spec.categoryId().trim() : null);
-            slot.setTagFilterJson(hasFilter ? tagFilterJson(spec.tagFilter()) : null);
-            slot.setEntryIdsJson(hasEntry ? entryIdsJson(entryIds) : null);
-            slot.setCount(count);
-            slots.add(slot);
-        }
-        return slots;
-    }
-
-    /** tagFilter 序列化：与偏好 tagRule 同构 {"include":[], "exclude":[]}；空侧省略。 */
-    private String tagFilterJson(MuseComboInput.TagFilter filter) {
-        Map<String, List<String>> payload = new LinkedHashMap<>();
-        if (filter.include() != null && !filter.include().isEmpty()) payload.put("include", filter.include());
-        if (filter.exclude() != null && !filter.exclude().isEmpty()) payload.put("exclude", filter.exclude());
-        try {
-            return new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(payload);
-        } catch (com.fasterxml.jackson.core.JacksonException error) {
-            throw new IllegalArgumentException("维度约束序列化失败");
-        }
-    }
-
-    private String entryIdsJson(List<String> entryIds) {
-        try {
-            return new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(entryIds);
-        } catch (com.fasterxml.jackson.core.JacksonException error) {
-            throw new IllegalArgumentException("槽位词条清单序列化失败");
-        }
-    }
-
-    private void saveSlots(MuseComboMapper mapper, String comboId, List<MuseComboSlot> slots) {
-        for (MuseComboSlot slot : slots) {
-            slot.setComboId(comboId);
-            mapper.insertSlot(slot);
-        }
-    }
-
-    private String comboName(MuseComboInput input) {
-        if (input == null || input.name() == null || input.name().isBlank()) {
-            throw new IllegalArgumentException("组合名称不能为空");
-        }
-        String clean = input.name().trim();
-        int max = setting("combo.name.max.length");
-        if (clean.length() > max) throw new IllegalArgumentException("组合名称最多 " + max + " 个字符");
-        return clean;
-    }
-
-    private String comboDescription(MuseComboInput input) {
-        if (input == null || input.description() == null || input.description().isBlank()) return null;
-        int max = setting("project.description.max.length");
-        String clean = input.description().trim();
-        if (clean.length() > max) throw new IllegalArgumentException("组合说明最多 " + max + " 个字符");
-        return clean;
-    }
-
-    private Map<String, Object> comboApi(MuseCombo combo) {
-        Map<String, Object> item = new LinkedHashMap<>();
-        item.put("id", combo.getId());
-        item.put("name", combo.getName());
-        item.put("description", combo.getDescription());
-        item.put("status", combo.getStatus());
-        List<Map<String, Object>> slotItems = new ArrayList<>();
-        for (MuseComboSlot slot : repository.mapper(MuseComboMapper.class).listSlots(combo.getId())) {
-            Map<String, Object> slotItem = new LinkedHashMap<>();
-            slotItem.put("slotIndex", slot.getSlotIndex());
-            slotItem.put("name", slot.getName());
-            slotItem.put("categoryId", slot.getCategoryId());
-            if (slot.getTagFilterJson() != null) {
-                try {
-                    slotItem.put("tagFilter", new com.fasterxml.jackson.databind.ObjectMapper()
-                            .readValue(slot.getTagFilterJson(), new com.fasterxml.jackson.core.type.TypeReference<Map<String, List<String>>>() { }));
-                } catch (com.fasterxml.jackson.core.JacksonException error) {
-                    slotItem.put("tagFilter", Map.of());
-                }
-            }
-            if (slot.getEntryIdsJson() != null) {
-                try {
-                    slotItem.put("entryIds", new com.fasterxml.jackson.databind.ObjectMapper()
-                            .readValue(slot.getEntryIdsJson(), new com.fasterxml.jackson.core.type.TypeReference<List<String>>() { }));
-                } catch (com.fasterxml.jackson.core.JacksonException error) {
-                    slotItem.put("entryIds", List.of());
-                }
-            }
-            slotItem.put("count", slot.getCount());
-            slotItems.add(slotItem);
-        }
-        item.put("slots", slotItems);
-        item.put("createdAt", combo.getCreatedAt());
-        item.put("updatedAt", combo.getUpdatedAt());
-        return item;
-    }
-
-    // ---- 抽卡目的与词条组合配置 ----
-
     /** 列出当前用户的抽卡目的（含词条 ID 列表），供桌面端动态构建选择器。 */
     public List<Map<String, Object>> purposes(String userId) {
         String owner = normalizeUser(userId);
@@ -769,6 +521,21 @@ public final class MuseService implements AutoCloseable {
             result.add(purposeApi(purpose));
         }
         return result;
+    }
+
+    public List<Map<String, Object>> history(String userId, int limit) { return history(userId, limit, false); }
+    public List<Map<String, Object>> history(String userId, int limit, boolean favoriteOnly) {
+        String owner = normalizeUser(userId);
+        int capped = Math.max(1, Math.min(setting("history.query.limit.max"), limit));
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (MuseDraw draw : repository.mapper(MuseDrawMapper.class).listByUser(owner, capped, favoriteOnly)) {
+            result.add(historyApi(draw));
+        }
+        return result;
+    }
+
+    public Map<String, Object> historyItem(String id, String userId) {
+        return historyApi(requireHistory(id, normalizeUser(userId)));
     }
 
     public Map<String, Object> createPurpose(MusePurposeInput input, String userId) {
@@ -1479,7 +1246,6 @@ public final class MuseService implements AutoCloseable {
         }
     }
 
-
     public Map<String, Object> refresh(List<String> categoryIds, String query, int limit) {
         List<MuseCategory> categories = categoryIds == null || categoryIds.isEmpty()
                 ? catalog.categories() : validateCategories(categoryIds);
@@ -1508,20 +1274,11 @@ public final class MuseService implements AutoCloseable {
     public MuseDrawResult draw(MuseDrawRequest request, String userId) {
         if (request == null) throw new IllegalArgumentException("请求体不能为空");
         String owner = normalizeUser(userId);
-        String comboId = request.comboId() == null || request.comboId().isBlank() ? null : request.comboId().trim();
         String purposeId = request.purposeId() == null || request.purposeId().isBlank()
                 ? null : request.purposeId().trim();
         boolean directCategories = request.categories() != null && !request.categories().isEmpty();
         boolean tagFiltered = request.tags() != null && !request.tags().isEmpty();
         boolean prefSpecified = request.preferenceIds() != null && !request.preferenceIds().isEmpty();
-        if (comboId != null) {
-            // 组合通道（V13/P2）：与 categories/purposeId/tags 互斥；偏好复合裁决属协调规则引擎（Q3 拍板不做），同样拒绝。
-            if (directCategories) throw new IllegalArgumentException("组合通道与直传分类互斥：请二选一");
-            if (purposeId != null) throw new IllegalArgumentException("组合通道与抽卡目的互斥：请二选一");
-            if (tagFiltered) throw new IllegalArgumentException("组合通道与标签筛选互斥：槽位 tagFilter 已定池");
-            if (prefSpecified) throw new IllegalArgumentException("组合通道暂不接入偏好链：偏好语义锚定目的，复合裁决随协调引擎定义");
-            return drawCombo(request, owner, comboId);
-        }
         if (purposeId != null && directCategories) {
             throw new IllegalArgumentException("抽卡目的与分类选择不能同时使用：请二选一");
         }
@@ -1683,247 +1440,7 @@ public final class MuseService implements AutoCloseable {
                 false, null, history.getAlgorithm(), fingerprint, purposeId,
                 history.getPurposeSnapshotJson() == null ? null : readJson(history.getPurposeSnapshotJson()),
                 history.getPrefSnapshotJson() == null ? null : readJson(history.getPrefSnapshotJson()),
-                List.copyOf(appliedPreferences),
-                history.getComboId(),
-                history.getComboSnapshotJson() == null ? null : readJson(history.getComboSnapshotJson()));
-    }
-
-    /**
-     * 组合通道（V13/P2）：槽位池装载 → slot_seed 派生 → 槽内均匀无放回抽取 → 单组组合卡 + 快照/指纹落库。
-     * 槽位候选来源（D7）：entryIds 显式词条优先；否则 categoryId 启用池；再按槽位 tagFilter（include 命中保留、exclude 命中剔除）。
-     * slot_seed(i) = SHA-256("combo-seed-v1|seed|comboId|slotIndex") 截断 8 字节（D5）；
-     * combo_fingerprint = SHA-256(combo 快照 JSON + 各槽位定义与池摘要)（D6，P2 无风格项）。
-     * 一次组合抽卡 = 一组组合卡（groups 单组，items 按槽位序展开并带 slotName）；request.count 固定 1。
-     */
-    private MuseDrawResult drawCombo(MuseDrawRequest request, String owner, String comboId) {
-        if (request.count() != 1) {
-            throw new IllegalArgumentException("组合通道每次抽取一组组合卡，count 固定为 1");
-        }
-        MuseComboMapper comboMapper = repository.mapper(MuseComboMapper.class);
-        MuseCombo combo = comboMapper.findById(comboId, owner);
-        if (combo == null) throw new IllegalArgumentException("组合不存在或无权访问: " + comboId);
-        if (COMBO_DISABLED.equals(combo.getStatus())) {
-            throw new IllegalArgumentException("组合已停用: " + combo.getName());
-        }
-        List<MuseComboSlot> slots = comboMapper.listSlots(comboId);
-        if (slots.isEmpty()) throw new IllegalArgumentException("组合「" + combo.getName() + "」没有槽位");
-
-        String format = request.format() == null || request.format().isBlank() ? "markdown" : request.format().trim().toLowerCase(Locale.ROOT);
-        if (!Set.of("markdown", "json", "text").contains(format)) throw new IllegalArgumentException("输出格式仅支持 markdown、json、text");
-        if (request.online()) throw new IllegalArgumentException("组合通道暂不支持联网补全：请预先刷新词条或使用 offline 抽卡");
-        long seed = request.seed() == null ? entropy.nextLong() : request.seed();
-
-        MuseMaterialTagMapper linkMapper = repository.mapper(MuseMaterialTagMapper.class);
-        Map<Integer, List<MuseMaterial>> slotPools = new LinkedHashMap<>();
-        for (MuseComboSlot slot : slots) {
-            slotPools.put(slot.getSlotIndex(), buildSlotPool(slot, owner, linkMapper));
-        }
-        // 抽取核心（池排序/池不足校验/子种子/洗牌/快照/指纹）抽为包私有静态 comboTake：
-        // 在线 drawCombo 与 CLI S6 oracle 夹具共用同一实现（反第二真源）。
-        MuseService.ComboTakeResult take = comboTake(seed, combo, slots, slotPools);
-        String snapshotJson = take.snapshotJson();
-        List<MuseDrawGroup> groups = List.of(new MuseDrawGroup(1, take.items()));
-        String id = UUID.randomUUID().toString();
-        List<MuseCategory> categories = take.categoryIds().stream().map(catalog::category).toList();
-        Map<String, String> kinds = new LinkedHashMap<>();
-        for (MuseCategory category : categories) kinds.put(category.id(), category.contentKind());
-        // 文本渲染沿用分类标注；组合卡槽位信息由 slotName 承载（桌面端 P4 按槽分区渲染）。
-        String content = MuseFormatter.render(id, groups, format, json, categoryLabels(categories), kinds);
-        String fingerprint = take.fingerprint();
-        LocalDateTime createdAt = LocalDateTime.now();
-        MuseDraw history = new MuseDraw();
-        history.setId(id);
-        history.setUserId(owner);
-        history.setCategoriesJson(writeJson(take.categoryIds()));
-        history.setGroupsJson(writeJson(groups));
-        history.setFormat(format);
-        history.setContent(content);
-        history.setSeed(seed);
-        history.setFavorite(false);
-        history.setAlgorithm(DRAW_ALGORITHM_COMBO);
-        history.setCatalogFingerprint(fingerprint);
-        history.setComboId(combo.getId());
-        history.setComboSnapshotJson(snapshotJson);
-        history.setCreatedAt(createdAt);
-        repository.mapper(MuseDrawMapper.class).insert(history);
-        return new MuseDrawResult(id, groups, format, content, List.of(), createdAt, seed,
-                false, null, history.getAlgorithm(), fingerprint, null, null, null, List.of(),
-                history.getComboId(), readJson(history.getComboSnapshotJson()));
-    }
-
-    /**
-     * 组合抽卡核心产物（CLI S6 oracle 夹具与在线 drawCombo 共用，反第二真源）：
-     * items 按槽序平铺且 slotName 已设；snapshotJson 与在线落库的组合快照逐字节一致；
-     * fingerprint 为 combo_fingerprint（D6）；categoryIds 为去重后的槽位分类（首现顺序）。
-     */
-    record ComboTakeResult(List<MuseMaterial> items, String snapshotJson, String fingerprint,
-                           List<String> categoryIds) { }
-
-    /**
-     * 组合抽卡核心（包私有静态：在线 drawCombo 与 CLI S6 oracle 夹具共用同一实现，
-     * Rust 移植见 muse-core offline/combo.rs，回放夹具 evals/combo-draw-vectors.json）：
-     * 每槽——候选池按词条 ID 排序 → 池不足抛既有 IllegalArgumentException 文案 →
-     * slotSeed(seed, comboId, slotIndex) 派生独立 Random → 降序 Fisher-Yates 取前 count
-     * → 置 slotName → categoryIds 去重追加；随后组合快照 LinkedHashMap 序列化 + comboFingerprint。
-     *
-     * <p>快照六键恒写（slotIndex/name/categoryId/tagFilter/entryIds/count），tagFilter 与 entryIds
-     * 对存储态 null 显式写 null（Jackson 默认含 null；与 comboApi 列表回显「空侧省略键」不同源，
-     * 以 draw 快照为准）。
-     *
-     * @param slotPools 调用方按 buildSlotPool 口径预收集的槽位候选池（键 = slotIndex，值可为未排序列表）
-     */
-    static ComboTakeResult comboTake(long seed, MuseCombo combo, List<MuseComboSlot> slots,
-                                    Map<Integer, List<MuseMaterial>> slotPools) {
-        List<MuseMaterial> flat = new ArrayList<>();
-        List<String> categoryIds = new ArrayList<>();
-        List<Map<String, Object>> slotSnapshots = new ArrayList<>();
-        for (MuseComboSlot slot : slots) {
-            List<MuseMaterial> pool = slotPools.get(slot.getSlotIndex());
-            if (pool == null) pool = new ArrayList<>();
-            pool.sort(Comparator.comparing(MuseMaterial::getId));
-            if (pool.size() < slot.getCount()) {
-                throw new IllegalArgumentException("槽位「" + slot.getName() + "」仅有 " + pool.size()
-                        + " 个候选词条，无法无重复抽取 " + slot.getCount() + " 张；请调整槽位或补充词条");
-            }
-            RandomGenerator slotRandom = new Random(slotSeed(seed, combo.getId(), slot.getSlotIndex()));
-            List<MuseMaterial> shuffled = new ArrayList<>(pool);
-            shuffle(shuffled, slotRandom);
-            List<MuseMaterial> picked = new ArrayList<>(shuffled.subList(0, slot.getCount()));
-            if (slot.getCategoryId() != null && !slot.getCategoryId().isBlank() && !categoryIds.contains(slot.getCategoryId())) {
-                categoryIds.add(slot.getCategoryId());
-            }
-            for (MuseMaterial item : picked) {
-                item.setSlotName(slot.getName());
-                flat.add(item);
-            }
-            Map<String, Object> slotSnapshot = new LinkedHashMap<>();
-            slotSnapshot.put("slotIndex", slot.getSlotIndex());
-            slotSnapshot.put("name", slot.getName());
-            slotSnapshot.put("categoryId", slot.getCategoryId());
-            slotSnapshot.put("tagFilter", slot.getTagFilterJson() == null ? null : readSnapshotJson(slot.getTagFilterJson()));
-            slotSnapshot.put("entryIds", slot.getEntryIdsJson() == null ? null : readSnapshotJson(slot.getEntryIdsJson()));
-            slotSnapshot.put("count", slot.getCount());
-            slotSnapshots.add(slotSnapshot);
-        }
-
-        Map<String, Object> snapshot = new LinkedHashMap<>();
-        snapshot.put("id", combo.getId());
-        snapshot.put("name", combo.getName());
-        snapshot.put("description", combo.getDescription());
-        snapshot.put("status", combo.getStatus());
-        snapshot.put("slots", slotSnapshots);
-        String snapshotJson = writeSnapshotJson(snapshot);
-        return new ComboTakeResult(List.copyOf(flat), snapshotJson,
-                comboFingerprint(snapshotJson, slots, slotPools), List.copyOf(categoryIds));
-    }
-
-    /** 组合快照静态序列化（APPLIED_JSON 同范式）：快照仅含字符串/整数/列表/映射/null，与实例 json 配置输出逐字节等价。 */
-    private static final ObjectMapper COMBO_SNAPSHOT_JSON = new ObjectMapper();
-    private static String writeSnapshotJson(Object value) {
-        try { return COMBO_SNAPSHOT_JSON.writeValueAsString(value); }
-        catch (JsonProcessingException failure) { throw new IllegalStateException("组合快照序列化失败", failure); }
-    }
-    private static Object readSnapshotJson(String value) {
-        try { return COMBO_SNAPSHOT_JSON.readValue(value, new TypeReference<Object>() { }); }
-        catch (JsonProcessingException failure) { throw new IllegalStateException("组合快照解析失败", failure); }
-    }
-    /** 槽位候选池构建（D7）：entryIds 显式词条（过滤停用）优先；否则分类启用池；再按槽位 tagFilter include/exclude 过滤。 */
-    private List<MuseMaterial> buildSlotPool(MuseComboSlot slot, String owner, MuseMaterialTagMapper linkMapper) {
-        List<MuseMaterial> pool;
-        if (slot.getEntryIdsJson() != null) {
-            @SuppressWarnings("unchecked") List<String> entryIds = (List<String>) readJson(slot.getEntryIdsJson());
-            if (entryIds != null && !entryIds.isEmpty()) {
-                MuseMaterialMapper materialMapper = repository.mapper(MuseMaterialMapper.class);
-                pool = new ArrayList<>();
-                for (String entryId : entryIds) {
-                    MuseMaterial item = materialMapper.findById(entryId);
-                    // 显式词条按 V12 语义过滤停用：停用词条退出抽卡池（管理视图仍可见）。
-                    if (item != null && item.getOwnerUserId() != null
-                            && (owner.isEmpty() || owner.equals(item.getOwnerUserId()) || item.getOwnerUserId().isEmpty())
-                            && !"DISABLED".equals(item.getStatus())) {
-                        pool.add(item);
-                    }
-                }
-            } else {
-                pool = new ArrayList<>();
-            }
-        } else if (slot.getCategoryId() != null && !slot.getCategoryId().isBlank()) {
-            pool = new ArrayList<>(enabledMaterials(slot.getCategoryId(), owner));
-        } else {
-            pool = new ArrayList<>();
-        }
-        if (slot.getTagFilterJson() != null) {
-            @SuppressWarnings("unchecked") Map<String, List<String>> filter =
-                    (Map<String, List<String>>) readJson(slot.getTagFilterJson());
-            if (filter != null) {
-                List<String> include = filter.get("include");
-                List<String> exclude = filter.get("exclude");
-                if (include != null && !include.isEmpty()) {
-                    Set<String> matched = new HashSet<>(linkMapper.listMaterialIdsByTagIds(include));
-                    pool.removeIf(item -> !matched.contains(item.getId()));
-                }
-                if (exclude != null && !exclude.isEmpty()) {
-                    Set<String> excluded = new HashSet<>(linkMapper.listMaterialIdsByTagIds(exclude));
-                    pool.removeIf(item -> excluded.contains(item.getId()));
-                }
-            }
-        }
-        return pool;
-    }
-
-    /** slot_seed(i)（D5）：SHA-256("combo-seed-v1|seed|comboId|slotIndex") 前 8 字节，确定性派生槽位子种子。 */
-    private static long slotSeed(long seed, String comboId, int slotIndex) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            digest.update(("combo-seed-v1|" + seed + "|" + comboId + "|" + slotIndex).getBytes(StandardCharsets.UTF_8));
-            byte[] hash = digest.digest();
-            long value = 0;
-            for (int index = 0; index < 8; index++) value = (value << 8) | (hash[index] & 0xffL);
-            return value;
-        } catch (java.security.NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException(impossible);
-        }
-    }
-
-    /** combo_fingerprint（D6）：SHA-256(combo 快照 JSON + 各槽位定义 + 各槽位候选池词条摘要)。 */
-    private static String comboFingerprint(String snapshotJson, List<MuseComboSlot> slots,
-                                           Map<Integer, List<MuseMaterial>> slotPools) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            updateDigest(digest, snapshotJson);
-            for (MuseComboSlot slot : slots) {
-                updateDigest(digest, String.valueOf(slot.getSlotIndex()));
-                updateDigest(digest, slot.getName());
-                updateDigest(digest, slot.getCategoryId() == null ? "" : slot.getCategoryId());
-                updateDigest(digest, slot.getEntryIdsJson() == null ? "" : slot.getEntryIdsJson());
-                updateDigest(digest, slot.getTagFilterJson() == null ? "" : slot.getTagFilterJson());
-                updateDigest(digest, String.valueOf(slot.getCount()));
-                for (MuseMaterial item : slotPools.getOrDefault(slot.getSlotIndex(), List.of())) {
-                    updateDigest(digest, item.getId());
-                    updateDigest(digest, item.getName());
-                    updateDigest(digest, item.getSummary());
-                    updateDigest(digest, item.getTags());
-                }
-            }
-            return HexFormat.of().formatHex(digest.digest());
-        } catch (java.security.NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException(impossible);
-        }
-    }
-
-    public List<Map<String, Object>> history(String userId, int limit) { return history(userId, limit, false); }
-    public List<Map<String, Object>> history(String userId, int limit, boolean favoriteOnly) {
-        String owner = normalizeUser(userId);
-        int capped = Math.max(1, Math.min(setting("history.query.limit.max"), limit));
-        List<Map<String, Object>> result = new ArrayList<>();
-        for (MuseDraw draw : repository.mapper(MuseDrawMapper.class).listByUser(owner, capped, favoriteOnly)) {
-            result.add(historyApi(draw));
-        }
-        return result;
-    }
-
-    public Map<String, Object> historyItem(String id, String userId) {
-        return historyApi(requireHistory(id, normalizeUser(userId)));
+                List.copyOf(appliedPreferences));
     }
 
     public Map<String, Object> updateHistory(String id, String userId, Boolean favorite, String note) {
@@ -1974,8 +1491,6 @@ public final class MuseService implements AutoCloseable {
         item.put("purposeId", draw.getPurposeId());
         item.put("purposeSnapshot", draw.getPurposeSnapshotJson() == null ? null : readJson(draw.getPurposeSnapshotJson()));
         item.put("prefSnapshot", draw.getPrefSnapshotJson() == null ? null : readJson(draw.getPrefSnapshotJson()));
-        item.put("comboId", draw.getComboId());
-        item.put("comboSnapshot", draw.getComboSnapshotJson() == null ? null : readJson(draw.getComboSnapshotJson()));
         item.put("createdAt", draw.getCreatedAt());
         return item;
     }
