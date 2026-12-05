@@ -702,15 +702,15 @@ pub fn build(app: &gtk::Application) {
     group_pref.append(&pref_card_revealer);
 
 
-    // 分组卡 C「抽卡参数」：素材分类（抽什么）+ 抽取参数（怎么抽）合并为一张卡，
-    // 卡内保持既有信息顺序与控件引用不变。
+    // 分组卡 C「抽卡参数」：按用户口径 = 配置要输出的词条（素材分类）以及输出格式；
+    // 轮数/种子/标签筛选为次级参数，紧排其后。卡题已说明，不再放冗余内层标题。
     let group_params = gtk::Box::new(gtk::Orientation::Vertical, 8);
     group_params.add_css_class("panel-card");
-    let group_params_title = gtk::Label::new(Some("抽卡参数"));
+    let group_params_title = gtk::Label::new(Some("抽卡参数 · 词条与格式"));
     group_params_title.add_css_class("draw-group-title"); group_params_title.set_halign(gtk::Align::Start);
     group_params.append(&group_params_title);
-    // 素材分类：来自 bootstrap 的 chips。
-    let category_label = gtk::Label::new(Some("素材分类（每类各抽一张）"));
+    // 输出词条：素材分类 chips（来自 bootstrap），每类各抽一张。
+    let category_label = gtk::Label::new(Some("输出词条 · 素材分类（每类各抽一张）"));
     category_label.add_css_class("config-label"); category_label.set_halign(gtk::Align::Start);
     group_params.append(&category_label);
     let category_flow = gtk::FlowBox::new();
@@ -722,10 +722,7 @@ pub fn build(app: &gtk::Application) {
     let limits = Rc::new(RefCell::new(Limits::default()));
     group_params.append(&category_flow);
 
-    // 抽取参数：纵排紧凑行，必要参数（轮数/格式/种子）常驻可见。
-    let options_label = gtk::Label::new(Some("抽取参数"));
-    options_label.add_css_class("config-label"); options_label.set_halign(gtk::Align::Start);
-    group_params.append(&options_label);
+    // 次级参数：轮数/种子/标签筛选（格式属主参数，行序保持：轮数 → 格式 → 种子 → 标签）。
     let count = gtk::SpinButton::with_range(1.0, limits.borrow().max_count as f64, 1.0);
     count.set_value(3.0); count.set_tooltip_text(Some("指定抽卡轮数"));
     let format = gtk::DropDown::from_strings(&["Markdown", "JSON", "纯文本"]);
