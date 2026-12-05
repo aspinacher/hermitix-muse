@@ -135,7 +135,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify-muse.ps
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\e2e-muse.ps1
 ```
 
-- [阶段门评审](docs/阶段门评审.md)：当前仅 G0～G5 本地开发验证通过。
+- [阶段门评审](docs/评审记录/阶段门评审.md)：当前仅 G0～G5 本地开发验证通过。
 - [风险登记](docs/risk-register.md)与[评测计划](docs/evaluation-plan.md)。
 - [代理单变量实验](docs/实验记录.md)与[本地验收报告](evals/reports/local-acceptance.json)。
 - [发布与回退说明](docs/release-runbook.md)：未发布、未灰度，G6～G9 未通过。
