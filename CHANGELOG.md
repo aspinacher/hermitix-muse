@@ -6,6 +6,7 @@
 
 ### 变更
 
+- **阶段收口**：门禁三连在最终代码态复跑全绿（verify 五步 exit 0 / e2e offline passed / workspace 33-6-30-3-3）；部署服务 schema v15、exe 01:37 重建；交互原型 JSON 归档 artifacts/ui-captures/prototype/；起草 7 条候选记忆待审（tools-pitfalls×3、workflow×3、env-ops×1）；交接 §76 复盘与交付清单。
 - **可交互原型交付**：按《原型设计-2026-12-05》定稿产出可点击原型（顶栏/抽卡/词条管理/项目工作台/设置五区，输入双向绑定、动作可执行）；分类/目的/素材取自部署服务，抽卡结果为示例数据（卡内可见标注）；JSON 归档 `artifacts/ui-captures/prototype/prototype-card-2026-12-06.json`，组件白名单与样式合规经脚本校验；交接 §75 留痕。
 - **词条管理页重设计（三段分区）**：用户反馈页面「词条显示和输入框堆到一起、意图不明」。重设计为：卡 A 筛选与检索 → 卡 B 词条结果（视图切换/新建/导入/导出/分页同卡）→ 卡 C 词条编辑（默认收起）。新建入口从隐藏右键菜单改为结果卡卡头「＋ 新建词条」主按钮；表单标题随模式切换（新建/编辑：{名称}）；新增「取消」（收起+清空）。原型 P2 线框与 W-07 走查项同步；交接 §74 留痕。
 - **组合功能代码物理下线（以方案为准）**：用户确认代码层按方案重构后完成全栈下线。Rust：muse-core 删 Combo 系列结构与 offline/combo.rs 内核及错误变体（TagIndex 迁 tags.rs）、muse-client 删六个组合 API、muse-cli 删 S6 通道与 CombosSnapshot 缓存层及 19 个测试；服务端：删 MuseService 13 个组合方法、/api/muse/combos 路由、MuseComboMapper 与三个模型、combo 字段、三个组合测试；迁移：新增 V15__drop_combo_feature.sql（V13 保留以保证旧库 checksum）；桌面端：删组合页 17 个函数、Ui combo 字段、横幅、stack 页、show_page 分支、槽位渲染与 CSS；契约：删 combos paths 与 Combo* schema。验证：cargo test --workspace 全绿（33/6/30/3/3）、mvn test 118 项全过、门禁五步 exit 全 0、部署库 V15 已执行（bootstrap settings 36 键、combo 键 0）、桌面端连接正常。
