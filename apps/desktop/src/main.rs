@@ -6,6 +6,7 @@ use gtk::glib;
 mod ui;
 mod library_window;
 mod history_window;
+mod prefs;
 
 fn main() -> glib::ExitCode {
     let app = gtk::Application::builder().application_id("com.hermitix.Muse").build();
