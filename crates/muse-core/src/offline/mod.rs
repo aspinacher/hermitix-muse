@@ -14,11 +14,13 @@
 //! - `updatedAt` 序列化走 `LocalDateTime.toString()`——秒/分钟为零时省略（`T00:00:00`→`T00`、
 //!   `T00:05:00`→`T00:05`），而 API 层恒输出完整 `HH:mm:ss`；离线侧由 API 字符串反向折叠。
 //!
-//! 覆盖范围：均匀路径、偏好链路径（S4）、目的通道池组装（S5）与组合通道（S6：`combo` 子模块，
-//! slot_seed 派生 + 槽内均匀 + 组合快照指纹）；不含联网补全与生成回退（离线无生成能力）。
+//! 覆盖范围：均匀路径、偏好链路径（S4）、目的通道池组装（S5）、组合通道（S6：`combo` 子模块，
+//! slot_seed 派生 + 槽内均匀 + 组合快照指纹）与标签筛选通道（S7：`tags` 子模块，合并链归一 +
+//! 组内并集/组间交集）；不含联网补全与生成回退（离线无生成能力）。
 
 pub mod combo;
 pub mod prefs;
+pub mod tags;
 
 use crate::AppliedPreference;
 use crate::Material;
@@ -122,6 +124,20 @@ pub enum OfflineError {
     SlotPoolTooSmall { name: String, size: usize, count: usize },
     #[error("组合「{name}」没有槽位")]
     ComboNoSlots { name: String },
+    #[error("标签筛选未启用")]
+    TagFilterDisabled,
+    #[error("标签筛选最多 {max} 个")]
+    TagFilterTooMany { max: i64 },
+    #[error("标签不存在: {name}")]
+    TagNotFound { name: String },
+    #[error("标签已停用: {name}")]
+    TagDisabled { name: String },
+    #[error("标签合并链异常: {name}")]
+    TagMergeChainBroken { name: String },
+    #[error("标签合并目标缺失: {name}")]
+    TagMergeTargetMissing { name: String },
+    #[error("分类「{label}」与标签组合没有交集")]
+    TagNoIntersection { label: String },
     #[error("抽卡数量必须大于 0")]
     InvalidCount,
     #[error("白名单偏好命中词条仅 {filtered} 条，不足 {count} 轮：{names}；请减少数量或调整白名单")]

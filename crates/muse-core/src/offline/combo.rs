@@ -22,25 +22,49 @@ use super::{update_field, JavaRandom, OfflineError, Sha256, to_lower_hex};
 /// java-random-c1 组合通道算法标识（与服务端 `MuseService.DRAW_ALGORITHM_COMBO` 一致）。
 pub const ALGORITHM_COMBO: &str = "java-random-c1";
 
-/// 标签 ID 索引（S6 离线组合 tagFilter 匹配）：名称 → 标签 ID。
+/// 标签索引（S6 离线组合 tagFilter 匹配 / S7 离线标签筛选共用）：名称 → ID + ID → 状态行。
 ///
-/// 组合槽位 `tagFilter` 的 include/exclude 存的是**标签 ID**（服务端 `requireTag` 按 ID 校验），
-/// 而池快照词条的 `tags` 是**名称**逗号串（API 投影）。种子标签 V11 `id=name`，后续经素材写入
-/// 注册的标签 id 为 UUID——离线匹配合必须做名称→ID 映射，否则 UUID 标签的槽位过滤会静默失配。
-/// 名称全局唯一（`muse_tag` 唯一键），故 name → id 是函数；重命名后的历史链路由服务端按 ID 查询，
-/// 离线侧以映射缺失即不命中为边界（标签快照与池快照同批拉取，正常情况下一致）。
+/// 组合槽位 `tagFilter` 的 include/exclude 与抽卡 `--tags` 存的都是**标签 ID / 名称**混合入口：
+/// 服务端 `requireTag` 按 ID 校验、`resolveTagFilterGroups` 按名称解析，而池快照词条的 `tags`
+/// 是**名称**逗号串（API 投影）。种子标签 V11 `id=name`，后续经素材写入注册的标签 id 为 UUID——
+/// 离线匹配合必须做名称→ID 映射，否则 UUID 标签的过滤会静默失配。名称全局唯一（`muse_tag` 唯一键），
+/// 故 name → id 是函数；`by_id` 额外承载 status/mergedInto，供 S7 复现服务端合并链归一口径
+/// （筛选新名须命中已合并旧名的存量词条——关联行不物理迁移）。
 #[derive(Debug, Clone, Default)]
 pub struct TagIndex {
     by_name: HashMap<String, String>,
+    pub(crate) by_id: HashMap<String, TagStatus>,
+}
+
+/// 标签状态行（离线合并链归一用）：status = ACTIVE / MERGED / DISABLED；merged_into 指向归一目标。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TagStatus {
+    pub status: String,
+    pub merged_into: Option<String>,
 }
 
 impl TagIndex {
     pub fn new(tags: &[Tag]) -> Self {
         let mut by_name = HashMap::with_capacity(tags.len());
+        let mut by_id = HashMap::with_capacity(tags.len());
         for tag in tags {
             by_name.entry(tag.name.clone()).or_insert_with(|| tag.id.clone());
+            by_id.entry(tag.id.clone()).or_insert_with(|| TagStatus {
+                status: tag.status.clone(),
+                merged_into: tag.merged_into.clone(),
+            });
         }
-        Self { by_name }
+        Self { by_name, by_id }
+    }
+
+    /// 名称 → ID（未注册名称无映射）。
+    pub fn id_of(&self, name: &str) -> Option<&str> {
+        self.by_name.get(name).map(String::as_str)
+    }
+
+    /// ID → 状态行（未注册 ID 无映射）。
+    pub fn status_of(&self, id: &str) -> Option<&TagStatus> {
+        self.by_id.get(id)
     }
 
     /// 词条标签名称集合 → 标签 ID 集合（未注册名称无 ID，不参与匹配）。

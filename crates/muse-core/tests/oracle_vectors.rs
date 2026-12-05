@@ -301,8 +301,8 @@ fn oracle_preference_vectors_replay_byte_for_byte() {
 }
 
 /// 错误 →（类型名, 文案）；类型名与 Java 夹具 `errorTypeOf` 约定一致。
-/// 后四类为 S5 目的组装/缓存口径错误——Java 夹具暂无对应向量（目的组装层由 CLI parity 冒烟守护），
-/// 此处仅保证 match 穷尽，名称沿用 Rust 变体名。
+/// S5 目的组装/缓存口径四类与 S7 标签筛选错误族，Java 夹具暂无对应向量（组装/筛选层分别由
+/// CLI parity 冒烟与 tags 单测守护），此处仅保证 match 穷尽，名称沿用 Rust 变体名。
 fn error_shape(error: &OfflineError) -> (&'static str, String) {
     match error {
         OfflineError::WhitelistTooSmall { .. } => ("WhitelistTooSmall", error.to_string()),
@@ -313,8 +313,17 @@ fn error_shape(error: &OfflineError) -> (&'static str, String) {
         OfflineError::PurposeAllDisabled { .. } => ("PurposeAllDisabled", error.to_string()),
         OfflineError::PurposeDuplicateTerm { .. } => ("PurposeDuplicateTerm", error.to_string()),
         OfflineError::PreferenceNotApplicable { .. } => ("PreferenceNotApplicable", error.to_string()),
-            &OfflineError::SlotPoolTooSmall { .. } => ("SlotPoolTooSmall", error.to_string()),
-            &OfflineError::ComboNoSlots { .. } => ("ComboNoSlots", error.to_string()),
+        OfflineError::SlotPoolTooSmall { .. } => ("SlotPoolTooSmall", error.to_string()),
+        OfflineError::ComboNoSlots { .. } => ("ComboNoSlots", error.to_string()),
+        // S7 标签筛选错误族：Java 夹具暂无对应向量（筛选层由 muse-core tags 单测 + CLI parity 冒烟守护），
+        // 此处仅保证 match 穷尽，名称沿用 Rust 变体名。
+        OfflineError::TagFilterDisabled => ("TagFilterDisabled", error.to_string()),
+        OfflineError::TagFilterTooMany { .. } => ("TagFilterTooMany", error.to_string()),
+        OfflineError::TagNotFound { .. } => ("TagNotFound", error.to_string()),
+        OfflineError::TagDisabled { .. } => ("TagDisabled", error.to_string()),
+        OfflineError::TagMergeChainBroken { .. } => ("TagMergeChainBroken", error.to_string()),
+        OfflineError::TagMergeTargetMissing { .. } => ("TagMergeTargetMissing", error.to_string()),
+        OfflineError::TagNoIntersection { .. } => ("TagNoIntersection", error.to_string()),
     }
 }
 
