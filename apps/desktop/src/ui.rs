@@ -457,7 +457,6 @@ pub(crate) enum LogLevel { Info, Success, Warn, Error }
 
 pub(crate) struct LogEntry { time: String, level: LogLevel, message: String }
 
-
 #[derive(Clone)]
 pub(crate) struct Ui {
     pub(crate) window: gtk::ApplicationWindow,
@@ -895,7 +894,6 @@ pub fn build(app: &gtk::Application) {
     pref_card_revealer.set_child(Some(&pref_card_body));
     group_pref.append(&pref_card_revealer);
 
-
     // 分组卡 C「抽卡参数」：按用户口径 = 配置要输出的词条（素材分类）以及输出格式；
     // 轮数/种子/标签筛选为次级参数，紧排其后。卡题已说明，不再放冗余内层标题。
     let group_params = gtk::Box::new(gtk::Orientation::Vertical, 8);
@@ -1190,7 +1188,6 @@ pub fn build(app: &gtk::Application) {
     // 初始渲染：连接前缓存为空（显空态引导），连接后 load_projects → refresh_project_context 会重建。
     render_sidebar_current_project(&ui);
     render_project_switcher(&ui);
-
 
     copy.connect_clicked({ let ui = ui.clone(); move |_| {
         let text = ui.output.buffer().text(&ui.output.buffer().start_iter(), &ui.output.buffer().end_iter(), false);
@@ -2614,49 +2611,6 @@ fn toggle_project_status_page(ui: &Rc<Ui>) {
 }
 
 // ===== 组合一级页（V13/P4）：组合是多槽位抽卡配方；CRUD + 组合抽卡入口 + 按槽分区渲染 =====
-
-
-
-
-
-
-
-
-/// 槽位行来源显隐：分类池 → 分类下拉可见、词条 ID 隐藏；指定词条反之。
-fn sync_slot_source_visibility(row: &gtk::Box, entries_mode: bool) {
-    for child in line_children(row, 0) {
-        if child.widget_name().as_str() == "slot-category" { child.set_visible(!entries_mode); }
-        if child.widget_name().as_str() == "slot-entries" { child.set_visible(entries_mode); }
-    }
-}
-
-/// 取行的第 index 个直接子行（line1/line2）：供来源切换显隐定位。
-fn line_children(row: &gtk::Box, index: usize) -> Vec<gtk::Widget> {
-    let mut children = Vec::new();
-    let mut child = row.first_child();
-    let mut position = 0usize;
-    while let Some(widget) = child {
-        if position == index {
-            let mut inner = widget.first_child();
-            while let Some(field) = inner { children.push(field.clone()); inner = field.next_sibling(); }
-            break;
-        }
-        position += 1;
-        child = widget.next_sibling();
-    }
-    children
-}
-
-
-fn split_tags(text: &str) -> Vec<String> {
-    text.split([',', '，']).map(str::trim).filter(|value| !value.is_empty()).map(str::to_string).collect()
-}
-
-
-
-
-
-
 
 
 

@@ -32,7 +32,6 @@ struct LibraryUi {
     confirm: gtk::Box,
     form_revealer: gtk::Revealer,
     form_title: gtk::Label,
-    form_cancel: gtk::Button,
     status: gtk::Label,
     feedback: gtk::Label,
     selected: Rc<RefCell<Option<String>>>,
@@ -213,7 +212,7 @@ pub(crate) fn build_page(root: &Ui) -> gtk::Box {
         root: root.clone(), category, status_filter, sort, search, size,
         list: list.clone(), cards: cards.clone(), table: table.clone(),
         page_prev: page_prev.clone(), page_next: page_next.clone(), page_info, name, summary, tags, archive_box,
-        archives: Rc::new(RefCell::new(Vec::new())), confirm, form_revealer, form_title, form_cancel, status, feedback,
+        archives: Rc::new(RefCell::new(Vec::new())), confirm, form_revealer, form_title, status, feedback,
         selected: Rc::new(RefCell::new(None)), current: Rc::new(RefCell::new(Vec::new())),
         page: Rc::new(Cell::new(1)), total: Rc::new(Cell::new(0)), size_options, catalog_labels: Rc::new(RefCell::new(Vec::new())),
     };
