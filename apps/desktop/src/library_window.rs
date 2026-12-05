@@ -30,6 +30,9 @@ struct LibraryUi {
     archive_box: gtk::Box,
     archives: Rc<RefCell<Vec<(String, String, gtk::Entry)>>>,
     confirm: gtk::Box,
+    form_revealer: gtk::Revealer,
+    form_title: gtk::Label,
+    form_cancel: gtk::Button,
     status: gtk::Label,
     feedback: gtk::Label,
     selected: Rc<RefCell<Option<String>>>,
@@ -112,12 +115,14 @@ pub(crate) fn build_page(root: &Ui) -> gtk::Box {
     let table_wrap = gtk::Box::new(gtk::Orientation::Vertical, 2);
     table_wrap.append(&table_head); table_wrap.append(&scrolled(&table, true));
     view_stack.add_titled(&table_wrap, Some("table"), "表格视图");
-    // 三布局切换 + 批量导入导出一行（0.4.0 视觉重构）：布局切换与数据出入口同位一卡，卡片化后与筛选卡节奏统一。
+    // 结果卡（重设计）：词条列表独立成卡——卡头 = 视图切换 + 新建/导入/导出，卡体 = 三布局视图，
+    // 卡尾 = 分页。检索（卡 A）→ 结果（卡 B）→ 编辑（卡 C）三段分区，意图各自单一。
+    let result_card = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    result_card.add_css_class("panel-card");
+    let result_head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let switcher = gtk::StackSwitcher::new();
     switcher.set_stack(Some(&view_stack)); switcher.set_halign(gtk::Align::Start);
-    let switcher_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    switcher_row.add_css_class("panel-card");
-    switcher_row.append(&switcher); switcher_row.set_hexpand(true);
+    result_head.append(&switcher); result_head.set_hexpand(true);
     // 批量导入导出（V14）：置于布局切换右侧；导出仅含当前用户自定义词条（含停用），导出文件可直接回灌。
     let import_button = gtk::Button::with_label("导入");
     import_button.add_css_class("btn-soft");
@@ -127,15 +132,17 @@ pub(crate) fn build_page(root: &Ui) -> gtk::Box {
     export_button.set_tooltip_text(Some("将当前用户的自定义词条（含停用）导出为 JSON 文件；按当前分类筛选过滤"));
     let switcher_spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     switcher_spacer.set_hexpand(true);
-    switcher_row.append(&switcher_spacer);
-    switcher_row.append(&import_button);
-    switcher_row.append(&export_button);
-    page.append(&switcher_row);
-    page.append(&view_stack);
+    let new_button = gtk::Button::with_label("＋ 新建词条"); new_button.add_css_class("btn-primary");
+    new_button.set_tooltip_text(Some("新建一条自定义词条：保存后立即参与抽卡"));
+    result_head.append(&switcher_spacer);
+    result_head.append(&new_button);
+    result_head.append(&import_button);
+    result_head.append(&export_button);
+    result_card.append(&result_head);
+    result_card.append(&view_stack);
 
-    // 分页卡（0.4.0 视觉重构）：翻页控件独立成卡，与筛选卡、视图区形成三段节奏。
+    // 分页（结果卡卡尾）：翻页控件收进结果卡，不再独立成卡。
     let pagination = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    pagination.add_css_class("panel-card");
     let page_prev = gtk::Button::with_label("上一页"); page_prev.add_css_class("btn-soft");
     page_prev.set_sensitive(false);
     let page_info = gtk::Label::new(Some("第 1 / 1 页 · 共 0 条"));
@@ -144,17 +151,21 @@ pub(crate) fn build_page(root: &Ui) -> gtk::Box {
     let page_next = gtk::Button::with_label("下一页"); page_next.add_css_class("btn-soft");
     page_next.set_sensitive(false);
     pagination.append(&page_prev); pagination.append(&page_info); pagination.append(&page_next);
-    page.append(&pagination);
+    result_card.append(&pagination);
+    page.append(&result_card);
 
-    // 自定义表单卡（0.4.0 视觉重构）：表单整体入卡，✎ 徽标 + 标题点明「编辑自定义素材」分区，
-    // 保存主按钮与新建/删除次按钮分层（与其他页主次操作口径一致）。
+    // 编辑卡（重设计）：表单默认收起——浏览词条时不被大表单挤压；点「＋ 新建词条」或行内「编辑」
+    // 才展开，标题随模式切换（＋ 新建自定义词条 / ✎ 编辑词条：{name}），取消即收起并清空。
+    let form_revealer = gtk::Revealer::new();
+    form_revealer.set_transition_type(gtk::RevealerTransitionType::SlideDown);
+    form_revealer.set_reveal_child(false);
     let form = gtk::Box::new(gtk::Orientation::Vertical, 8);
     form.add_css_class("panel-card");
     let form_head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     form_head.add_css_class("step-head");
     let form_badge = gtk::Label::new(Some("✎"));
     form_badge.add_css_class("step-badge--manage");
-    let form_title = gtk::Label::new(Some("自定义素材（描述 20～2000 字，标签最多 8 个）"));
+    let form_title = gtk::Label::new(Some("＋ 新建自定义词条（描述 20～2000 字，标签最多 8 个）"));
     form_title.set_halign(gtk::Align::Start); form_title.add_css_class("heading");
     form_head.append(&form_badge); form_head.append(&form_title);
     form.append(&form_head);
@@ -171,10 +182,12 @@ pub(crate) fn build_page(root: &Ui) -> gtk::Box {
     let archive_frame = gtk::Frame::new(Some("档案（标题随所选分类变化；选填，每项最多 500 字）"));
     archive_frame.set_child(Some(&archive_box)); form.append(&archive_frame);
     let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    // §58：「新建 / 清空」入口唯一化到视图区右键菜单（无常驻按钮）；保存为主操作、删除为次操作。
     let save_button = gtk::Button::with_label("保存素材"); save_button.add_css_class("btn-primary");
     let delete_button = gtk::Button::with_label("删除所选"); delete_button.add_css_class("btn-soft");
+    let form_cancel = gtk::Button::with_label("取消"); form_cancel.add_css_class("btn-soft");
+    form_cancel.set_tooltip_text(Some("收起表单并清空已填内容（自定义词条不受影响）"));
     actions.append(&save_button); actions.append(&delete_button);
+    actions.append(&form_cancel);
     form.append(&actions);
     // 行内删除确认：不用系统弹窗；点「删除所选」后就地展开，二次确认后执行删除并即时刷新列表。
     let confirm = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -191,14 +204,16 @@ pub(crate) fn build_page(root: &Ui) -> gtk::Box {
     let feedback = gtk::Label::new(None);
     feedback.set_halign(gtk::Align::Start); feedback.set_wrap(true); feedback.set_selectable(true);
     form.append(&feedback);
-    page.append(&form);
+    form_revealer.set_child(Some(&form));
+    page.append(&form_revealer);
 
     let size_options: Rc<RefCell<Vec<u32>>> = Rc::new(RefCell::new(Vec::new()));
+    let form_cancel_btn = form_cancel.clone();
     let library = LibraryUi {
         root: root.clone(), category, status_filter, sort, search, size,
         list: list.clone(), cards: cards.clone(), table: table.clone(),
         page_prev: page_prev.clone(), page_next: page_next.clone(), page_info, name, summary, tags, archive_box,
-        archives: Rc::new(RefCell::new(Vec::new())), confirm, status, feedback,
+        archives: Rc::new(RefCell::new(Vec::new())), confirm, form_revealer, form_title, form_cancel, status, feedback,
         selected: Rc::new(RefCell::new(None)), current: Rc::new(RefCell::new(Vec::new())),
         page: Rc::new(Cell::new(1)), total: Rc::new(Cell::new(0)), size_options, catalog_labels: Rc::new(RefCell::new(Vec::new())),
     };
@@ -257,11 +272,16 @@ pub(crate) fn build_page(root: &Ui) -> gtk::Box {
     }});
     import_button.connect_clicked({ let library = library.clone(); move |_| choose_import_file(&library) });
     export_button.connect_clicked({ let library = library.clone(); move |_| choose_export_file(&library) });
-    // §58：词条新建入口唯一化——三布局视图共用同一 stack，在视图区右键「✚ 新建词条…」
-    // 清空表单（退出编辑态）并聚焦名称输入框；不在表单卡放常驻新建按钮。
+    // 新建词条（重设计）：结果卡卡头主按钮 + 视图区右键两个入口，同一动作——清空表单（退出编辑态）、
+    // 展开编辑卡、切到新建模式标题并聚焦名称输入框。
+    new_button.connect_clicked({ let library = library.clone(); move |_| open_create_form(&library) });
+    form_cancel_btn.connect_clicked({ let library = library.clone(); move |_| {
+        library.form_revealer.set_reveal_child(false);
+        clear_form(&library);
+    }});
     attach_context_menu(&view_stack, vec![("✚ 新建词条…", Rc::new({
         let library = library.clone();
-        move || { clear_form(&library); library.name.grab_focus(); }
+        move || open_create_form(&library)
     }))]);
     // 页头刷新：与进入页面时的 refresh_page 同一路径（重建分类/每页选项 + 按当前筛选重载）。
     refresh_button.connect_clicked(move |_| refresh_page());
@@ -333,7 +353,7 @@ fn render_views(library: &LibraryUi) {
     clear_list(&library.table);
     let items = library.current.borrow().clone();
     if items.is_empty() {
-        let hint = "没有匹配词条：调整筛选条件或关键词后重试；新建自定义词条，请在列表区右键「✚ 新建词条…」。";
+        let hint = "没有匹配词条：调整筛选条件或关键词后重试；新建自定义词条，点结果卡右上角「＋ 新建词条」。";
         library.list.append(&empty_label(hint));
         library.cards.attach(&empty_label(hint), 0, 0, 1, 1);
         library.table.append(&empty_label(hint));
@@ -512,6 +532,8 @@ fn show_detail(root: &Ui, item: &Material) {
 }
 
 fn fill_form(library: &LibraryUi, item: &Material) {
+    library.form_title.set_text(&format!("✎ 编辑词条：{}（保存将更新原记录）", item.name));
+    library.form_revealer.set_reveal_child(true);
     set_category(library, &item.category);
     *library.selected.borrow_mut() = Some(item.id.clone());
     library.name.set_text(&item.name);
@@ -526,6 +548,14 @@ fn fill_form(library: &LibraryUi, item: &Material) {
     set_archive_text(library, "current_status", &item.current_status);
     library.confirm.set_visible(false);
     library.status.set_text(&format!("正在编辑「{}」：保存将更新原记录。", item.name));
+}
+
+/// 打开新建模式：清空表单（含退出编辑态）→ 展开编辑卡 → 切新建标题 → 聚焦名称输入框。
+fn open_create_form(library: &LibraryUi) {
+    clear_form(library);
+    library.form_title.set_text("＋ 新建自定义词条（描述 20～2000 字，标签最多 8 个）");
+    library.form_revealer.set_reveal_child(true);
+    library.name.grab_focus();
 }
 
 fn save(library: &LibraryUi) {
@@ -765,6 +795,7 @@ fn clear_form(library: &LibraryUi) {
     library.name.set_text(""); library.summary.buffer().set_text(""); library.tags.set_text("");
     for (_, _, entry) in library.archives.borrow().iter() { entry.set_text(""); }
     library.confirm.set_visible(false);
+    library.form_title.set_text("＋ 新建自定义词条（描述 20～2000 字，标签最多 8 个）");
     library.status.set_text("已清空表单，将创建新词条。");
 }
 /// 分类筛选值：下拉第 0 项 = 全部分类（None）；其余与 bootstrap catalog 一一对应。
