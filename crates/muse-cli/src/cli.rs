@@ -40,7 +40,7 @@ pub enum Command {
     Bootstrap(BootstrapArgs),
     /// 列出素材分类（读本地缓存，缺失时自动拉取；--offline 时仅读缓存）
     Categories,
-    /// 抽卡（远程：--combo 组合通道 / --purpose 目的通道 / --tags 标签筛选 / -c 分类直传，
+    /// 抽卡（远程：--purpose 目的通道 / --tags 标签筛选 / -c 分类直传，
     /// 组合与目的、标签两两互斥（服务端 400 镜像）；markdown/text 透传服务端渲染，json 输出完整信封）
     Draw(DrawArgs),
     /// 抽卡历史列表（GET /api/muse/draws）
@@ -71,14 +71,12 @@ pub struct DrawArgs {
     /// 互斥（服务端 400 镜像），count 固定为 1（每次抽取一组组合卡）；组合通道不接入偏好链；
     /// 离线 = 从本地池快照 + 组合快照 + 标签快照按槽位抽取（bootstrap --with-pools 同拉）
     #[arg(long)]
-    pub combo: Option<String>,
     /// 抽卡目的 id（服务端 V7 起目的通道）：与 -c/--categories、--tags 互斥（服务端 400 镜像）；
     /// 目的的分类与候选池由目的词条组合推导；离线 = 从本地目的快照组装（bootstrap --with-pools 同拉）
     #[arg(long)]
     pub purpose: Option<String>,
     /// 组合轮数；缺省读 bootstrap 设置 draw.rounds.default，再无则报错
-    /// （--combo 组合通道固定为 1：每次抽取一组组合卡，显式传非 1 即用法错误）
-    #[arg(short = 'r', long)]
+        #[arg(short = 'r', long)]
     pub rounds: Option<u32>,
     /// 种子（给定即幂等，可网络层安全重试）
     #[arg(long, allow_hyphen_values = true)]
@@ -89,7 +87,7 @@ pub struct DrawArgs {
     pub preference: Vec<String>,
     /// 标签筛选（V11，多标签 AND；仅 legacy 分类通道）：逗号分隔可多值，另支持中文逗号「，」
     /// 与顿号「、」分隔（与桌面端输入框同口径）；trim 去空、忽略大小写去重（服务端口径）；
-    /// 与 --purpose/--combo 互斥（服务端 400 镜像）；上限取设置 draw.tags.max.count（0 = 禁用）；
+    /// 与 --purpose 互斥（服务端 400 镜像）；上限取设置 draw.tags.max.count（0 = 禁用）；
     /// 离线 = 缓存的标签快照做名称 → ID 映射后按分类池过滤（bootstrap --with-pools 同拉）
     #[arg(long, value_delimiter = ',')]
     pub tags: Vec<String>,

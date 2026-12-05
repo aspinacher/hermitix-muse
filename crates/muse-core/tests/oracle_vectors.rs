@@ -76,7 +76,6 @@ fn fixture_material(id: &str, category: &str) -> Material {
         habits: None,
         relations: None,
         current_status: None,
-        slot_name: None,
         created_at: None,
         updated_at: Some("2026-01-01T00:00:01".to_string()),
     }
@@ -313,8 +312,6 @@ fn error_shape(error: &OfflineError) -> (&'static str, String) {
         OfflineError::PurposeAllDisabled { .. } => ("PurposeAllDisabled", error.to_string()),
         OfflineError::PurposeDuplicateTerm { .. } => ("PurposeDuplicateTerm", error.to_string()),
         OfflineError::PreferenceNotApplicable { .. } => ("PreferenceNotApplicable", error.to_string()),
-        OfflineError::SlotPoolTooSmall { .. } => ("SlotPoolTooSmall", error.to_string()),
-        OfflineError::ComboNoSlots { .. } => ("ComboNoSlots", error.to_string()),
         // S7 标签筛选错误族：Java 夹具暂无对应向量（筛选层由 muse-core tags 单测 + CLI parity 冒烟守护），
         // 此处仅保证 match 穷尽，名称沿用 Rust 变体名。
         OfflineError::TagFilterDisabled => ("TagFilterDisabled", error.to_string()),

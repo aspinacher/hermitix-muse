@@ -4,13 +4,12 @@
 //! 池快照（`bootstrap --with-pools`）：按分类分页拉取启用词条，供 `draw --offline` 本地抽卡。
 //! 偏好快照（`bootstrap --with-pools` 同拉）：全量偏好列表（含目的桶），供离线偏好链按目的 scope 装载。
 //! 目的快照（`bootstrap --with-pools` 同拉）：目的定义与词条 ID 序列，供 `draw --offline --purpose` 本地组装池。
-//! 组合快照（`bootstrap --with-pools` 同拉，S6）：组合定义与槽位配方，供 `draw --offline --combo` 本地按槽抽卡。
-//! 标签快照（`bootstrap --with-pools` 同拉，S6）：结构化标签字典（名称 → ID），组合槽位 tagFilter 按标签
-//! ID 匹配，而池快照词条的 tags 是名称串，离线侧必须做名称 → ID 映射（见 muse-core offline/combo.rs TagIndex）。
+//! 标签快照（`bootstrap --with-pools` 同拉，S7）：结构化标签字典（名称 → ID），标签筛选按 ID 匹配，
+//! 而池快照词条的 tags 是名称串，离线侧必须做名称 → ID 映射（见 muse-core offline::tags::TagIndex）。
 //! 过期策略由环境变量 MUSE_CACHE_TTL_HOURS 驱动（未设 = 不自动过期），不在代码内置阈值。
 
 use muse_core::offline::prefs::PreferenceRow;
-use muse_core::{Bootstrap, Combo, Material, Purpose, Tag};
+use muse_core::{Bootstrap, Material, Purpose, Tag};
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
@@ -43,16 +42,9 @@ pub struct PurposesSnapshot {
 }
 
 /// 组合快照（S6）：组合定义 + 槽位配方（含 categoryId/tagFilter/entryIds/count，API 顺序 = slot_index）；
-/// 离线组合抽卡据此装载槽位候选池、派生 slot_seed 并生成组合快照 JSON 与组合指纹。
-#[derive(Debug, Clone)]
-pub struct CombosSnapshot {
-    pub fetched_at: u64,
-    pub combos: Vec<Combo>,
-}
-
 /// 标签快照（S6）：结构化标签字典（含 MERGED/DISABLED 行）；组合槽位 tagFilter 的
 /// include/exclude 存的是标签 **ID**，而池快照词条的 tags 是**名称**串，故离线侧
-/// 以此构建名称 → ID 索引（`muse_core::offline::combo::TagIndex`）。
+/// 以此构建名称 → ID 索引（`muse_core::offline::tags::TagIndex`）。
 #[derive(Debug, Clone)]
 pub struct TagsSnapshot {
     pub fetched_at: u64,
@@ -68,9 +60,7 @@ pub struct BootstrapCache {
     pub preferences: Option<PreferencesSnapshot>,
     /// 目的快照（未跑过 --with-pools 或旧结构缓存时为 None；draw --offline --purpose 据此显式失败）。
     pub purposes: Option<PurposesSnapshot>,
-    /// 组合快照（未跑过 --with-pools 或旧结构缓存时为 None；draw --offline --combo 据此显式失败）。
-    pub combos: Option<CombosSnapshot>,
-    /// 标签快照（未跑过 --with-pools 或旧结构缓存时为 None；draw --offline --combo 据此显式失败）。
+    /// 标签快照（未跑过 --with-pools 或旧结构缓存时为 None；draw --offline --tags 据此显式失败）。
     pub tags: Option<TagsSnapshot>,
 }
 
@@ -114,8 +104,6 @@ impl BootstrapCache {
             #[serde(default)]
             purposes: Option<PurposesSnapshotRaw>,
             #[serde(default)]
-            combos: Option<CombosSnapshotRaw>,
-            #[serde(default)]
             tags: Option<TagsSnapshotRaw>,
         }
         #[derive(serde::Deserialize)]
@@ -135,12 +123,6 @@ impl BootstrapCache {
         struct PurposesSnapshotRaw {
             fetched_at: u64,
             purposes: Vec<Purpose>,
-        }
-        #[derive(serde::Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct CombosSnapshotRaw {
-            fetched_at: u64,
-            combos: Vec<Combo>,
         }
         #[derive(serde::Deserialize)]
         #[serde(rename_all = "camelCase")]
@@ -169,10 +151,6 @@ impl BootstrapCache {
                 fetched_at: raw.fetched_at,
                 purposes: raw.purposes,
             }),
-            combos: parsed.combos.map(|raw| CombosSnapshot {
-                fetched_at: raw.fetched_at,
-                combos: raw.combos,
-            }),
             tags: parsed.tags.map(|raw| TagsSnapshot {
                 fetched_at: raw.fetched_at,
                 tags: raw.tags,
@@ -181,16 +159,15 @@ impl BootstrapCache {
     }
 
     pub fn save(data: &Bootstrap) -> Result<(), UsageError> {
-        Self::write(data, None, None, None, None, None)
+        Self::write(data, None, None, None, None)
     }
 
-    /// 写缓存并附带池/偏好/目的/组合/标签五类快照（`bootstrap --with-pools`，S6 起全量同拉）。
+    /// 写缓存并附带池/偏好/目的/标签四类快照（`bootstrap --with-pools` 全量同拉）。
     pub fn save_with_snapshots(
         data: &Bootstrap,
         pools: HashMap<String, Vec<Material>>,
         preferences: Vec<PreferenceRow>,
         purposes: Vec<Purpose>,
-        combos: Vec<Combo>,
         tags: Vec<Tag>,
     ) -> Result<(), UsageError> {
         Self::write(
@@ -198,18 +175,15 @@ impl BootstrapCache {
             Some(pools),
             Some(preferences),
             Some(purposes),
-            Some(combos),
             Some(tags),
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn write(
         data: &Bootstrap,
         pools: Option<HashMap<String, Vec<Material>>>,
         preferences: Option<Vec<PreferenceRow>>,
         purposes: Option<Vec<Purpose>>,
-        combos: Option<Vec<Combo>>,
         tags: Option<Vec<Tag>>,
     ) -> Result<(), UsageError> {
         let dir = cache_dir();
@@ -225,9 +199,6 @@ impl BootstrapCache {
         if let Some(purposes) = purposes {
             payload["purposes"] = serde_json::json!({ "fetchedAt": now_secs(), "purposes": purposes });
         }
-        if let Some(combos) = combos {
-            payload["combos"] = serde_json::json!({ "fetchedAt": now_secs(), "combos": combos });
-        }
         if let Some(tags) = tags {
             payload["tags"] = serde_json::json!({ "fetchedAt": now_secs(), "tags": tags });
         }
@@ -239,7 +210,7 @@ impl BootstrapCache {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use muse_core::{Bootstrap, Category, ComboSlot, Material, Purpose};
+    use muse_core::{Bootstrap, Category, Material, Purpose};
     use std::collections::HashMap;
 
     /// 缓存测试均改进程级环境变量 MUSE_CACHE_DIR（std::env 跨线程共享）：
@@ -289,7 +260,6 @@ pub(crate) mod tests {
             habits: None,
             relations: None,
             current_status: None,
-            slot_name: None,
             created_at: None,
             updated_at: Some("2026-01-01T00:00:01".into()),
         }
@@ -320,25 +290,6 @@ pub(crate) mod tests {
             enabled: true,
             priority: 0,
             created_at: Some("2026-01-01T00:00:00".into()),
-        }
-    }
-
-    fn sample_combo(id: &str) -> Combo {
-        Combo {
-            id: id.into(),
-            name: format!("组合-{id}"),
-            description: None,
-            status: "ENABLED".into(),
-            slots: vec![ComboSlot {
-                slot_index: 0,
-                name: "主角".into(),
-                category_id: Some("plant".into()),
-                tag_filter: None,
-                entry_ids: Vec::new(),
-                count: 1,
-            }],
-            created_at: Some("2026-01-01T00:00:00".into()),
-            updated_at: None,
         }
     }
 
@@ -382,8 +333,6 @@ pub(crate) mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    /// 池 + 偏好 + 目的 + 组合 + 标签五类快照 round-trip（S5/S6）：save_with_snapshots 的键名与
-    /// load 对齐；无快照的旧缓存结构（各键缺省）亦兼容读回（缺 combos/tags 键 → None）。
     #[test]
     fn snapshots_round_trip_and_old_cache_still_loads() {
         let _guard = locked_env_guard();
@@ -397,14 +346,12 @@ pub(crate) mod tests {
         )]);
         let preferences = vec![sample_preference_row("pref-1"), sample_preference_row("pref-2")];
         let purposes = vec![sample_purpose("purpose-1")];
-        let combos = vec![sample_combo("combo-1")];
         let tags = vec![sample_tag("标签"), sample_tag("主题")];
         BootstrapCache::save_with_snapshots(
             &data,
             pools.clone(),
             preferences.clone(),
             purposes.clone(),
-            combos.clone(),
             tags.clone(),
         )
         .expect("带快照写入");
@@ -422,25 +369,17 @@ pub(crate) mod tests {
         assert_eq!(purpose_snapshot.purposes.len(), 1);
         assert_eq!(purpose_snapshot.purposes[0].id, "purpose-1");
         assert_eq!(purpose_snapshot.purposes[0].term_ids, vec!["mp1", "mp2"]);
-        let combo_snapshot = loaded.combos.expect("组合快照必须读回");
-        assert_eq!(combo_snapshot.combos.len(), 1);
-        assert_eq!(combo_snapshot.combos[0].id, "combo-1");
-        assert_eq!(combo_snapshot.combos[0].slots[0].name, "主角");
-        assert_eq!(combo_snapshot.combos[0].slots[0].category_id.as_deref(), Some("plant"));
         let tag_snapshot = loaded.tags.expect("标签快照必须读回");
         assert_eq!(tag_snapshot.tags.len(), 2);
         assert_eq!(tag_snapshot.tags[0].name, "标签");
         assert_eq!(tag_snapshot.tags[0].id, "tag-标签");
         assert_eq!(tag_snapshot.tags[1].dimension, "主题");
 
-        // 旧结构（无 pools/preferences/purposes/combos/tags 键）兼容：读回均为 None，
-        // draw --offline 各通道据此显式失败并引导 --with-pools。
         BootstrapCache::save(&data).expect("无快照写入");
         let legacy = BootstrapCache::load().expect("旧结构缓存必须可读回");
         assert!(legacy.pools.is_none(), "无快照缓存读回 pools=None");
         assert!(legacy.preferences.is_none(), "无快照缓存读回 preferences=None");
         assert!(legacy.purposes.is_none(), "无快照缓存读回 purposes=None");
-        assert!(legacy.combos.is_none(), "无快照缓存读回 combos=None（旧缓存缺 combos 键兼容）");
         assert!(legacy.tags.is_none(), "无快照缓存读回 tags=None（旧缓存缺 tags 键兼容）");
         std::env::remove_var("MUSE_CACHE_DIR");
         let _ = fs::remove_dir_all(&dir);

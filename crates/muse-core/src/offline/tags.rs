@@ -7,13 +7,12 @@
 //! 3. 组间 AND（多标签取交集）；空交集明确报错，不静默回全池（`TagNoIntersection`）；
 //! 4. 名称同名去重（忽略大小写、保序）；缺失 / 停用 / 合并链异常分别报可读错误。
 //!
-//! 覆盖范围：legacy 分类通道（目的词条组合已定池且与标签互斥，服务端同口径；组合通道槽位
-//! tagFilter 是另一条独立规则，见 `combo` 子模块的按 ID 匹配）。
+//! 覆盖范围：分类通道与目的通道（服务端同口径）。
 
-use crate::Material;
-use std::collections::HashSet;
+use crate::{Material, Tag};
+use std::collections::{HashMap, HashSet};
 
-use super::combo::{TagIndex, TagStatus};
+
 
 /// 合并链最大跳数（服务端 `hops > 8` 截断，环路由跳数上限自然不匹配）。
 const MAX_MERGE_HOPS: usize = 8;
@@ -181,6 +180,57 @@ pub struct TagFilter {
 }
 
 /// 解析 + 应用的一步式封装（CLI 离线 draw 用）：名称 → 组，并对每个分类池应用。
+
+/// 标签索引（S7/S6 共用）：服务端融合标签维度与合并链后统一下发，
+/// 故 name → id 是函数；`by_id` 额外承载 status/mergedInto，供合并链归一口径
+/// （筛选新名须命中已合并旧名的存量词条——关联行不物理迁移）。
+#[derive(Debug, Clone, Default)]
+pub struct TagIndex {
+    by_name: HashMap<String, String>,
+    pub(crate) by_id: HashMap<String, TagStatus>,
+}
+
+/// 标签状态行（离线合并链归一用）：status = ACTIVE / MERGED / DISABLED；merged_into 指向归一目标。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TagStatus {
+    pub status: String,
+    pub merged_into: Option<String>,
+}
+
+impl TagIndex {
+    pub fn new(tags: &[Tag]) -> Self {
+        let mut by_name = HashMap::with_capacity(tags.len());
+        let mut by_id = HashMap::with_capacity(tags.len());
+        for tag in tags {
+            by_name.entry(tag.name.clone()).or_insert_with(|| tag.id.clone());
+            by_id.entry(tag.id.clone()).or_insert_with(|| TagStatus {
+                status: tag.status.clone(),
+                merged_into: tag.merged_into.clone(),
+            });
+        }
+        Self { by_name, by_id }
+    }
+
+    /// 名称 → ID（未注册名称无映射）。
+    pub fn id_of(&self, name: &str) -> Option<&str> {
+        self.by_name.get(name).map(String::as_str)
+    }
+
+    /// ID → 状态行（未注册 ID 无映射）。
+    pub fn status_of(&self, id: &str) -> Option<&TagStatus> {
+        self.by_id.get(id)
+    }
+
+    /// 词条标签名称集合 → 标签 ID 集合（未注册名称无 ID，不参与匹配）。
+    pub fn material_tag_ids(&self, material: &Material) -> HashSet<String> {
+        material
+            .tags
+            .iter()
+            .filter_map(|name| self.by_name.get(name).cloned())
+            .collect()
+    }
+}
+
 pub fn resolve_tag_filter(
     names: &[String],
     index: &TagIndex,
@@ -236,7 +286,6 @@ mod tests {
             habits: None,
             relations: None,
             current_status: None,
-            slot_name: None,
             created_at: None,
             updated_at: None,
         }

@@ -14,11 +14,9 @@
 //! - `updatedAt` 序列化走 `LocalDateTime.toString()`——秒/分钟为零时省略（`T00:00:00`→`T00`、
 //!   `T00:05:00`→`T00:05`），而 API 层恒输出完整 `HH:mm:ss`；离线侧由 API 字符串反向折叠。
 //!
-//! 覆盖范围：均匀路径、偏好链路径（S4）、目的通道池组装（S5）、组合通道（S6：`combo` 子模块，
-//! slot_seed 派生 + 槽内均匀 + 组合快照指纹）与标签筛选通道（S7：`tags` 子模块，合并链归一 +
+//! 覆盖范围：均匀路径、偏好链路径（S4）、目的通道池组装（S5）、标签筛选通道（S7）。与标签筛选通道（S7：`tags` 子模块，合并链归一 +
 //! 组内并集/组间交集）；不含联网补全与生成回退（离线无生成能力）。
 
-pub mod combo;
 pub mod prefs;
 pub mod tags;
 
@@ -120,10 +118,6 @@ pub struct OfflineDraw {
 pub enum OfflineError {
     #[error("分类「{label}」当前只有 {size} 个候选词条，无法无重复抽取 {count} 轮；请减少数量或更换词条组合")]
     PoolTooSmall { label: String, size: usize, count: usize },
-    #[error("槽位「{name}」仅有 {size} 个候选词条，无法无重复抽取 {count} 张；请调整槽位或补充词条")]
-    SlotPoolTooSmall { name: String, size: usize, count: usize },
-    #[error("组合「{name}」没有槽位")]
-    ComboNoSlots { name: String },
     #[error("标签筛选未启用")]
     TagFilterDisabled,
     #[error("标签筛选最多 {max} 个")]
@@ -503,7 +497,6 @@ mod tests {
             habits: None,
             relations: None,
             current_status: None,
-            slot_name: None,
             created_at: None,
             updated_at: Some("2026-01-01T00:00:01".to_string()),
         }

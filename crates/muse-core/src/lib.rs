@@ -125,9 +125,6 @@ pub struct Material {
     /// 约束：性别/生辰八字/星座/爱好/武力值/身高/体型/三围等未提供字段一律不得进入本结构或数据。
     #[serde(default)]
     pub current_status: Option<String>,
-    /// 组合通道（V13/P2）响应装饰：该词条所属组合槽位名；仅组合抽卡结果填充，非数据列。
-    #[serde(default)]
-    pub slot_name: Option<String>,
     #[serde(default)]
     pub created_at: Option<String>,
     #[serde(default)]
@@ -182,9 +179,6 @@ pub struct DrawRequest {
     /// 偏好收窄：None = 适用该目的（或全局 *）的全部启用偏好；Some(空) = 显式不带；Some(非空) = 仅生效列出的偏好。
     #[serde(default)]
     pub preference_ids: Option<Vec<String>>,
-    /// 组合通道（V13/P2）：与 categories/purposeId/tags 互斥；提供后按组合槽位抽取（count 固定 1）。
-    #[serde(default)]
-    pub combo_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -216,12 +210,6 @@ pub struct DrawResponse {
     /// 生效偏好快照（历史接口返回）；复现以快照为准。
     #[serde(default)]
     pub pref_snapshot: Option<serde_json::Value>,
-    /// 组合通道（V13/P2）：本次抽卡所用组合 ID；legacy/目的通道为 None。
-    #[serde(default)]
-    pub combo_id: Option<String>,
-    /// 组合快照（槽位定义全量，复现依据）；非组合通道为 None。
-    #[serde(default)]
-    pub combo_snapshot: Option<serde_json::Value>,
 }
 
 /// 抽卡目的配置：词条组合为其核心，term_ids 按用户配置顺序返回。
@@ -258,69 +246,6 @@ pub struct PurposeInput {
 
 fn default_true() -> bool {
     true
-}
-
-/// 组合槽位入参（V13）：候选来源 entry_ids / category_id / tag_filter 至少一种非空（D7，服务端校验）。
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ComboSlotInput {
-    pub name: String,
-    #[serde(default)]
-    pub category_id: Option<String>,
-    #[serde(default)]
-    pub tag_filter: Option<PreferenceTagRule>,
-    #[serde(default)]
-    pub entry_ids: Vec<String>,
-    #[serde(default = "default_slot_count")]
-    pub count: u32,
-}
-
-fn default_slot_count() -> u32 {
-    1
-}
-
-/// 组合模板入参（V13）：slots 非空且 ≤ combo.slots.max；slot_index 由数组顺序决定。
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ComboInput {
-    pub name: String,
-    #[serde(default)]
-    pub description: Option<String>,
-    pub slots: Vec<ComboSlotInput>,
-}
-
-/// 组合槽位（V13）：slot_index 为 0 起的抽取与展示顺序；候选来源三选一或组合。
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ComboSlot {
-    pub slot_index: u32,
-    pub name: String,
-    #[serde(default)]
-    pub category_id: Option<String>,
-    #[serde(default)]
-    pub tag_filter: Option<PreferenceTagRule>,
-    #[serde(default)]
-    pub entry_ids: Vec<String>,
-    #[serde(default = "default_slot_count")]
-    pub count: u32,
-}
-
-/// 组合模板（V13）：owner 隔离，status = ENABLED/DISABLED；DISABLED 组合不可抽卡（P2 引擎落地）。
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Combo {
-    pub id: String,
-    pub name: String,
-    #[serde(default)]
-    pub description: Option<String>,
-    #[serde(default = "default_active")]
-    pub status: String,
-    #[serde(default)]
-    pub slots: Vec<ComboSlot>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub updated_at: Option<String>,
 }
 
 /// 项目：抽卡目的的唯一归属对象；ARCHIVED 状态下名下目的冻结。

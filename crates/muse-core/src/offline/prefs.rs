@@ -773,7 +773,6 @@ mod tests {
             habits: None,
             relations: None,
             current_status: None,
-            slot_name: None,
             created_at: None,
             updated_at: Some("2026-01-01T00:00:01".to_string()),
         }
