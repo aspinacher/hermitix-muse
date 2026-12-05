@@ -1111,7 +1111,7 @@ pub fn build(app: &gtk::Application) {
         // 而末张（switch，settle 2.5s）的落图时刻与「耗尽再触发」恰好相撞 → 末图必丢。
         let steps: Vec<(&'static str, &'static str)> = vec![
             ("draw", "page-draw"), ("manage", "page-manage"),
-            ("projects", "page-projects"), ("combos", "page-combos"),
+            ("projects", "page-projects"),
             ("settings", "page-settings"), ("switch", "switch-popover"),
         ];
         let mut at: u64 = 2500; // 首页等待：bootstrap + 分类渲染 + 项目/目的装载
@@ -1385,7 +1385,7 @@ fn build_settings_page(ui: &Rc<Ui>) {
     let create_title = gtk::Label::new(Some("新建工程"));
     create_title.add_css_class("draw-group-title"); create_title.set_halign(gtk::Align::Start);
     create_card.append(&create_title);
-    let create_hint = gtk::Label::new(Some("一个工程聚合多个抽卡目的；抽卡必须发生在创作工程内。创建后可在项目工作台管理词条组合。"));
+    let create_hint = gtk::Label::new(Some("一个工程聚合多个抽卡目的；抽卡必须发生在创作工程内。创建后可在项目工作台管理词条集合。"));
     create_hint.add_css_class("dim-label"); create_hint.set_wrap(true); create_hint.set_halign(gtk::Align::Start);
     create_card.append(&create_hint);
     let create_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
@@ -2125,7 +2125,7 @@ fn sync_project_workspace(ui: &Ui) {
             ui.project_ws_draw.set_tooltip_text(Some(if archived {
                 "已归档项目冻结抽卡：请先恢复项目"
             } else {
-                "设为当前项目并直接抽一次卡"
+                "设为当前工程并直接抽一次卡"
             }));
             ui.project_ws_revealer.set_reveal_child(true);
         }
@@ -2158,7 +2158,7 @@ fn render_workspace_purposes(ui: &Rc<Ui>) {
     let mut sorted = owned;
     sorted.sort_by(|a, b| a.name.cmp(&b.name));
     if sorted.is_empty() {
-        let hint = gtk::Label::new(Some("该项目下暂无抽卡目的：在工作区右键「✚ 新建抽卡目的…」为它勾选词条组合。"));
+        let hint = gtk::Label::new(Some("该工程下暂无抽卡目的：在工作区右键「✚ 新建抽卡目的…」为它勾选词条集合。"));
         hint.add_css_class("dim-label"); hint.set_wrap(true);
         ui.workspace_purposes.append(&hint);
         return;
@@ -2173,7 +2173,7 @@ fn render_workspace_purposes(ui: &Rc<Ui>) {
         let chip_tip = if disabled {
             "停用目的不参与抽卡：点「启用」恢复后可选用".to_string()
         } else {
-            format!("{} 个词条组合；点击选用该目的并回抽卡页", purpose.term_ids.len())
+            format!("{} 个词条集合；点击选用该目的并回抽卡页", purpose.term_ids.len())
         };
         button.set_tooltip_text(Some(&chip_tip));
         if disabled { button.set_sensitive(false); }
@@ -2210,7 +2210,7 @@ fn render_workspace_purposes(ui: &Rc<Ui>) {
         } else {
             edit_btn.set_tooltip_text(Some("回填该目的的名称与词条勾选态，全量修改（保存后整体替换）"));
             status_btn.set_tooltip_text(Some(if disabled { "启用后恢复参与抽卡" } else { "停用后退出抽卡选择与偏好挂靠" }));
-            delete_btn.set_tooltip_text(Some("删除该目的及其词条组合配置：首次点击进入确认态，再次点击执行"));
+            delete_btn.set_tooltip_text(Some("删除该目的及其词条集合配置：首次点击进入确认态，再次点击执行"));
             let purpose_id = purpose.id.clone();
             edit_btn.connect_clicked({ let ui = ui.clone(); move |_| {
                 if let Some(target) = ui.purposes_cache.borrow().iter().find(|p| p.id == purpose_id).cloned() {
@@ -2255,7 +2255,7 @@ fn open_purpose_form_edit(ui: &Rc<Ui>, purpose: &muse_core::Purpose) {
     ui.purpose_name.set_text(&purpose.name);
     load_purpose_terms(ui, Some(purpose.term_ids.clone()));
     ui.purpose_save_btn.set_label("保存修改");
-    ui.purpose_status.set_text("编辑为全量更新：保存后名称与词条组合整体替换为当前表单内容。");
+    ui.purpose_status.set_text("编辑为全量更新：保存后名称与词条集合整体替换为当前表单内容。");
     ui.purpose_revealer.set_reveal_child(true);
 }
 
@@ -2266,7 +2266,7 @@ fn close_purpose_form(ui: &Rc<Ui>) {
     ui.purpose_save_btn.set_label("保存目的");
 }
 
-/// 工作区目的停用/启用（验收③）：PUT 全量保原名称/词条组合，仅翻转 enabled；
+/// 工作区目的停用/启用（验收③）：PUT 全量保原名称/词条集合，仅翻转 enabled；
 /// 停用选中目的时同步清空抽卡页选中态（停用目的不可抽卡）。
 fn toggle_purpose_enabled(ui: &Rc<Ui>, id: String, enable: bool) {
     disarm_purpose_delete(ui);
@@ -2347,7 +2347,7 @@ fn delete_purpose_from_workspace(ui: &Rc<Ui>, id: String, name: String, button: 
     *armed = Some((id, button.clone()));
     drop(armed);
     button.set_label("确认删除");
-    ui.purpose_status.set_text(&format!("将删除目的「{name}」及其词条组合配置；再次点击「确认删除」执行。"));
+    ui.purpose_status.set_text(&format!("将删除目的「{name}」及其词条集合配置；再次点击「确认删除」执行。"));
 }
 
 /// 归档/恢复按钮随选中项目状态切换文案：无选中则置灰提示先选卡。
@@ -2378,7 +2378,7 @@ fn create_project_page(ui: &Rc<Ui>) {
         move |result: Result<muse_core::Project, _>| match result {
             Ok(project) => {
                 ui.project_page_name.set_text("");
-                ui.settings_status.set_text(&format!("项目「{}」已创建并设为当前工程；在项目工作区右键「✚ 新建抽卡目的…」为它配置词条组合。", project.name));
+                ui.settings_status.set_text(&format!("项目「{}」已创建并设为当前工程；在项目工作区右键「✚ 新建抽卡目的…」为它配置词条集合。", project.name));
                 append_log(&ui, LogLevel::Success, &format!("项目「{}」已创建", project.name));
                 // 新建工程即切换为当前项目（抽卡一级语境），抽卡页上下文行与目的 chips 随之联动。
                 *ui.project_pending_select.borrow_mut() = Some(project.id.clone());
@@ -2445,7 +2445,7 @@ fn toggle_project_status_page(ui: &Rc<Ui>) {
                     if was_active {
                         *ui.active_project.borrow_mut() = None;
                         *ui.active_purpose_id.borrow_mut() = None;
-                        ui.status.set_text(&format!("当前项目「{}」已归档：抽卡语境已退出；请选择其他项目或恢复该项目后再抽卡。", project.name));
+                        ui.status.set_text(&format!("当前工程「{}」已归档：抽卡语境已退出；请选择其他工程或恢复该工程后再抽卡。", project.name));
                     }
                     // 归档工程名下目的冻结：编辑表单与删除确认态复位，避免在冻结语境里继续操作。
                     close_purpose_form(&ui);
@@ -3126,7 +3126,7 @@ fn render_draw_purposes(ui: &Rc<Ui>) {
     if sorted.is_empty() {
         // 空态按有无当前项目分别引导（0.4.0 顺序表述：先项目 → 再目的 → 抽卡）。
         let hint = gtk::Label::new(Some(if active_project.is_some() {
-            "当前项目下暂无抽卡目的：到「项目工作台」为它新建抽卡目的；也可先用素材分类抽卡。"
+            "当前工程下暂无抽卡目的：到「项目工作台」为它新建抽卡目的；也可先用素材分类抽卡。"
         } else {
             "尚未选择项目：用顶栏右上角切换工程，或在「设置」页新建创作工程。"
         }));
@@ -3152,7 +3152,7 @@ fn purpose_chip(ui: &Rc<Ui>, purpose: &muse_core::Purpose) -> gtk::ToggleButton 
     button.add_css_class("chip");
     button.set_hexpand(true);
     button.set_widget_name(&purpose.id);
-    button.set_tooltip_text(Some(&format!("{} 个词条组合；点击后按该目的抽卡", purpose.term_ids.len())));
+    button.set_tooltip_text(Some(&format!("{} 个词条集合；点击后按该目的抽卡", purpose.term_ids.len())));
     let pid = purpose.id.clone();
     let name = purpose.name.clone();
     button.connect_toggled({
@@ -3164,7 +3164,7 @@ fn purpose_chip(ui: &Rc<Ui>, purpose: &muse_core::Purpose) -> gtk::ToggleButton 
                 }
                 *ui.active_purpose_id.borrow_mut() = Some(pid.clone());
                 for (_, category_button) in ui.categories.borrow().iter() { category_button.set_active(false); }
-                ui.status.set_text(&format!("已选择抽卡目的「{}」：将只从该目的的词条组合抽取。", name));
+                ui.status.set_text(&format!("已选择抽卡目的「{}」：将只从该目的的词条集合抽取。", name));
             } else if ui.active_purpose_id.borrow().as_deref() == Some(pid.as_str()) {
                 *ui.active_purpose_id.borrow_mut() = None;
                 ui.status.set_text("已取消目的：现在按分类抽卡。");
@@ -3234,7 +3234,7 @@ fn save_purpose(ui: &Rc<Ui>) {
     if name.is_empty() { ui.purpose_status.set_text("目的名称不能为空。"); return; }
     let project_id = ui.active_project.borrow().clone().map(|(id, _)| id).unwrap_or_default();
     if project_id.is_empty() {
-        ui.purpose_status.set_text("请先选择当前项目（用顶栏右上角「当前工程」行切换，或在项目工作台点选项目卡），再定义目的。");
+        ui.purpose_status.set_text("请先选择当前工程（用顶栏右上角「当前工程」行切换，或在项目工作台点选项目卡），再定义目的。");
         return;
     }
     let mut ids = Vec::new();
@@ -3611,7 +3611,7 @@ fn connect_service(ui: &Rc<Ui>) {
                 load_preferences(&ui);
                 if ui.projects_built.get() { load_projects_page(&ui); }
                 if ui.combos_built.get() { load_combos_page(&ui); }
-                ui.status.set_text(&format!("连接成功：{} 个素材分类就绪；当前项目见抽卡页上下文行，选目的或分类后点左下方「随机抽卡」开始。", count));
+                ui.status.set_text(&format!("连接成功：{} 个素材分类就绪；当前工程见右上角切换器，选目的或分类后点左下方「随机抽卡」开始。", count));
                 set_bar_status(&ui, "灵感抽卡：连接成功，分类与素材池就绪");
                 append_log(&ui, LogLevel::Success, &format!("连接成功：{} 个素材分类就绪（服务 {}，设置键与档案字段定义已下发）", count, name));
             }
@@ -3636,7 +3636,7 @@ fn draw_random(ui: &Ui) {
 fn draw_cards_with_seed(ui: &Ui, replay: Option<DrawResponse>, force_random: bool) {
     // 抽卡必有工程（Q3）：抽卡必须发生在创作工程（当前项目）内——未选项目时明确引导，不放行无归属抽卡。
     if ui.active_project.borrow().is_none() {
-        ui.status.set_text("请先选择当前项目（抽卡必须发生在创作工程内）：用顶栏右上角切换工程，或在「设置」页新建工程。");
+        ui.status.set_text("请先选择当前工程（抽卡必须发生在创作工程内）：用顶栏右上角切换工程，或在「设置」页新建工程。");
         append_log(ui, LogLevel::Warn, "未选择当前项目，抽卡未发起（抽卡必有工程）");
         return;
     }
