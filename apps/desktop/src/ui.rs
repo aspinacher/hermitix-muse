@@ -197,6 +197,195 @@ window { background-color: #F6F8FD; }
 .workspace-empty { color: #5A6480; padding: 28px 12px; font-size: 12px; }
 ";
 
+const DARK_APP_CSS: &str = "
+/* 配色体系（明亮分层）：背景 #12151C 浅蓝白 / 面板 #FFFFFF / 主色靛蓝 #7C8CF0（灵感抽卡）/
+   管理色青绿 #4FBDBD（词条管理）/ 强调暖琥珀 #F0A63C（收藏与提示）/ 文字墨 #EDF0F7、次级 #A6AEC0。 */
+
+window { background-color: #12151C; }
+
+/* 顶栏（重设计）：左 = 应用身份；右 = [项目切换 MenuButton][⚙ 设置]，高度一行。
+   服务连接与新建工程已迁入「设置」页，顶栏只保留一级语境与应用设置入口。 */
+.topbar { background: linear-gradient(115deg, #7C8CF0, #4E4296 55%, #5A3E8C); border-radius: 10px; padding: 6px 12px; }
+.topbar-title { color: #ffffff; font-size: 13px; font-weight: 700; }
+.topbar-toggle { color: #ffffff; background: alpha(#ffffff, 0.18); border-radius: 999px; padding: 3px 12px; border: none; font-size: 11px; }
+.topbar-toggle:hover { background: alpha(#ffffff, 0.3); }
+.topbar-toggle:checked { background: alpha(#ffffff, 0.38); }
+/* 顶栏项目切换行（top-right switcher）：白底胶囊承托在渐变顶栏上，
+   行内 = 当前工程徽标 + 工程名 + 目的数 + ▾（内容由 render_sidebar_current_project 重建）。 */
+.topbar-project { background: #1B1F2A; border: 1px solid #2E5A5A; border-radius: 999px; padding: 4px 12px; }
+.topbar-project:hover { background: #16242A; }
+.topbar-project:checked { background: #1F3A3A; }
+.topbar-project .sidebar-current-name { font-size: 12px; font-weight: 700; color: #EDF0F7; }
+.topbar-project .sidebar-current-count { font-size: 10px; color: #4FBDBD; }
+.topbar-project .sidebar-current-chevron { font-size: 10px; color: #8A93A6; }
+/* 右键上下文菜单（§58）：目标区右键弹出的操作菜单（白底胶囊项，hover 高亮）。 */
+.context-menu { padding: 6px; }
+.context-menu-item { padding: 6px 14px; border-radius: 8px; background: transparent; border: none; }
+.context-menu-item:hover { background: #232936; }
+/* 工程切换 Popover（挂在顶栏当前工程行下）：白底内容容器，行距与侧栏一致。 */
+.project-switch-popover { padding: 10px 12px; }
+.project-switch-popover separator { margin: 2px 0; }
+
+/* 侧边框（0.4.0 IA 简化）：上区「抽卡目的」列表（当前工程语境，点选即抽卡目的）；
+   下区单一功能导航（抽卡靛蓝 / 组合紫 / 工作台琥珀 / 词条青绿）——设置走顶栏，不重复挂侧栏。 */
+.sidebar { background: transparent; }
+/* 当前工程行形态由 .topbar-project 提供（已随项目面板迁至顶栏右上角）；此处仅保留类名兜底。 */
+.sidebar-current { background: transparent; border: none; padding: 0; }
+.sidebar-current-name { font-size: 13px; font-weight: 700; color: #EDF0F7; }
+.sidebar-current-count { font-size: 10px; color: #4FBDBD; }
+.sidebar-current-chevron { font-size: 10px; color: #8A93A6; }
+/* 工程切换行（当前工程行 Popover 内）：可点行；当前项=身份渐变；归档项置灰禁点。 */
+.sidebar-project-name { font-size: 13px; font-weight: 700; color: #EDF0F7; }
+.sidebar-switch-title { font-size: 10px; font-weight: 700; color: #8A93A6; }
+.sidebar-empty { font-size: 11px; color: #A6AEC0; }
+.sidebar-project-row { background: #1B1F2A; border: 1px solid #2E3646; border-radius: 8px; padding: 6px 9px; }
+.sidebar-project-row:hover { background: #232936; }
+.sidebar-project-row--active { border-color: #2E5A5A; background: linear-gradient(90deg, #1F3A3A, #FFFFFF 70%); }
+.sidebar-project-row--archived { color: #646E80; background: #12151C; }
+.sidebar-project-row--archived .sidebar-project-name { color: #646E80; }
+.sidebar-project-dot { font-size: 10px; }
+.nav-item-icon { font-size: 15px; }
+.nav-item-title { font-size: 13px; font-weight: 600; color: #EDF0F7; }
+
+/* 分区标题：结果区/配置区的小节头，主色强调层级。 */
+.section-title { font-size: 12px; font-weight: 700; color: #A9B6FF; padding: 2px 0 4px; }
+
+/* 通用浅色面板与配置侧栏：白底细边，替代旧的花斑淡紫。 */
+.panel-card { background: #1B1F2A; border: 1px solid #2E3646; border-radius: 12px; padding: 10px 12px; }
+.config-panel { background: #1B1F2A; border: 1px solid #2E3646; border-radius: 14px; padding: 12px 12px 8px; }
+.config-label { font-size: 11px; font-weight: 700; color: #A6AEC0; }
+
+/* chips：场景预设与素材分类共用，选中态实底白字，一眼可辨。 */
+.chip { border-radius: 999px; padding: 5px 13px; margin: 0; border: 1px solid #3E4A8A; background: #1B1F2A; color: #EDF0F7; font-size: 12px; }
+.chip:hover { background: #232936; border-color: #5566B8; }
+.chip:checked { background: #7C8CF0; border-color: #93A0F5; color: #12151C; font-weight: 700; }
+/* 抽卡目的按项目分组：项目浅卡 + 组内 chips（一个项目下可有多个目的）。 */
+.purpose-group { background: #262C3A; border: 1px solid #2E3646; border-radius: 10px; padding: 6px 8px; }
+.purpose-group.dim-group { background: #262C3A; border-style: dashed; }
+.purpose-group-title { font-size: 11px; font-weight: 700; color: #A6AEC0; }
+.purpose-chips { padding: 2px 0; }
+/* 项目一级页：整卡可选中的项目卡（ToggleButton），选中描边加粗；归档卡虚线置灰。 */
+.project-card { background: #1B1F2A; border: 1px solid #2E3646; border-radius: 12px; padding: 10px 14px; }
+.project-card:hover { border-color: #5566B8; }
+.project-card:checked { border: 2px solid #7C8CF0; background: #1D2230; }
+.project-card.dim-group { background: #262C3A; border-style: dashed; }
+.project-card-title { font-size: 14px; font-weight: 700; color: #EDF0F7; }
+.project-card-meta { font-size: 11px; color: #8A93A6; }
+/* 抽卡页「当前工程」上下文行（P1 概念重设计）：项目=创作工程容器，是抽卡的一级语境（不是表单配置项）。 */
+.project-context-value { font-size: 12px; font-weight: 700; color: #A9B6FF; }
+/* 抽卡目的子面板（0.4.0 布局原则「先项目才有目的」）：从属于项目行的二级容器，靛蓝左边框强调层级。 */
+.purpose-subpanel { background: #12151C; border: 1px solid #2E3646; border-left: 3px solid #A9B6FF; border-radius: 10px; padding: 10px 12px; }
+/* 组合一级页（P4/V13）：整卡可选中（互斥组），停用组合虚线置灰不可抽卡。 */
+/* 组合抽卡通道横幅：通道激活时置顶提示「分类/目的暂不参与」，一键退出。 */
+/* 组合卡内槽位分区：每槽一个小节头（槽位徽章 + 张数），其下逐词条渲染。 */
+.slot-badge { background: #9B7BF0; color: #12151C; border-radius: 999px; padding: 2px 10px; font-size: 11px; font-weight: 700; }
+.slot-head { font-size: 11px; font-weight: 700; color: #B79BFA; }
+/* 删除类操作：红边按钮，用于组合删除的第二步确认态。 */
+.btn-danger { background: #1B1F2A; color: #F08A80; border: 1px solid #5A2A2A; border-radius: 10px; padding: 6px 12px; font-weight: 600; }
+.btn-danger:hover { background: #2E1B1B; border-color: #F08A80; }
+.project-badge { font-size: 10px; font-weight: 700; color: #4FBDBD; background: #152826; border-radius: 999px; padding: 2px 8px; }
+.project-badge.badge-archived { color: #8A93A6; background: #2E3646; }
+
+/* 按钮层次：主操作实底靛蓝、次操作用白底靛蓝描边。 */
+.btn-primary { background: #7C8CF0; color: #12151C; border: none; border-radius: 10px; padding: 8px 18px; font-weight: 700; }
+.btn-primary:hover { background: #93A0F5; }
+.btn-soft { background: #1B1F2A; color: #A9B6FF; border: 1px solid #3E4A8A; border-radius: 10px; padding: 6px 12px; font-weight: 600; }
+.btn-soft:hover { background: #232936; border-color: #5566B8; }
+
+/* 结果工具条按钮：白底小卡，列一组操作。 */
+.tool-btn { background: #1B1F2A; color: #EDF0F7; border: 1px solid #2E3646; border-radius: 10px; padding: 6px 12px; font-weight: 600; }
+.tool-btn:hover { background: #232936; border-color: #5566B8; }
+.tool-btn:disabled { color: #646E80; background: #12151C; }
+
+/* 结果区：组合卡片为页面视觉主体（白卡 + 细边，从浅蓝背景上浮起）。 */
+.group-card { background: #1B1F2A; border: 1px solid #2E3646; border-radius: 14px; }
+.group-badge { background: #7C8CF0; color: #12151C; border-radius: 999px; padding: 3px 12px; font-size: 12px; font-weight: 700; }
+.group-glance { font-size: 12px; color: #A6AEC0; }
+.cat-badge { background: #16302F; color: #4FBDBD; border-radius: 999px; padding: 2px 10px; font-size: 11px; font-weight: 700; }
+.material-name { font-size: 15px; font-weight: 700; color: #EDF0F7; }
+.material-summary { font-size: 13px; color: #0E1119; }
+.material-meta { font-size: 11px; color: #8A93A6; }
+.archive-block { border-left: 3px solid #7C8CF0; padding-left: 12px; }
+.archive-key { font-size: 11px; font-weight: 700; color: #A6AEC0; }
+.archive-value { font-size: 12px; color: #0E1119; }
+.empty-state { color: #8A93A6; padding: 48px 20px; font-size: 13px; }
+.result-status { font-size: 12px; color: #A6AEC0; }
+/* 布局切换：紧凑列表行与卡片内联复制按钮。 */
+.compact-row { border-radius: 10px; padding: 5px 10px; background: #1B1F2A; border: 1px solid #2E3646; }
+.compact-row:hover { background: #232936; border-color: #3E4A8A; }
+.compact-title { font-size: 13px; font-weight: 600; color: #EDF0F7; }
+.card-copy { border-radius: 999px; padding: 2px 9px; border: 1px solid #3E4A8A; background: #1B1F2A; color: #A9B6FF; font-size: 12px; }
+.card-copy:hover { background: #232936; border-color: #7C8CF0; }
+
+/* 底部状态栏：主内容与日志区分界处的常驻条（左=状态摘要，右=日志折叠按钮）。 */
+.statusbar { border-top: 1px solid #2E3646; padding: 6px 2px 0; margin-top: 4px; }
+.statusbar-text { font-size: 11px; color: #A6AEC0; }
+
+/* 抽卡页左栏分组（0.4.0 视觉重构）：8 个平铺块收入三张语义卡（工程与目的 / 词条偏好 / 抽卡参数），
+   组内小标题统一口径，上下文行用内嵌浅条与分组卡底区分层。 */
+.draw-group-title { font-size: 11px; font-weight: 700; color: #A9B6FF; }
+.context-row { background: #262C3A; border: 1px solid #2E3646; border-radius: 8px; padding: 6px 10px; }
+
+/* 日志区：白底细边面板；手柄糖果条暗示可拖拽；等宽日志行配色由文本 tag（log-info/success/warn/error）控制。 */
+.logpanel { background: #1B1F2A; border: 1px solid #2E3646; border-radius: 12px; padding: 4px 10px 8px; }
+.log-grip { background: #2E3646; border-radius: 3px; margin: 2px 60px 4px; }
+.log-grip:hover { background: #5566B8; }
+.log-view { font-family: monospace; font-size: 11px; padding: 4px 2px; }
+.log-view text { background: #1B1F2A; color: #EDF0F7; }
+
+/* 设置页（0.4.0 IA）：页头独立成行，主体 = 服务连接卡 + 新建工程卡（纵向滚动）。 */
+.settings-header { background: #1B1F2A; border: 1px solid #2E3646; border-bottom: 2px solid #3A4459; border-radius: 12px; padding: 10px 14px; }
+.settings-header-title { font-size: 15px; font-weight: 700; color: #EDF0F7; }
+.settings-header-sub { font-size: 11px; color: #A6AEC0; }
+.settings-body { margin-top: 8px; }
+
+/* 页签行（0.4.0 去侧栏）：顶栏下方一行 segmented 入口，替代原左侧导航栏；
+   内容区因此全宽，抽卡页「配置｜结果」双栏拿到完整横向空间。 */
+.page-tabs { background: #1B1F2A; border: 1px solid #2E3646; border-radius: 12px; padding: 4px; }
+.page-tab { background: transparent; border: none; border-radius: 9px; padding: 6px 16px; }
+.page-tab:hover { background: #232936; }
+.page-tab--active { background: #7C8CF0; }
+.page-tab--active .page-tab-title { color: #12151C; font-weight: 700; }
+.page-tab--active .page-tab-icon { color: #12151C; }
+.page-tab-icon { font-size: 14px; color: #A6AEC0; }
+.page-tab-title { font-size: 13px; font-weight: 600; color: #EDF0F7; }
+
+/* 设置页 key/value 行（服务端业务配置只读列表）。 */
+.settings-kv-head { border-bottom: 1px solid #3A4459; padding-bottom: 4px; margin-bottom: 2px; }
+.settings-kv-head .settings-kv-key, .settings-kv-head .settings-kv-value { font-weight: 700; }
+.settings-kv-row { border-bottom: 1px solid #262C3A; padding: 3px 0; }
+.settings-kv-key { font-size: 11px; color: #A6AEC0; }
+.settings-kv-value { font-size: 11px; font-weight: 700; color: #A9B6FF; }
+
+/* 项目一级页（0.4.0 视觉重构）：页头独立成行，主体 = 左侧「步骤化表单 + 项目卡列表」/ 右侧「工作区」双栏；
+   窄窗口时双栏在代码中切换为纵向堆叠（见 build_projects_page 的宽度响应），CSS 只管色彩与间距。
+   项目页身份色取琥珀系（与功能导航 nav-item--projects 一致），步骤徽章与页头强调口径统一。
+   词条管理页身份色取青绿系（管理色）：页头底线与分组标题同色，徽章复用青底管理色。 */
+.projects-header { background: #1B1F2A; border: 1px solid #2E3646; border-bottom: 2px solid #4A3520; border-radius: 12px; padding: 10px 14px; }
+.library-header { background: #1B1F2A; border: 1px solid #2E3646; border-bottom: 2px solid #2E5A5A; border-radius: 12px; padding: 10px 14px; }
+.projects-header-title { font-size: 15px; font-weight: 700; color: #EDF0F7; }
+.projects-header-sub { font-size: 11px; color: #A6AEC0; }
+.projects-columns { margin-top: 8px; }
+.projects-main { min-width: 320px; }
+.projects-side { min-width: 360px; }
+/* 步骤卡：序号徽章（琥珀实底）+ 标题 + 说明，把「先建项目 → 再管选中项」的顺序讲清楚。 */
+.step-card { background: #1B1F2A; border: 1px solid #2E3646; border-radius: 12px; padding: 10px 12px; }
+/* 步骤卡头（行距由代码中 Box spacing 设定，CSS 只管色彩）。 */
+.step-badge { background: #F0A63C; color: #12151C; border-radius: 999px; padding: 1px 9px; font-size: 11px; font-weight: 700; }
+.step-title { font-size: 12px; font-weight: 700; color: #F0A63C; }
+.step-hint { font-size: 11px; color: #8A93A6; }
+/* 词条管理页分组标题（青绿管理色）：筛选卡与表单卡的卡头小标题，与 library-header 底线同色系。 */
+.library-group-title { font-size: 11px; font-weight: 700; color: #4FBDBD; }
+.step-badge--manage { background: #4FBDBD; color: #ffffff; border-radius: 999px; padding: 1px 9px; font-size: 11px; font-weight: 700; }
+/* 项目卡视觉增强：进入动效态徽章（当前工程）+ 归档态保持既有虚线置灰不回归。 */
+.project-card { transition: border-color 120ms ease-out; }
+.project-card-flag { background: #7C8CF0; color: #12151C; border-radius: 999px; padding: 2px 9px; font-size: 10px; font-weight: 700; }
+.project-card-flag + .project-card-title { margin-left: 4px; }
+/* 工作区右栏：与左栏同色系面板，自身滚动，长目的列表不挤压左栏。 */
+.workspace-panel { background: #1B1F2A; border: 1px solid #2E3646; border-radius: 12px; padding: 10px 12px; }
+.workspace-empty { color: #8A93A6; padding: 28px 12px; font-size: 12px; }
+";
+
 /// 档案标题数据化（V11）：不再持有本地常量，标题全部来自服务端 muse_category_field
 /// 经 bootstrap 下发（category_fields）；新增分类或改标题只改库，三端零发版可见。
 const UNPROVIDED_NOTE: &str = "未提供（可在素材库补充，系统不会代填）";
@@ -344,6 +533,8 @@ pub(crate) struct Ui {
     pub(crate) pref_rounds: gtk::SpinButton,
     pub(crate) pref_format: gtk::DropDown,
     pub(crate) pref_layout: gtk::DropDown,
+    /// 界面主题下拉：0 = 浅色 / 1 = 深色；切换即热替换 CSS 并写入本机偏好。
+    pub(crate) pref_theme: gtk::DropDown,
     pub(crate) settings_prefs_status: gtk::Label,
     /// 设置页「服务端业务配置」只读列表容器（bootstrap settings → key/value 行）。
     pub(crate) settings_server_list: gtk::Box,
@@ -429,7 +620,7 @@ pub(crate) struct Ui {
 }
 
 pub fn build(app: &gtk::Application) {
-    install_css();
+    install_css(crate::prefs::UiPrefs::load().theme.as_deref() == Some("dark"));
     let window = gtk::ApplicationWindow::builder()
         .application(app).title("Hermitix Muse")
         .default_width(1280).default_height(860).build();
@@ -881,6 +1072,7 @@ pub fn build(app: &gtk::Application) {
         pref_rounds: gtk::SpinButton::with_range(1.0, 20.0, 1.0),
         pref_format: gtk::DropDown::from_strings(&["Markdown", "JSON", "纯文本"]),
         pref_layout: gtk::DropDown::from_strings(&["单列", "网格", "紧凑列表"]),
+    pref_theme: gtk::DropDown::from_strings(&["浅色", "深色"]),
         settings_prefs_status: gtk::Label::new(None),
         settings_server_list: gtk::Box::new(gtk::Orientation::Vertical, 4),
         prefs: Rc::new(RefCell::new(crate::prefs::UiPrefs::load())),
@@ -1104,12 +1296,25 @@ fn capture_popover(popover: &gtk::Popover, window: &gtk::ApplicationWindow, path
     texture.save_to_png(path).map_err(|e| e.to_string())
 }
 
-fn install_css() {
-    let provider = gtk::CssProvider::new();
-    provider.load_from_data(APP_CSS);
-    if let Some(display) = gdk::Display::default() {
-        gtk::style_context_add_provider_for_display(&display, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
-    }
+thread_local! {
+    /// 全局 CSS Provider（主题切换复用同一实例：load_from_data 即热替换并触发重排）。
+    static CSS_PROVIDER: RefCell<Option<gtk::CssProvider>> = const { RefCell::new(None) };
+}
+
+/// 安装/切换界面主题：dark = 深色主题（DARK_APP_CSS），否则浅色（APP_CSS）。
+/// Provider 只注册一次，切换时替换其内容——所有控件按同一套 class 名即时换肤。
+pub(crate) fn install_css(dark: bool) {
+    CSS_PROVIDER.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let provider = slot.get_or_insert_with(|| {
+            let provider = gtk::CssProvider::new();
+            if let Some(display) = gdk::Display::default() {
+                gtk::style_context_add_provider_for_display(&display, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+            }
+            provider
+        });
+        provider.load_from_data(if dark { DARK_APP_CSS } else { APP_CSS });
+    });
 }
 
 fn labeled<W: gtk::prelude::IsA<gtk::Widget>>(text: &str, widget: &W) -> gtk::Box {
@@ -1245,10 +1450,13 @@ fn build_settings_page(ui: &Rc<Ui>) {
     ui.pref_format.set_tooltip_text(Some("抽卡页「输出格式」的缺省值"));
     ui.pref_layout.set_selected(prefs.default_layout.unwrap_or(0).min(2));
     ui.pref_layout.set_tooltip_text(Some("抽卡结果区「卡片布局」的缺省值"));
+    ui.pref_theme.set_selected(if prefs.theme.as_deref() == Some("dark") { 1 } else { 0 });
+    ui.pref_theme.set_tooltip_text(Some("界面主题：浅色 / 深色；切换立即生效并记住（本机）"));
     let defaults_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     defaults_row.append(&labeled("默认轮数", &ui.pref_rounds));
     defaults_row.append(&labeled("默认格式", &ui.pref_format));
     defaults_row.append(&labeled("默认布局", &ui.pref_layout));
+    defaults_row.append(&labeled("界面主题", &ui.pref_theme));
     defaults_card.append(&defaults_row);
     let defaults_actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     let save_prefs_btn = gtk::Button::with_label("保存默认值");
@@ -1265,6 +1473,27 @@ fn build_settings_page(ui: &Rc<Ui>) {
         ui.settings_prefs_status.set_text("尚未保存默认值：当前用应用缺省（轮数 3 · Markdown · 单列）。");
     }
     body.append(&defaults_card);
+
+    // 主题切换即生效：热替换 CSS 并立即写入本机偏好（不用点「保存默认值」）。
+    ui.pref_theme.connect_selected_notify({
+        let ui = ui.clone();
+        move |dropdown| {
+            let dark = dropdown.selected() == 1;
+            install_css(dark);
+            let mut prefs = ui.prefs.borrow().clone();
+            prefs.theme = Some(if dark { "dark".to_string() } else { "light".to_string() });
+            match prefs.save() {
+                Ok(path) => {
+                    ui.settings_prefs_status.set_text(&format!("已切换{}主题并记住（{}）。", if dark { "深色" } else { "浅色" }, path.display()));
+                    append_log(&ui, LogLevel::Success, &format!("界面主题切换为{}", if dark { "深色" } else { "浅色" }));
+                }
+                Err(error) => {
+                    ui.settings_prefs_status.set_text(&format!("主题已切换，但记住失败：{error}"));
+                    append_log(&ui, LogLevel::Warn, &format!("主题切换生效但持久化失败：{error}"));
+                }
+            }
+        }
+    });
 
     // 卡 3：服务端业务配置（只读）：bootstrap settings → key/value 行，按 key 排序。
     let server_card = gtk::Box::new(gtk::Orientation::Vertical, 8);
@@ -1362,6 +1591,7 @@ fn save_ui_prefs(ui: &Rc<Ui>) {
         default_rounds: Some(rounds),
         default_format: Some(format.to_string()),
         default_layout: Some(layout),
+        theme: Some(if ui.pref_theme.selected() == 1 { "dark".to_string() } else { "light".to_string() }),
     };
     match prefs.save() {
         Ok(path) => {
@@ -1388,8 +1618,10 @@ fn restore_ui_prefs(ui: &Rc<Ui>) {
             ui.pref_rounds.set_value(3.0);
             ui.pref_format.set_selected(0);
             ui.pref_layout.set_selected(0);
-            ui.settings_prefs_status.set_text(&format!("已恢复缺省：轮数 3 · Markdown · 单列（{}）", path.display()));
-            append_log(ui, LogLevel::Info, "抽卡默认值已恢复为应用缺省");
+            ui.pref_theme.set_selected(0);
+            install_css(false);
+            ui.settings_prefs_status.set_text(&format!("已恢复缺省：轮数 3 · Markdown · 单列 · 浅色主题（{}）", path.display()));
+            append_log(ui, LogLevel::Info, "抽卡默认值与主题已恢复为应用缺省");
         }
         Err(error) => ui.settings_prefs_status.set_text(&format!("恢复缺省失败：{error}")),
     }

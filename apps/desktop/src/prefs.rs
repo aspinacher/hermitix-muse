@@ -14,6 +14,8 @@ pub struct UiPrefs {
     pub default_format: Option<String>,
     /// 默认卡片布局：0 = 单列 / 1 = 网格 / 2 = 紧凑列表。
     pub default_layout: Option<u32>,
+    /// 界面主题：light = 浅色（缺省）/ dark = 深色。
+    pub theme: Option<String>,
 }
 
 fn prefs_path() -> PathBuf {
@@ -55,6 +57,9 @@ impl UiPrefs {
         if let Some(layout) = self.default_layout {
             payload.insert("defaultLayout".to_string(), serde_json::json!(layout));
         }
+        if let Some(theme) = &self.theme {
+            payload.insert("theme".to_string(), serde_json::json!(theme));
+        }
         serde_json::to_string_pretty(&serde_json::Value::Object(payload)).unwrap_or_else(|_| "{}".to_string())
     }
 
@@ -65,6 +70,7 @@ impl UiPrefs {
             default_rounds: value.get("defaultRounds").and_then(|item| item.as_u64()).map(|item| item as u32),
             default_format: value.get("defaultFormat").and_then(|item| item.as_str()).map(str::to_string),
             default_layout: value.get("defaultLayout").and_then(|item| item.as_u64()).map(|item| item as u32),
+            theme: value.get("theme").and_then(|item| item.as_str()).map(str::to_string),
         }
     }
 
@@ -89,13 +95,20 @@ mod tests {
             default_rounds: Some(7),
             default_format: Some("json".to_string()),
             default_layout: Some(2),
+            theme: None,
         };
         let decoded = UiPrefs::decode(&prefs.encode());
         assert_eq!(decoded, prefs);
         assert!(prefs.encode().contains("defaultRounds"));
 
         // 未保存字段不出现（文件最小化）
-        let partial = UiPrefs { default_rounds: Some(5), default_format: None, default_layout: None };
+        let partial = UiPrefs { default_rounds: Some(5), default_format: None, default_layout: None, theme: None };
+        // 主题 round-trip：dark/light 落盘后可读回；未保存（None）不落盘。
+        for theme in [Some("dark".to_string()), Some("light".to_string())] {
+            let prefs = UiPrefs { default_rounds: None, default_format: None, default_layout: None, theme: theme.clone() };
+            assert_eq!(UiPrefs::decode(&prefs.encode()).theme, theme);
+        }
+        assert!(!UiPrefs::default().encode().contains("theme"), "未保存主题不应落盘");
         let encoded = partial.encode();
         assert!(!encoded.contains("defaultFormat"), "未保存字段不应落盘：{encoded}");
         assert_eq!(UiPrefs::decode(&encoded), partial);
