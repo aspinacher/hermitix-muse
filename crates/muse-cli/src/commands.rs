@@ -10,6 +10,7 @@ use muse_core::{
             narrow_preferences, offline_preference_select, parse_preference, LoadedPref,
             PreferenceRow, PreferenceSettings,
         },
+        tags::{apply_tag_filter, resolve_tag_filter},
         OfflineCategory, OfflineDraw, OfflineError,
     },
     Bootstrap, Combo, DrawRequest, HistoryPatch, Material, MaterialInput, Purpose, RefreshRequest,
@@ -308,11 +309,18 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
                 Some(_) => resolve_combo_rounds(args)?,
                 None => resolve_draw_rounds(args, &resolved, &bootstrap)?,
             };
+            // 标签筛选（S7）：三分隔符解析（trim 去空、不预去重）；全空 = 不筛选。
+            // 互斥校验在下方前置校验段（组合/目的通道各一句，逐字节镜像服务端 400 文案）。
+            let tags = parse_draw_tags(args);
             // 本地前置校验：组合通道镜像服务端 `MuseService.draw` 组合分支的互斥四句 + count 固定 1；
-            // 其余通道走 validate_draw（六参校验链）。服务端仍会复校。
+            // 其余通道走 validate_draw（六参校验链）+ 目的/标签互斥句。服务端仍会复校。
             match combo.as_deref() {
-                Some(_) => validate_combo_channel(args, &categories, purpose.as_deref(), count)?,
-                None => validate_draw_params(&categories, purpose.as_deref(), count, &bootstrap)?,
+                Some(_) => {
+                    validate_combo_channel(args, &categories, purpose.as_deref(), count, &tags)?
+                }
+                None => {
+                    validate_draw_params(&categories, purpose.as_deref(), count, &bootstrap, &tags)?
+                }
             }
             let format = resolve_draw_format(args, &resolved, cli.offline)?;
             // 偏好 ID（远程与离线共用同一清洗口径；缺省 None = 服务端/离线默认装载；
@@ -335,6 +343,7 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
                         count,
                         format,
                         preference_ids.as_deref().unwrap_or_default(),
+                        &tags,
                     ),
                 };
             }
@@ -343,7 +352,10 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
             let labels = label_map(&bootstrap);
             let request = DrawRequest {
                 categories,
-                tags: Vec::new(),
+                // 标签筛选（S7）：解析后的列表原样下发（保留顺序、未去重——服务端自行按
+                // 忽略大小写去重，客户端不预加工，避免改变 draw.tags.max.count 的 size 判定口径）；
+                // clone 一份留给 render_draw 的复现命令回显（结果受筛选影响，复现必须带回显）。
+                tags: tags.clone(),
                 count,
                 format: request_format(format),
                 online: false,
@@ -375,6 +387,7 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
                     &labels,
                     args.explain,
                     preference_ids.as_deref().unwrap_or_default(),
+                    &tags,
                 ),
             };
             write_out(args.out.as_deref(), &text, response.seed)?;
@@ -507,6 +520,21 @@ fn resolve_draw_purpose(args: &crate::cli::DrawArgs) -> Result<Option<String>, C
     }
 }
 
+/// draw 标签筛选解析（S7）：按 `,` `，` `、` 三分隔符切分（与桌面端 parse_tag_filter 同口径），
+/// trim 去空；**不做大小写去重**（服务端 `resolveTagFilterGroups` 自行按 `toLowerCase` 去重保序，
+/// 且 `draw.tags.max.count` 上限按**原始 size** 判定——客户端预去重会改变该判定口径）；
+/// 全空 = 不筛选（服务端空列表同义）。
+/// clap 的 value_delimiter=',' 已切 ASCII 逗号，此处再切是为中文逗号/顿号（桌面端同款输入口径）。
+pub(crate) fn parse_draw_tags(args: &crate::cli::DrawArgs) -> Vec<String> {
+    args.tags
+        .iter()
+        .flat_map(|raw| raw.split([',', '，', '、']))
+        .map(str::trim)
+        .filter(|tag| !tag.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
 /// draw 组合 ID 解析（S6）：trim 去空 = 未指定（None）；profile 层不设默认组合
 /// （组合是显式通道选择，与目的同一纪律：不应由配置隐式注入）。
 fn resolve_draw_combo(args: &crate::cli::DrawArgs) -> Result<Option<String>, CommandError> {
@@ -526,21 +554,25 @@ fn resolve_combo_rounds(args: &crate::cli::DrawArgs) -> Result<u32, CommandError
 }
 
 /// 组合通道前置校验（S6）：镜像服务端 `MuseService.draw` 组合分支的拒绝文案（逐字节，exit 2 用法错）：
-/// 1. 与直传分类互斥；2. 与抽卡目的互斥；3. 偏好链不接入（偏好语义锚定目的，复合裁决随协调引擎定义）；
-/// 4. `drawCombo` 另要求 count 固定 1（每次抽取一组组合卡）。
-/// CLI 的 draw 无 --tags（DrawRequest.tags 恒空），服务端第三句「组合通道与标签筛选互斥」在 CLI 不可触发。
-/// categories 为 flag 直传值（组合通道不注入 profile defaults，故为空即未同传）。
+/// 1. 与直传分类互斥；2. 与抽卡目的互斥；3. 与标签筛选互斥（槽位 tagFilter 已定池）；
+/// 4. 偏好链不接入（偏好语义锚定目的，复合裁决随协调引擎定义）；5. count 固定 1（每次抽取一组组合卡）。
+/// 第 3 句镜像服务端 `MuseService.draw` 组合分支 1521 行文案（逐字节）。
+/// tags 为 parse_draw_tags 解析后的非空列表（空 = 未筛选）；categories 为 flag 直传值。
 fn validate_combo_channel(
     args: &crate::cli::DrawArgs,
     categories: &[String],
     purpose: Option<&str>,
     count: u32,
+    tags: &[String],
 ) -> Result<(), CommandError> {
     if !categories.is_empty() {
         return Err(CommandError::usage("组合通道与直传分类互斥：请二选一"));
     }
     if purpose.is_some() {
         return Err(CommandError::usage("组合通道与抽卡目的互斥：请二选一"));
+    }
+    if !tags.is_empty() {
+        return Err(CommandError::usage("组合通道与标签筛选互斥：槽位 tagFilter 已定池"));
     }
     if args
         .preference
@@ -598,12 +630,16 @@ fn resolve_draw_rounds(
 
 /// 本地前置校验（与服务端同一校验链 muse-core::validate_draw；服务端仍会复校）。
 /// purpose 有值即目的通道：与 categories 互斥、双缺亦拒（服务端三处 400 文案镜像）；
+/// 标签筛选与目的互斥（服务端 1529 行：目的词条组合已定池）——本句在此镜像，
+/// 因 muse-core::validate_draw 六参校验链不含 tags（桌面端无标签互斥输入，见 §65 决策 5）。
+/// 标签数上限 draw.tags.max.count 亦在此前置（镜像服务端 resolveTagFilterGroups 400 文案，exit 2）；
 /// 分类非空/条数上限/重复仅约束分类直传通道（目的通道的分类由目的词条推导）。
 fn validate_draw_params(
     categories: &[String],
     purpose: Option<&str>,
     count: u32,
     bootstrap: &Bootstrap,
+    tags: &[String],
 ) -> Result<(), CommandError> {
     let max_categories = bootstrap
         .settings
@@ -619,6 +655,20 @@ fn validate_draw_params(
             message: "bootstrap 未下发抽卡区间（draw.count.min / draw.count.max / draw.categories.max），无法校验参数".into(),
             trace_id: None,
         });
+    }
+    // 标签筛选与抽卡目的互斥（服务端 MuseService.draw 1529 行，逐字节；本地前置 ⇒ exit 2）。
+    if purpose.is_some() && !tags.is_empty() {
+        return Err(CommandError::usage("标签筛选与抽卡目的不能同时使用：目的词条组合已定池"));
+    }
+    // 标签数上限（服务端 resolveTagFilterGroups 按原始 size 判定；本地前置 ⇒ exit 2，用法错）。
+    if !tags.is_empty() {
+        let max_tags = bootstrap.settings.get("draw.tags.max.count").copied().unwrap_or(0);
+        if max_tags <= 0 {
+            return Err(CommandError::usage("标签筛选未启用"));
+        }
+        if tags.len() as i64 > max_tags {
+            return Err(CommandError::usage(format!("标签筛选最多 {max_tags} 个")));
+        }
     }
     // MuseError::Validation 的 Display 已带「抽卡参数无效：」前缀（与服务端信封 message 同构），不再叠加。
     muse_core::validate_draw(categories, purpose, count, min_count, max_categories, max_count)
@@ -651,6 +701,8 @@ fn resolve_draw_format(
 /// 无偏好链时自动退化为均匀路径（与 offline_uniform_select 同构同果）。
 /// S5 目的通道：purpose 有值时分类与候选池由目的词条组装（分类顺序 = 词条序列首现顺序，
 /// 服务端 purposePool LinkedHashMap 口径；共享随机流按此序消费），偏好装载 scope 收窄到该目的桶+全局桶。
+/// S7 标签筛选：tags 非空 = legacy 通道多标签 AND 筛选（与目的互斥已在本地前置拒收）；
+/// 装载不消耗随机数（复现语义不受影响，服务端口径），指纹按裁剪后的池计算（与服务端同参一致）。
 fn run_draw_offline(
     args: &crate::cli::DrawArgs,
     bootstrap: &Bootstrap,
@@ -660,6 +712,7 @@ fn run_draw_offline(
     count: u32,
     format: CliFormat,
     preference_ids: &[String],
+    tags: &[String],
 ) -> Result<i32, CommandError> {
     // 离线不内置随机熵源：缺省种子即显式失败（保证同参本地可复现；远程缺省种子由服务端产生）
     let seed = args.seed.ok_or_else(|| {
@@ -680,6 +733,24 @@ fn run_draw_offline(
             "bootstrap 未下发偏好权重设置（preference.weight.min / preference.weight.max / preference.cap.max），离线偏好抽卡无法进行",
         )
     })?;
+    // 标签筛选装载（S7）：解析顺序在偏好装载之前（服务端 MuseService.draw 1586 行先于 1588 行）；
+    // 装载不消耗随机数，故顺序不影响复现一致。快照缺失/名称未知 = 缓存口径（exit 2 + 刷新提示）；
+    // 停用/合并链断裂/无交集 = 缓存数据事实（exit 4，镜像服务端 400 文案逐字节）。
+    let tag_filter: Option<(muse_core::offline::tags::TagFilter, TagIndex, u64)> = if tags.is_empty() {
+        None
+    } else {
+        let tags_snapshot = cache.tags.as_ref().ok_or_else(|| {
+            CommandError::usage("离线模式需要标签快照：先运行 musectl bootstrap --with-pools（当前缓存无标签快照）")
+        })?;
+        let max_tags = bootstrap
+            .settings
+            .get("draw.tags.max.count")
+            .copied()
+            .unwrap_or(0);
+        let index = TagIndex::new(&tags_snapshot.tags);
+        let filter = resolve_tag_filter(tags, &index, max_tags).map_err(map_offline_tag_error)?;
+        Some((filter, index, tags_snapshot.fetched_at))
+    };
     // 目的通道（S5）：先定位目的定义（缓存口径分叉），再让偏好装载 scope 随目的收窄。
     let (purpose_def, purpose_fetched_at): (Option<&Purpose>, Option<u64>) = match purpose {
         Some(purpose_id) => {
@@ -723,10 +794,20 @@ fn run_draw_offline(
                         "离线池快照缺少分类「{id}」：先运行 musectl bootstrap --with-pools 刷新"
                     ))
                 })?;
+                // 标签筛选（S7）：仅 legacy 通道（目的通道的池由词条组合已定，且与标签互斥）。
+                // 先裁剪再进 select——服务端指纹同样基于裁剪后的池（MuseService.draw 1631 行 effective）。
+                let label = labels.get(id).cloned().unwrap_or_else(|| id.clone());
+                let pool = match &tag_filter {
+                    None => pool.clone(),
+                    Some((filter, index, _)) => {
+                        apply_tag_filter(pool, &filter.groups, &label, index)
+                            .map_err(map_offline_tag_error)?
+                    }
+                };
                 assembled.push(OfflineCategory {
                     id: id.clone(),
-                    label: labels.get(id).cloned().unwrap_or_else(|| id.clone()),
-                    pool: pool.clone(),
+                    label,
+                    pool,
                 });
             }
             assembled
@@ -783,6 +864,17 @@ fn run_draw_offline(
         ) => {
             return Err(map_combo_slot_error(error));
         }
+        // 标签筛选变体（S7）在池裁剪阶段（apply_tag_filter）已拦截：此处仅为穷竭性兜底，
+        // 与 map_offline_tag_error 同一分岔口径（缓存口径 exit 2 / 数据事实 exit 4）。
+        Err(error @ (OfflineError::TagFilterDisabled { .. }
+        | OfflineError::TagFilterTooMany { .. }
+        | OfflineError::TagNotFound { .. }
+        | OfflineError::TagDisabled { .. }
+        | OfflineError::TagMergeChainBroken { .. }
+        | OfflineError::TagMergeTargetMissing { .. }
+        | OfflineError::TagNoIntersection { .. })) => {
+            return Err(map_offline_tag_error(error));
+        }
     };
     // 渲染口径：目的通道的 categories 传入实际组装出的分类 ID（json 审计用）；
     // 复现命令由 purpose 有无决定走 --purpose 还是 -c。
@@ -793,6 +885,11 @@ fn run_draw_offline(
             .collect()
     } else {
         categories.to_vec()
+    };
+    // 标签筛选归因（S7）：生效名称（trim + 忽略大小写去重保序）+ 标签快照拉取时间。
+    let (tag_names, tags_fetched_at): (&[String], Option<u64>) = match &tag_filter {
+        Some((filter, _, fetched_at)) => (filter.names.as_slice(), Some(*fetched_at)),
+        None => (&[], None),
     };
     let text = match format {
         CliFormat::Human => render_draw_offline(
@@ -806,6 +903,8 @@ fn run_draw_offline(
             preference_ids,
             pref_snapshot.fetched_at,
             purpose_fetched_at,
+            tag_names,
+            tags_fetched_at,
         ),
         CliFormat::Json => render_draw_offline_json(
             &draw,
@@ -816,6 +915,8 @@ fn run_draw_offline(
             preference_ids,
             pref_snapshot.fetched_at,
             purpose_fetched_at,
+            tag_names,
+            tags_fetched_at,
         ),
         CliFormat::Markdown | CliFormat::Text => unreachable!("离线格式已在 resolve_draw_format 收窄"),
     };
@@ -964,6 +1065,28 @@ fn map_offline_purpose_error(error: OfflineError) -> CommandError {
         OfflineError::PurposeNoTerms { .. }
         | OfflineError::PurposeAllDisabled { .. }
         | OfflineError::PurposeDuplicateTerm { .. } => CommandError {
+            exit_code: EXIT_BUSINESS,
+            code: None,
+            message: error.to_string(),
+            trace_id: None,
+        },
+        other => CommandError::usage(other.to_string()),
+    }
+}
+
+/// 离线标签筛选错误 → 退出码（S7）。分岔口径与 S5 偏好/目的一致：
+/// - 缓存口径（快照里没有这个名称）⇒ exit 2 + 刷新提示（刷新后同参可能成立，与服务端 400 弱镜像）；
+/// - 缓存数据事实（已停用 / 合并链断裂 / 归一后无交集）⇒ exit 4，文案逐字节镜像服务端 400，不追加额外说明；
+/// - 设置驱动的本地前置（未启用 / 超上限）⇒ exit 2（与 count 区间越界同一口径，validate_draw_params 已拦截，此处兜底）。
+fn map_offline_tag_error(error: OfflineError) -> CommandError {
+    match error {
+        OfflineError::TagNotFound { name } => CommandError::usage(format!(
+            "标签不存在（本地缓存口径）：{name}；如刚新建或重命名标签，请先运行 musectl bootstrap --with-pools 刷新缓存"
+        )),
+        OfflineError::TagDisabled { .. }
+        | OfflineError::TagMergeChainBroken { .. }
+        | OfflineError::TagMergeTargetMissing { .. }
+        | OfflineError::TagNoIntersection { .. } => CommandError {
             exit_code: EXIT_BUSINESS,
             code: None,
             message: error.to_string(),

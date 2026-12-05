@@ -80,12 +80,14 @@ fn slot_annotation(item: &Material, label: &str) -> String {
 }
 
 /// draw 输出组装。trace_id 仅 json 信封使用。
+/// S7 标签筛选：tags 为本次下发的筛选名称（结果受筛选影响，human 头部与复现命令须带回显）。
 pub fn render_draw(
     response: &DrawResponse,
     format: CliFormat,
     labels: &HashMap<String, String>,
     explain: bool,
     preference_ids: &[String],
+    tags: &[String],
 ) -> String {
     let mut out = match format {
         CliFormat::Human => {
@@ -96,6 +98,9 @@ pub fn render_draw(
                     "生效偏好：{}\n",
                     applied_preferences_line(&response.applied_preferences)
                 ));
+            }
+            if !tags.is_empty() {
+                head.push_str(&format!("标签筛选：{}\n", tags.join("、")));
             }
             head.push_str(&body);
             head
@@ -113,14 +118,15 @@ pub fn render_draw(
             response.catalog_fingerprint,
             response.seed,
             response.algorithm,
-            reproduce_command(response, preference_ids)
+            reproduce_command(response, preference_ids, tags)
         ));
     }
     out
 }
 
 /// 复现命令（--explain）：按本次抽卡实际通道组出等价 musectl 命令（种子已给定即幂等）。
-fn reproduce_command(response: &DrawResponse, preference_ids: &[String]) -> String {
+/// S7 标签筛选：tags 为本次下发的筛选名称（结果受筛选影响，复现命令必须带回显）。
+fn reproduce_command(response: &DrawResponse, preference_ids: &[String], tags: &[String]) -> String {
     let mut categories: Vec<String> = Vec::new();
     for group in &response.groups {
         for item in &group.items {
@@ -145,6 +151,9 @@ fn reproduce_command(response: &DrawResponse, preference_ids: &[String]) -> Stri
     ));
     if !preference_ids.is_empty() {
         command.push_str(&format!(" --preference {}", preference_ids.join(",")));
+    }
+    if !tags.is_empty() {
+        command.push_str(&format!(" --tags {}", tags.join(",")));
     }
     command
 }
@@ -323,6 +332,7 @@ pub fn render_envelope<T: Serialize>(data: &T, trace_id: Option<&str>) -> String
 /// 次行给出本地池快照拉取时间（审计：离线结果基于该时刻的启用池，新鲜度以服务端为准）；
 /// 算法取实际路径（java-random-v1 均匀 / java-random-w1 加权，oracle 双夹具守护），偏好行内联展示。
 /// S5 目的通道：purpose 有值时另给出行「抽卡目的」与目的快照拉取时间，复现命令改走 --purpose。
+/// S7 标签筛选：tags 为生效筛选名称（trim + 忽略大小写去重保序），tags_fetched_at 为标签快照拉取时间。
 pub fn render_draw_offline(
     draw: &OfflineDraw,
     labels: &HashMap<String, String>,
@@ -334,6 +344,8 @@ pub fn render_draw_offline(
     preference_ids: &[String],
     preference_fetched_at: u64,
     purpose_fetched_at: Option<u64>,
+    tags: &[String],
+    tags_fetched_at: Option<u64>,
 ) -> String {
     let mut out = format!(
         "抽卡结果（离线 source: local · 种子 {} · 算法 {}）\n",
@@ -341,6 +353,9 @@ pub fn render_draw_offline(
     );
     if let Some(purpose) = purpose {
         out.push_str(&format!("抽卡目的：{purpose}\n"));
+    }
+    if !tags.is_empty() {
+        out.push_str(&format!("标签筛选：{}\n", tags.join("、")));
     }
     if !draw.applied.is_empty() {
         out.push_str(&format!(
@@ -356,6 +371,12 @@ pub fn render_draw_offline(
     if let Some(fetched_at) = purpose_fetched_at {
         out.push_str(&format!(
             "目的快照拉取于 {}（目的词条组合以该时刻配置为准）\n",
+            format_epoch_utc(fetched_at)
+        ));
+    }
+    if let Some(fetched_at) = tags_fetched_at {
+        out.push_str(&format!(
+            "标签快照拉取于 {}（标签名称 → ID 映射以该时刻字典为准）\n",
             format_epoch_utc(fetched_at)
         ));
     }
@@ -383,7 +404,7 @@ pub fn render_draw_offline(
             draw.fingerprint,
             seed,
             draw.algorithm,
-            offline_reproduce_command(categories, purpose, rounds, seed, preference_ids)
+            offline_reproduce_command(categories, purpose, rounds, seed, preference_ids, tags)
         ));
     }
     out
@@ -537,6 +558,7 @@ pub fn applied_preferences_line(applied: &[AppliedPreference]) -> String {
 /// 无服务端渲染文本（human 才有的内容）；字段 camelCase 与服务端响应对齐（指纹可交叉核对）。
 /// poolSnapshotAt/AtEpoch：本地池快照拉取时间（ISO UTC + epoch 秒），供脚本核对数据新鲜度。
 /// purposeId/purposeSnapshotAt/AtEpoch：目的通道归因（S5；legacy 通道不输出）。
+/// tags/tagsSnapshotAt/AtEpoch：标签筛选归因（S7；无筛选不输出）。
 /// algorithm 为实际路径标识；appliedPreferences 为本次生效偏好（服务端 DrawResponse 同字段）。
 pub fn render_draw_offline_json(
     draw: &OfflineDraw,
@@ -547,6 +569,8 @@ pub fn render_draw_offline_json(
     preference_ids: &[String],
     preference_fetched_at: u64,
     purpose_fetched_at: Option<u64>,
+    tags: &[String],
+    tags_fetched_at: Option<u64>,
 ) -> String {
     let groups: Vec<serde_json::Value> = draw
         .groups
@@ -576,7 +600,7 @@ pub fn render_draw_offline_json(
         "preferenceSnapshotAtEpoch": preference_fetched_at,
         "catalogFingerprint": draw.fingerprint,
         "appliedPreferences": draw.applied,
-        "reproduceCommand": offline_reproduce_command(categories, purpose, draw.groups.len().max(1), seed, preference_ids),
+        "reproduceCommand": offline_reproduce_command(categories, purpose, draw.groups.len().max(1), seed, preference_ids, tags),
     });
     // 无偏好时不输出空数组字段（与服务端 DrawResponse「无偏好为空」的可省语义对齐，
     // 同时避免旧脚本把缺省误判为显式清空）。
@@ -592,17 +616,28 @@ pub fn render_draw_offline_json(
         }
         _ => {}
     }
+    // 标签筛选归因（S7）：生效名称 + 标签快照时间；无筛选不输出（与服务端响应无标签回显对齐，
+    // 本地字段只为审计归因，不参与指纹/抽卡逻辑）。
+    if !tags.is_empty() {
+        payload["tags"] = serde_json::json!(tags);
+    }
+    if let Some(fetched_at) = tags_fetched_at {
+        payload["tagsSnapshotAt"] = serde_json::json!(format_epoch_utc(fetched_at));
+        payload["tagsSnapshotAtEpoch"] = serde_json::json!(fetched_at);
+    }
     serde_json::to_string_pretty(&payload).unwrap_or_default()
 }
 
 /// 离线复现命令（--explain / json 复现）：与远程 reproduce_command 对齐的离线等价命令
 /// （轮数取实际组数；显式偏好 ID 原样回显；目的通道走 --purpose 不带 -c，保证同参可复现）。
+/// S7 标签筛选：生效名称以 ASCII 逗号回显（clap value_delimiter 同款口径）。
 fn offline_reproduce_command(
     categories: &[String],
     purpose: Option<&str>,
     rounds: usize,
     seed: i64,
     preference_ids: &[String],
+    tags: &[String],
 ) -> String {
     let mut command = match purpose {
         Some(purpose_id) => format!("musectl draw --offline --purpose {purpose_id}"),
@@ -611,6 +646,9 @@ fn offline_reproduce_command(
     command.push_str(&format!(" -r {rounds} --seed {seed} --format human"));
     if !preference_ids.is_empty() {
         command.push_str(&format!(" --preference {}", preference_ids.join(",")));
+    }
+    if !tags.is_empty() {
+        command.push_str(&format!(" --tags {}", tags.join(",")));
     }
     command
 }
@@ -702,11 +740,11 @@ mod tests {
             combo_snapshot: None,
         };
         assert_eq!(
-            render_draw(&response, CliFormat::Markdown, &labels(), false, &[]),
+            render_draw(&response, CliFormat::Markdown, &labels(), false, &[], &[]),
             "# 服务端渲染"
         );
         assert_eq!(
-            render_draw(&response, CliFormat::Text, &labels(), false, &[]),
+            render_draw(&response, CliFormat::Text, &labels(), false, &[], &[]),
             "# 服务端渲染"
         );
     }
@@ -732,7 +770,7 @@ mod tests {
             combo_id: None,
             combo_snapshot: None,
         };
-        let text = render_draw(&response, CliFormat::Human, &labels(), true, &[]);
+        let text = render_draw(&response, CliFormat::Human, &labels(), true, &[], &[]);
         assert!(text.contains("catalogFingerprint: fp-1"));
         assert!(text.contains("种子: 7"));
         assert!(text.contains("提示：提示A"));
@@ -773,13 +811,14 @@ mod tests {
             &labels(),
             true,
             &["p1".to_string(), "p2".to_string()],
+            &[],
         );
         assert!(
             with_prefs.contains("musectl draw -c fictional-character -r 1 --seed 7 --format text --preference p1,p2"),
             "复现命令须带回显请求内的显式偏好 ID"
         );
         assert!(with_prefs.contains("生效偏好：p1（热度 · weight · applied · 命中 1）"));
-        let without_prefs = render_draw(&response, CliFormat::Human, &labels(), true, &[]);
+        let without_prefs = render_draw(&response, CliFormat::Human, &labels(), true, &[], &[]);
         assert!(
             !without_prefs.contains("--preference"),
             "未显式指定偏好时复现命令不得出现 --preference（缺省装载语义不可被固化为显式集合）"
@@ -907,7 +946,7 @@ mod tests {
     #[test]
     fn explain_appends_reproduce_command_with_categories_and_seed() {
         let response = draw_history("d1", 99, false, None);
-        let text = render_draw(&response, CliFormat::Human, &labels(), true, &[]);
+        let text = render_draw(&response, CliFormat::Human, &labels(), true, &[], &[]);
         assert!(text.contains("复现命令: musectl draw -c fictional-character -r 1 --seed 99 --format text"));
     }
 
@@ -964,6 +1003,8 @@ mod tests {
             &[],
             1_767_225_600,
             None,
+            &[],
+            None,
         );
         assert!(text.contains("离线 source: local"), "头部必须显式标注本地来源");
         assert!(text.contains("种子 77"));
@@ -986,6 +1027,8 @@ mod tests {
             1_767_225_600,
             &[],
             1_767_225_600,
+            None,
+            &[],
             None,
         );
         let parsed: serde_json::Value = serde_json::from_str(&text).unwrap();
@@ -1024,6 +1067,8 @@ mod tests {
             &[],
             1_767_225_600,
             Some(1_767_273_061),
+            &[],
+            None,
         );
         assert!(text.contains("抽卡目的：purpose-1"));
         assert!(text.contains("目的快照拉取于 2026-01-01T13:11:01Z"));
@@ -1041,6 +1086,8 @@ mod tests {
             &["pref-1".to_string()],
             1_767_225_600,
             Some(1_767_273_061),
+            &[],
+            None,
         );
         let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed["purposeId"], "purpose-1");
@@ -1070,6 +1117,8 @@ mod tests {
             &["m-cat".to_string(), "m-hot".to_string()],
             1_767_225_600,
             None,
+            &[],
+            None,
         );
         assert!(text.contains("算法 java-random-w1"), "算法必须取实际路径标识");
         assert!(
@@ -1097,6 +1146,8 @@ mod tests {
             1_767_225_600,
             &["m-hot".to_string()],
             1_767_225_600,
+            None,
+            &[],
             None,
         );
         let parsed: serde_json::Value = serde_json::from_str(&text).unwrap();

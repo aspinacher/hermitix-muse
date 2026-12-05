@@ -45,7 +45,11 @@ fn bootstrap() -> Bootstrap {
             ("draw.count.min".to_string(), 1),
             ("draw.count.max".to_string(), 20),
             ("draw.categories.max".to_string(), 8),
+            ("draw.tags.max.count".to_string(), 8),
             ("draw.rounds.default".to_string(), 3),
+            ("preference.weight.min".to_string(), 100),
+            ("preference.weight.max".to_string(), 10000),
+            ("preference.cap.max".to_string(), 100000),
         ]),
         tag_dimensions: HashMap::new(),
     }
@@ -103,10 +107,14 @@ fn combo(id: &str, status: &str, slot_count: u32, tag_filter: bool) -> Combo {
 }
 
 fn tag(name: &str) -> Tag {
+    tag_status(name, "ENABLED")
+}
+
+fn tag_status(name: &str, status: &str) -> Tag {
     Tag {
         id: format!("tag-{name}"),
         name: name.into(),
-        status: "ENABLED".into(),
+        status: status.into(),
         merged_into: None,
         dimension: "主题".into(),
         created_at: None,
@@ -164,28 +172,44 @@ fn offline_combo_fixture() -> muse_core::offline::combo::OfflineComboDraw {
 #[test]
 fn combo_channel_rejects_direct_categories() {
     let _guard = env_guard();
+    let dir = temp_dir("combo-mx-cat");
+    std::env::set_var("MUSE_CACHE_DIR", &dir);
+    // 隔离用户级默认缓存（~/.muse/cache 是否存在属机器状态，不属于测试夹具）
+    BootstrapCache::save(&bootstrap()).expect("写缓存");
     let error = run_offline_draw(&[
         "musectl", "--offline", "draw", "--combo", "combo-1", "-c", "plant", "--seed", "7",
     ])
     .expect_err("组合通道同传 -c 必须失败");
     assert_eq!(error.exit_code, commands::EXIT_USAGE);
     assert_eq!(error.message, "组合通道与直传分类互斥：请二选一");
+    std::env::remove_var("MUSE_CACHE_DIR");
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn combo_channel_rejects_purpose() {
     let _guard = env_guard();
+    let dir = temp_dir("combo-mx-purpose");
+    std::env::set_var("MUSE_CACHE_DIR", &dir);
+    // 隔离用户级默认缓存（~/.muse/cache 是否存在属机器状态，不属于测试夹具）
+    BootstrapCache::save(&bootstrap()).expect("写缓存");
     let error = run_offline_draw(&[
         "musectl", "--offline", "draw", "--combo", "combo-1", "--purpose", "purpose-1", "--seed", "7",
     ])
     .expect_err("组合通道同传 --purpose 必须失败");
     assert_eq!(error.exit_code, commands::EXIT_USAGE);
     assert_eq!(error.message, "组合通道与抽卡目的互斥：请二选一");
+    std::env::remove_var("MUSE_CACHE_DIR");
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn combo_channel_rejects_preference() {
     let _guard = env_guard();
+    let dir = temp_dir("combo-mx-pref");
+    std::env::set_var("MUSE_CACHE_DIR", &dir);
+    // 隔离用户级默认缓存（~/.muse/cache 是否存在属机器状态，不属于测试夹具）
+    BootstrapCache::save(&bootstrap()).expect("写缓存");
     let error = run_offline_draw(&[
         "musectl", "--offline", "draw", "--combo", "combo-1", "--preference", "pref-1", "--seed", "7",
     ])
@@ -195,26 +219,40 @@ fn combo_channel_rejects_preference() {
         error.message,
         "组合通道暂不接入偏好链：偏好语义锚定目的，复合裁决随协调引擎定义"
     );
+    std::env::remove_var("MUSE_CACHE_DIR");
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn combo_channel_rejects_explicit_rounds_other_than_one() {
     let _guard = env_guard();
+    let dir = temp_dir("combo-mx-rounds");
+    std::env::set_var("MUSE_CACHE_DIR", &dir);
+    // 隔离用户级默认缓存（~/.muse/cache 是否存在属机器状态，不属于测试夹具）
+    BootstrapCache::save(&bootstrap()).expect("写缓存");
     let error = run_offline_draw(&[
         "musectl", "--offline", "draw", "--combo", "combo-1", "-r", "2", "--seed", "7",
     ])
     .expect_err("组合通道 -r 2 必须失败");
     assert_eq!(error.exit_code, commands::EXIT_USAGE);
     assert_eq!(error.message, "组合通道每次抽取一组组合卡，count 固定为 1");
+    std::env::remove_var("MUSE_CACHE_DIR");
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn combo_channel_missing_seed_is_usage_error() {
     let _guard = env_guard();
+    let dir = temp_dir("combo-no-seed");
+    std::env::set_var("MUSE_CACHE_DIR", &dir);
+    // 隔离用户级默认缓存（~/.muse/cache 是否存在属机器状态，不属于测试夹具）
+    BootstrapCache::save(&bootstrap()).expect("写缓存");
     let error = run_offline_draw(&["musectl", "--offline", "draw", "--combo", "combo-1"])
         .expect_err("离线缺 --seed 必须失败");
     assert_eq!(error.exit_code, commands::EXIT_USAGE);
     assert!(error.message.contains("--seed"), "种子缺失提示：{}", error.message);
+    std::env::remove_var("MUSE_CACHE_DIR");
+    let _ = fs::remove_dir_all(&dir);
 }
 
 // ---- 离线快照前置检查（seed → pools → combos/tags → 定位组合） ----
@@ -559,6 +597,7 @@ fn remote_combo_render_annotates_items_with_slot() {
         &labels(),
         true,
         &[],
+        &[],
     );
     assert!(text.contains("[植物] 样本-mp1【槽位 主角｜植物】"), "组合词条行须带槽位标注");
     assert!(text.contains("算法 java-random-c1"));
@@ -579,8 +618,267 @@ fn remote_combo_render_annotates_items_with_slot() {
         &labels(),
         false,
         &[],
+        &[],
     );
     assert!(text.contains("[植物] 样本-mp1
 "));
     assert!(!text.contains("【槽位"));
+}
+
+
+// ---- 标签筛选通道（S7）：legacy 分类通道 --tags，镜像服务端 V11（MuseService.resolveTagFilterGroups/
+//      applyTagFilter）语义；与目的/组合互斥由本地前置校验拒收（exit 2），缓存口径 vs 数据事实分岔 ----
+
+#[test]
+fn legacy_tags_reject_purpose_channel() {
+    let _guard = env_guard();
+    let dir = temp_dir("tags-mx-purpose");
+    std::env::set_var("MUSE_CACHE_DIR", &dir);
+    // 隔离用户级默认缓存（~/.muse/cache 是否存在属机器状态，不属于测试夹具）
+    BootstrapCache::save(&bootstrap()).expect("写缓存");
+    let error = run_offline_draw(&[
+        "musectl", "--offline", "draw", "-c", "plant", "--tags", "标签", "--purpose", "purpose-1", "--seed", "7",
+    ])
+    .expect_err("标签与目的同传必须失败");
+    assert_eq!(error.exit_code, commands::EXIT_USAGE);
+    assert_eq!(
+        error.message,
+        "标签筛选与抽卡目的不能同时使用：目的词条组合已定池"
+    );
+    std::env::remove_var("MUSE_CACHE_DIR");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn combo_tags_reject_mutual_exclusivity() {
+    let _guard = env_guard();
+    let dir = temp_dir("combo-mx-tags");
+    std::env::set_var("MUSE_CACHE_DIR", &dir);
+    // 隔离用户级默认缓存（~/.muse/cache 是否存在属机器状态，不属于测试夹具）
+    BootstrapCache::save(&bootstrap()).expect("写缓存");
+    let error = run_offline_draw(&[
+        "musectl", "--offline", "draw", "--combo", "combo-1", "--tags", "标签", "--seed", "7",
+    ])
+    .expect_err("标签与组合同传必须失败");
+    assert_eq!(error.exit_code, commands::EXIT_USAGE);
+    assert_eq!(error.message, "组合通道与标签筛选互斥：槽位 tagFilter 已定池");
+    std::env::remove_var("MUSE_CACHE_DIR");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn legacy_tags_reject_overflow_by_bootstrap_setting() {
+    let _guard = env_guard();
+    let dir = temp_dir("tags-mx-overflow");
+    std::env::set_var("MUSE_CACHE_DIR", &dir);
+    // 隔离用户级默认缓存（~/.muse/cache 是否存在属机器状态，不属于测试夹具）
+    BootstrapCache::save(&bootstrap()).expect("写缓存");
+    // draw.tags.max.count = 8（bootstrap()）；9 个标签（原始 size 判定，去重前）
+    let error = run_offline_draw(&[
+        "musectl", "--offline", "draw", "-c", "plant", "--tags", "a,b,c,d,e,f,g,h,i", "--seed", "7",
+    ])
+    .expect_err("超上限必须失败");
+    assert_eq!(error.exit_code, commands::EXIT_USAGE);
+    assert_eq!(error.message, "标签筛选最多 8 个");
+    std::env::remove_var("MUSE_CACHE_DIR");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn legacy_tags_reject_when_disabled_by_setting() {
+    let _guard = env_guard();
+    let dir = temp_dir("tags-disabled");
+    std::env::set_var("MUSE_CACHE_DIR", &dir);
+    let mut settings = bootstrap().settings;
+    settings.insert("draw.tags.max.count".to_string(), 0);
+    let mut data = bootstrap();
+    data.settings = settings;
+    let payload = serde_json::json!({
+        "data": data,
+        "fetchedAt": 1_767_225_600u64,
+    });
+    fs::write(
+        dir.join("bootstrap.json"),
+        serde_json::to_string_pretty(&payload).unwrap(),
+    )
+    .expect("写测试缓存");
+    let error = run_offline_draw(&[
+        "musectl", "--offline", "draw", "-c", "plant", "--tags", "标签", "--seed", "7",
+    ])
+    .expect_err("标签筛选停用必须失败");
+    assert_eq!(error.exit_code, commands::EXIT_USAGE);
+    assert_eq!(error.message, "标签筛选未启用");
+    std::env::remove_var("MUSE_CACHE_DIR");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn legacy_tags_split_chinese_separators_like_desktop() {
+    let _guard = env_guard();
+    // 与桌面端 parse_tag_filter 同口径：中文逗号与顿号同样切分（归一后均为两个名称）
+    let args = crate::cli::DrawArgs {
+        categories: Vec::new(),
+        combo: None,
+        purpose: None,
+        rounds: None,
+        seed: None,
+        preference: Vec::new(),
+        tags: vec!["甲，乙、丙".to_string(), " 丁 ".to_string()],
+        format: None,
+        out: None,
+        explain: false,
+        no_retry: false,
+    };
+    let names = commands::parse_draw_tags(&args);
+    assert_eq!(names, vec!["甲".to_string(), "乙".to_string(), "丙".to_string(), "丁".to_string()]);
+}
+
+#[test]
+fn offline_legacy_tags_filters_pool_before_selection() {
+    let _guard = env_guard();
+    let dir = temp_dir("tags-filter");
+    std::env::set_var("MUSE_CACHE_DIR", &dir);
+    write_full_cache(
+        &dir,
+        HashMap::from([(
+            "plant".to_string(),
+            vec![material("mp1", &["标签"]), material("mp2", &["其他"])],
+        )]),
+        Vec::new(),
+        vec![tag("标签"), tag("其他")],
+    );
+    // 过滤后仅剩 1 条候选：-r 2 必 PoolTooSmall（无筛选时同参可成功 ⇒ 证明裁剪确实发生在抽样前）
+    let error = run_offline_draw(&[
+        "musectl", "--offline", "draw", "-c", "plant", "--tags", "标签", "-r", "2", "--seed", "7",
+    ])
+    .expect_err("过滤后池不足必须失败");
+    assert_eq!(error.exit_code, commands::EXIT_BUSINESS);
+    assert!(
+        error.message.contains("分类「植物」当前只有 1 个候选词条"),
+        " PoolTooSmall 文案：{}",
+        error.message
+    );
+    // 同参不带筛选：池 2 条、-r 2 成功（反向证明上面的失败来自标签裁剪）
+    let code = run_offline_draw(&[
+        "musectl", "--offline", "draw", "-c", "plant", "-r", "2", "--seed", "7",
+    ])
+    .expect("无筛选同参必须成功");
+    assert_eq!(code, commands::EXIT_OK);
+    std::env::remove_var("MUSE_CACHE_DIR");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn offline_legacy_tags_success_with_filtered_pool() {
+    let _guard = env_guard();
+    let dir = temp_dir("tags-ok");
+    std::env::set_var("MUSE_CACHE_DIR", &dir);
+    write_full_cache(
+        &dir,
+        HashMap::from([(
+            "plant".to_string(),
+            vec![material("mp1", &["标签"]), material("mp2", &["其他"])],
+        )]),
+        Vec::new(),
+        vec![tag("标签"), tag("其他")],
+    );
+    let code = run_offline_draw(&[
+        "musectl", "--offline", "draw", "-c", "plant", "--tags", "标签", "-r", "1", "--seed", "424242",
+    ])
+    .expect("标签筛选抽卡必须成功");
+    assert_eq!(code, commands::EXIT_OK);
+    std::env::remove_var("MUSE_CACHE_DIR");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn offline_legacy_tags_unknown_name_is_cache_scoped_usage_error() {
+    let _guard = env_guard();
+    let dir = temp_dir("tags-unknown");
+    std::env::set_var("MUSE_CACHE_DIR", &dir);
+    write_full_cache(
+        &dir,
+        HashMap::from([("plant".to_string(), vec![material("mp1", &["标签"])])]),
+        Vec::new(),
+        vec![tag("标签")],
+    );
+    let error = run_offline_draw(&[
+        "musectl", "--offline", "draw", "-c", "plant", "--tags", "不存在", "--seed", "7",
+    ])
+    .expect_err("未注册标签必须失败");
+    assert_eq!(error.exit_code, commands::EXIT_USAGE);
+    assert_eq!(
+        error.message,
+        "标签不存在（本地缓存口径）：不存在；如刚新建或重命名标签，请先运行 musectl bootstrap --with-pools 刷新缓存"
+    );
+    std::env::remove_var("MUSE_CACHE_DIR");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn offline_legacy_tags_disabled_tag_mirrors_server_message_with_exit_four() {
+    let _guard = env_guard();
+    let dir = temp_dir("tags-disabled-row");
+    std::env::set_var("MUSE_CACHE_DIR", &dir);
+    write_full_cache(
+        &dir,
+        HashMap::from([("plant".to_string(), vec![material("mp1", &["旧名"])])]),
+        Vec::new(),
+        vec![tag_status("旧名", "DISABLED")],
+    );
+    let error = run_offline_draw(&[
+        "musectl", "--offline", "draw", "-c", "plant", "--tags", "旧名", "--seed", "7",
+    ])
+    .expect_err("停用标签必须失败");
+    assert_eq!(error.exit_code, commands::EXIT_BUSINESS);
+    assert_eq!(error.message, "标签已停用: 旧名");
+    std::env::remove_var("MUSE_CACHE_DIR");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn offline_legacy_tags_requires_tags_snapshot() {
+    let _guard = env_guard();
+    let dir = temp_dir("tags-no-snapshot");
+    std::env::set_var("MUSE_CACHE_DIR", &dir);
+    write_full_cache(
+        &dir,
+        HashMap::from([("plant".to_string(), vec![material("mp1", &["标签"])])]),
+        Vec::new(),
+        vec![tag("标签")],
+    );
+    // 抹掉 tags 键，模拟旧缓存（未跑过 S6 起的 --with-pools）
+    let path = dir.join("bootstrap.json");
+    let mut payload: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    payload.as_object_mut().unwrap().remove("tags");
+    fs::write(&path, serde_json::to_string_pretty(&payload).unwrap()).unwrap();
+    let error = run_offline_draw(&[
+        "musectl", "--offline", "draw", "-c", "plant", "--tags", "标签", "--seed", "7",
+    ])
+    .expect_err("缺标签快照必须失败");
+    assert_eq!(error.exit_code, commands::EXIT_USAGE);
+    assert!(error.message.contains("标签快照"), "{}", error.message);
+    assert!(error.message.contains("bootstrap --with-pools"));
+    std::env::remove_var("MUSE_CACHE_DIR");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// 标签与组合/目的的互斥已在离线用例覆盖；远程通道只需证明合法 --tags 请求不被本地校验误杀
+/// （必然到达网络层 ⇒ 指向不可用端口即连接失败 exit 3）。
+#[test]
+fn remote_legacy_tags_request_passes_validation_and_reaches_network() {
+    let _guard = env_guard();
+    let dir = temp_dir("tags-remote");
+    std::env::set_var("MUSE_CACHE_DIR", &dir);
+    BootstrapCache::save(&bootstrap()).expect("写缓存");
+    let cli = Cli::parse_from([
+        "musectl", "--server", "http://127.0.0.1:1", "--token", "smoke-token",
+        "draw", "-c", "plant", "--tags", "标签",
+    ]);
+    let error = commands::run(cli, MuseConfig::default())
+        .expect_err("指向不可用端口必须是连接失败而非用法错误");
+    assert_eq!(error.exit_code, commands::EXIT_CONNECTION, "标签请求应到达网络层");
+    std::env::remove_var("MUSE_CACHE_DIR");
+    let _ = fs::remove_dir_all(&dir);
 }
