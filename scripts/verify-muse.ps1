@@ -42,6 +42,7 @@ try {
     Invoke-Step -Name 'java-tests' -FilePath $Maven -ArgumentList @('-B', 'test') -WorkingDirectory (Join-Path $root 'server')
     Invoke-Step -Name 'rust-tests' -FilePath 'cargo' -ArgumentList @('test', '--workspace') -WorkingDirectory $root
     Invoke-Step -Name 'desktop-check' -FilePath 'cargo' -ArgumentList @('check') -WorkingDirectory (Join-Path $root 'apps\desktop')
+Invoke-Step -Name 'desktop-test' -FilePath 'cargo' -ArgumentList @('test', '--bin', 'hermitix-muse-desktop') -WorkingDirectory (Join-Path $root 'apps\desktop')
     Invoke-Step -Name 'java-package' -FilePath $Maven -ArgumentList @('-B', 'package') -WorkingDirectory (Join-Path $root 'server')
     Invoke-Step -Name 'desktop-build' -FilePath 'cargo' -ArgumentList @('build') -WorkingDirectory (Join-Path $root 'apps\desktop')
     $summary = [ordered]@{ status = 'passed'; steps = $steps } | ConvertTo-Json -Depth 6

@@ -909,3 +909,65 @@ fn scrolled<W: IsA<gtk::Widget>>(widget: &W, expand: bool) -> gtk::ScrolledWindo
 }
 fn clear_list(container: &gtk::Box) { while let Some(child) = container.first_child() { container.remove(&child); } }
 fn clear_grid(grid: &gtk::Grid) { while let Some(child) = grid.first_child() { grid.remove(&child); } }
+
+#[cfg(test)]
+mod tests {
+    use super::parse_import_file;
+
+    /// 最小合法词条（六必填 + tags；档案字段可选）。
+    fn item(name: &str) -> String {
+        format!(
+            "{{\"category\":\"character\",\"name\":\"{name}\",\"summary\":\"一段不少于二十字的摘要文本，用于导入校验。\",\"tags\":[\"原型\"]}}"
+        )
+    }
+
+    #[test]
+    fn parses_import_request_shape() {
+        // 导入请求体形态 {items:[...]}：直接解析出条目。
+        let text = format!("{{\"items\":[{}]}}", item("甲"));
+        let payload = parse_import_file(&text).expect("请求体形态应可解析");
+        assert_eq!(payload.items.len(), 1);
+        assert_eq!(payload.items[0].name, "甲");
+        assert_eq!(payload.items[0].category, "character");
+    }
+
+    #[test]
+    fn parses_export_file_shape_ignoring_unknown_fields() {
+        // 本软件导出文件形态 {kind,version,items:[...]}：kind/version 与条目内的 id 均被忽略。
+        let mut entry: serde_json::Value = serde_json::from_str(&item("乙")).expect("测试词条应为合法 JSON");
+        entry.as_object_mut().unwrap().insert("id".to_string(), serde_json::json!("ignored"));
+        let text = serde_json::json!({ "kind": "muse-materials", "version": "1", "items": [entry] }).to_string();
+        let payload = parse_import_file(&text).expect("导出文件形态应可解析");
+        assert_eq!(payload.items.len(), 1);
+        assert_eq!(payload.items[0].name, "乙");
+    }
+
+    #[test]
+    fn rejects_invalid_json() {
+        let error = parse_import_file("{ not json").expect_err("坏 JSON 必须报错");
+        assert!(error.contains("文件不是有效 JSON"), "错误文案应指明 JSON 无效：{error}");
+    }
+
+    #[test]
+    fn rejects_missing_items() {
+        let error = parse_import_file("{\"kind\":\"x\"}").expect_err("缺 items 必须报错");
+        assert!(error.contains("缺少 items"), "错误文案应指明缺 items：{error}");
+    }
+
+    #[test]
+    fn rejects_items_with_wrong_field_types() {
+        // items 内字段类型错误（summary 是数字）→ serde 解析失败。
+        let text = "{\"items\":[{\"category\":\"character\",\"name\":\"丙\",\"summary\":123,\"tags\":[]}]}";
+        let error = parse_import_file(text).expect_err("字段类型错误必须报错");
+        assert!(error.contains("词条数据无法解析"), "错误文案应指明数据不可解析：{error}");
+    }
+
+    #[test]
+    fn archive_fields_are_optional() {
+        // 档案六字段缺省合法（serde default）——预埋/历史文件不因缺档案被拒。
+        let payload = parse_import_file(&format!("{{\"items\":[{}]}}", item("丁")))
+            .expect("缺档案字段应可解析");
+        assert!(payload.items[0].appearance.is_none());
+        assert!(payload.items[0].current_status.is_none());
+    }
+}
