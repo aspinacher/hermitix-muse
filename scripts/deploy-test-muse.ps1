@@ -49,5 +49,10 @@ $reportPath = Join-Path $reportDir "remote-deploy-test-$stamp.json"
 $report | Out-File -FilePath $reportPath -Encoding utf8
 Write-Host "→ 报告已落盘：$reportPath"
 Write-Host $report
-if ($report -match '"status":s*"passed"') { Write-Host "✔ 远程部署测试通过"; exit 0 }
-Write-Host "✘ 远程部署测试未通过（见报告）"; exit 1
+# 收口：测试容器清理（通过即清——dev01 只留共用原型容器 proto-hub；失败则保留供诊断并在报告注明）。
+if ($report -match '"status":s*"passed"') {
+    & ssh $target "docker rm -f muse-deploy-test" | Out-Null
+    Write-Host "→ 已清理测试容器 muse-deploy-test（dev01 仅留 proto-hub）"
+    Write-Host "✔ 远程部署测试通过"; exit 0
+}
+Write-Host "✘ 远程部署测试未通过（见报告）；测试容器保留在 dev01 供诊断，修复后重跑即自动覆盖"; exit 1
