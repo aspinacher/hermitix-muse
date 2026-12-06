@@ -933,7 +933,6 @@ pub fn build(app: &gtk::Application) {
     cards_grid.set_column_spacing(12); cards_grid.set_row_spacing(12);
     let cards_compact = gtk::Box::new(gtk::Orientation::Vertical, 4);
     let card_area = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    card_area.set_vexpand(true);
     let card_page = gtk::Box::new(gtk::Orientation::Vertical, 6);
     let layout_bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let layout_label = gtk::Label::new(Some("卡片布局"));
@@ -944,6 +943,10 @@ pub fn build(app: &gtk::Application) {
     layout_bar.append(&layout_label); layout_bar.append(&layout);
     card_page.append(&layout_bar);
     let card_scroll = scrolled(&card_area);
+    // 结果区画布不再拉满：内容贴顶；滚动窗铺 panel-card 底色，剩余空间即卡片内留白
+    // （2026-12-06 用户反馈「下方一大片空白」）。
+    card_scroll.add_css_class("panel-card");
+    card_scroll.set_margin_top(6);
     card_page.append(&card_scroll);
     card_area.append(&cards);
     // 初始空态：首次抽卡前给出明确引导，避免结果区空白虚空。
@@ -979,7 +982,9 @@ pub fn build(app: &gtk::Application) {
     let history_hint = gtk::Label::new(Some("还没有历史记录：完成抽卡后，这里会显示每次抽卡的结果。"));
     history_hint.add_css_class("empty-state"); history_hint.set_wrap(true);
     history_list.append(&history_hint);
-    view_history.append(&scrolled(&history_list));
+    let history_scroll = scrolled(&history_list);
+    history_scroll.add_css_class("panel-card"); history_scroll.set_margin_top(6);
+    view_history.append(&history_scroll);
     view_stack.add_named(&view_history, Some("history"));
 
     paned.set_end_child(Some(&view_stack));
