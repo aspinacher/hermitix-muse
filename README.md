@@ -17,6 +17,7 @@ Hermitix Muse 是用于文章、小说、剧本和游戏剧情创作的独立灵
 - 抽卡历史管理：收藏、备注、“仅收藏”筛选、单条删除，以及查看原结果、按种子重抽；主界面还可一键收藏当前结果。
 - 抽卡结果三种布局：单列（详情）/网格（对比）/紧凑列表（速览），信息一致、实时切换；卡片、紧凑行与工具栏均支持一键复制（含失败反馈）。
 - 支持 Markdown、JSON、纯文本输出，以及复制和文件导出。
+- 界面主题：浅色 / 深色双主题，设置页即切即生效并本机记住（WCAG 2.2 AA 对比度双套实测全过）。
 - 独立 Netty HTTP 服务、Bearer 鉴权、H2 本地数据库，可选 MySQL。
 
 ## 目录
@@ -28,7 +29,8 @@ hermitix-muse/
 ├── crates/muse-client/    # 独立 HTTP API 客户端
 ├── server/                # 独立 Java 25 + Netty 服务
 ├── contracts/             # OpenAPI 契约
-└── docs/                  # 架构与素材分类说明
+├── scripts/               # 门禁与部署脚本（preflight/verify/e2e/deploy-local/release）
+└── docs/                  # 四字中文分类：需求文档/方案文档/原型设计/数据资料/评审记录/交付成果
 ```
 
 ## 快速开始
@@ -39,10 +41,12 @@ hermitix-muse/
 
 ```powershell
 cd hermitix-muse/server
-$env:JAVA_HOME = 'C:\Users\aspinacher\.jdks\jdk-25.0.5+8'
+$env:JAVA_HOME = 'D:\SoftWare\jdk\jdk-25.0.5.1+2'
 & 'D:\workspace\apache-maven-3.9.9\bin\mvn.cmd' -B package
 $env:MUSE_API_TOKEN = 'muse-dev-token'
-& "$env:JAVA_HOME\bin\java.exe" -jar .\target\hermitix-muse-server.jar
+
+# 起服务用部署脚本：jar 暂存副本启动，防门禁重建 target jar 损坏运行中实例
+pwsh -File ..\scripts\deploy-local.ps1
 ```
 
 默认监听 `127.0.0.1:18765`，健康检查为 `http://127.0.0.1:18765/health`。首次启动自动执行 Flyway 迁移，并在 `server/data/` 创建 H2 数据库。
@@ -62,7 +66,7 @@ cargo run
 - **可复现抽卡**：输入带符号 64 位整数种子，或从“抽卡历史”选择“载入并复现”。
 - **自定义素材**：点击“素材库”新建、编辑、删除自己的素材；只有 custom 来源可修改或删除。
 - **收藏与备注**：抽卡后点“收藏本次结果”，或在历史窗口中收藏、备注、筛选和删除。
-- **抽卡结果档案与布局**：组合卡片在名称、摘要、标签之后展示六项档案与「当前状态」（标题按分类定制，空值标「未提供」）；用布局切换器在单列/网格/紧凑列表间切换，三种布局信息一致；点卡片或行内的「⧉」复制单卡内容，工具栏「复制全部卡片」一次复制全部组合。
+- **抽卡结果档案与布局**：组合卡片在名称、摘要、标签之后展示六项档案与「当前状态」（标题按分类定制，空值标「未提供」）；用布局切换器在单列/网格/紧凑列表间切换，三种布局信息一致；点卡片或行内的「⧉」复制单卡内容，工具栏「复制全部卡片」一次复制全部结果卡片。
 
 > 可复现抽卡以分类、数量、顺序和素材池均相同为前提。联网新增素材会改变素材池；历史记录始终保留当次实际卡片与输出。
 
@@ -125,7 +129,7 @@ cargo check
 
 ## 研发流程与验收证据
 
-本项目遵循工作区 `研发流程/` 的阶段门和命令质量门禁。完整验证使用静态 PowerShell 脚本：
+本项目遵循 [阶段门评审](docs/评审记录/阶段门评审.md) 与命令质量门禁。完整验证使用静态 PowerShell 脚本：
 
 ```powershell
 # 仅首次或分析器缺失时，安装到项目本地 tools/modules
@@ -136,6 +140,6 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\e2e-muse.ps1
 ```
 
 - [阶段门评审](docs/评审记录/阶段门评审.md)：当前仅 G0～G5 本地开发验证通过。
-- [风险登记](docs/risk-register.md)与[评测计划](docs/evaluation-plan.md)。
-- [代理单变量实验](docs/实验记录.md)与[本地验收报告](evals/reports/local-acceptance.json)。
-- [发布与回退说明](docs/release-runbook.md)：未发布、未灰度，G6～G9 未通过。
+- [风险登记册](docs/评审记录/风险登记册.md)与[评测计划](docs/需求文档/评估计划.md)。
+- [代理单变量实验](docs/评审记录/实验记录.md)与[本地验收报告](evals/reports/local-acceptance.json)。
+- [发布与回退说明](docs/交付成果/发布运行手册.md)：未发布、未灰度，G6～G9 未通过。
