@@ -141,7 +141,7 @@ fn parse(text: &str) -> Result<MuseConfig, UsageError> {
         if section.is_empty() {
             match key.as_str() {
                 "default_profile" => {
-                    config.default_profile = Some(string_value(value.trim()).map_err(|error| line_error(error))?);
+                    config.default_profile = Some(string_value(value.trim()).map_err(line_error)?);
                 }
                 other => return Err(line_error(format!("未知顶层键：{other}"))),
             }
@@ -152,10 +152,10 @@ fn parse(text: &str) -> Result<MuseConfig, UsageError> {
             let profile = config.profile_mut(&section[1]);
             match key.as_str() {
                 "server" => {
-                    profile.server = Some(string_value(value.trim()).map_err(|error| line_error(error))?)
+                    profile.server = Some(string_value(value.trim()).map_err(line_error)?)
                 }
                 "token" => {
-                    profile.token = Some(string_value(value.trim()).map_err(|error| line_error(error))?)
+                    profile.token = Some(string_value(value.trim()).map_err(line_error)?)
                 }
                 other => return Err(line_error(format!("未知 profile 键：{other}"))),
             }
@@ -167,14 +167,14 @@ fn parse(text: &str) -> Result<MuseConfig, UsageError> {
             match key.as_str() {
                 "categories" => {
                     profile.defaults.categories =
-                        parse_string_array(value.trim()).map_err(|error| line_error(error))?
+                        parse_string_array(value.trim()).map_err(line_error)?
                 }
                 "rounds" => {
                     profile.defaults.rounds =
                         Some(value.trim().parse::<u32>().map_err(|_| line_error("rounds 需为整数".into()))?)
                 }
                 "format" => {
-                    profile.defaults.format = Some(string_value(value.trim()).map_err(|error| line_error(error))?)
+                    profile.defaults.format = Some(string_value(value.trim()).map_err(line_error)?)
                 }
                 other => return Err(line_error(format!("未知 defaults 键：{other}"))),
             }

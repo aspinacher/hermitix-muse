@@ -67,7 +67,6 @@ pub struct DrawArgs {
     /// 素材分类 id（逗号分隔可多值）；缺省读 profile defaults.categories
     #[arg(short = 'c', long, value_delimiter = ',')]
     pub categories: Vec<String>,
-    #[arg(long)]
     /// 抽卡目的 id（服务端 V7 起目的通道）：与 -c/--categories、--tags 互斥（服务端 400 镜像）；
     /// 目的的分类与候选池由目的词条组合推导；离线 = 从本地目的快照组装（bootstrap --with-pools 同拉）
     #[arg(long)]

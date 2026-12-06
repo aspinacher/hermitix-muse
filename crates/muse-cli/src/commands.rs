@@ -620,6 +620,7 @@ fn resolve_draw_format(
 /// 服务端 purposePool LinkedHashMap 口径；共享随机流按此序消费），偏好装载 scope 收窄到该目的桶+全局桶。
 /// S7 标签筛选：tags 非空 = legacy 通道多标签 AND 筛选（与目的互斥已在本地前置拒收）；
 /// 装载不消耗随机数（复现语义不受影响，服务端口径），指纹按裁剪后的池计算（与服务端同参一致）。
+#[allow(clippy::too_many_arguments)] // 9 参为离线 draw 全链输入（args/bootstrap/cache/池/随机流等），拆 struct 会牵动 6 处调用点与测试，收益不抵风险
 fn run_draw_offline(
     args: &crate::cli::DrawArgs,
     bootstrap: &Bootstrap,
@@ -776,7 +777,7 @@ fn run_draw_offline(
         }
         // 标签筛选变体（S7）在池裁剪阶段（apply_tag_filter）已拦截：此处仅为穷竭性兜底，
         // 与 map_offline_tag_error 同一分岔口径（缓存口径 exit 2 / 数据事实 exit 4）。
-        Err(error @ (OfflineError::TagFilterDisabled { .. }
+        Err(error @ (OfflineError::TagFilterDisabled
         | OfflineError::TagFilterTooMany { .. }
         | OfflineError::TagNotFound { .. }
         | OfflineError::TagDisabled { .. }
@@ -840,7 +841,9 @@ fn run_draw_offline(
 /// - 快照缺失：exit 2（缓存口径；旧缓存未同拉目的，刷新后即成立）；
 /// - 目的不在快照：exit 2 + 刷新提示（与服务端 400「抽卡目的不存在或已停用」弱镜像：缓存陈旧分叉）；
 /// - 目的已停用：exit 4 镜像服务端文案（缓存数据即事实，与服务端 400 逐字节一致）。
+///
 /// 返回（目的定义, 目的快照拉取时间）。
+///
 /// 已知偏差：服务端另有「项目归档 ⇒ 目的冻结」校验（requireActiveProject），离线不可复核。
 fn resolve_offline_purpose<'a>(
     cache: &'a BootstrapCache,

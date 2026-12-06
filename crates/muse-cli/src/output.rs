@@ -316,6 +316,7 @@ pub fn render_envelope<T: Serialize>(data: &T, trace_id: Option<&str>) -> String
 /// 算法取实际路径（java-random-v1 均匀 / java-random-w1 加权，oracle 双夹具守护），偏好行内联展示。
 /// S5 目的通道：purpose 有值时另给出行「抽卡目的」与目的快照拉取时间，复现命令改走 --purpose。
 /// S7 标签筛选：tags 为生效筛选名称（trim + 忽略大小写去重保序），tags_fetched_at 为标签快照拉取时间。
+#[allow(clippy::too_many_arguments)] // 渲染全链输入（draw/labels/categories/seed/assoc/tags…），拆 struct 牵动 CLI 多处调用点与测试，收益不抵风险
 pub fn render_draw_offline(
     draw: &OfflineDraw,
     labels: &HashMap<String, String>,
@@ -417,6 +418,7 @@ pub fn applied_preferences_line(applied: &[AppliedPreference]) -> String {
 /// purposeId/purposeSnapshotAt/AtEpoch：目的通道归因（S5；legacy 通道不输出）。
 /// tags/tagsSnapshotAt/AtEpoch：标签筛选归因（S7；无筛选不输出）。
 /// algorithm 为实际路径标识；appliedPreferences 为本次生效偏好（服务端 DrawResponse 同字段）。
+#[allow(clippy::too_many_arguments)] // JSON 载荷渲染输入同 render_draw_offline，同一取舍
 pub fn render_draw_offline_json(
     draw: &OfflineDraw,
     categories: &[String],
@@ -465,13 +467,10 @@ pub fn render_draw_offline_json(
         payload.as_object_mut().map(|object| object.remove("appliedPreferences"));
     }
     // 目的通道归因（S5）：purposeId + 目的快照时间；legacy 通道不输出（无目的语义）。
-    match (purpose, purpose_fetched_at) {
-        (Some(purpose_id), Some(fetched_at)) => {
-            payload["purposeId"] = serde_json::json!(purpose_id);
-            payload["purposeSnapshotAt"] = serde_json::json!(format_epoch_utc(fetched_at));
-            payload["purposeSnapshotAtEpoch"] = serde_json::json!(fetched_at);
-        }
-        _ => {}
+    if let (Some(purpose_id), Some(fetched_at)) = (purpose, purpose_fetched_at) {
+        payload["purposeId"] = serde_json::json!(purpose_id);
+        payload["purposeSnapshotAt"] = serde_json::json!(format_epoch_utc(fetched_at));
+        payload["purposeSnapshotAtEpoch"] = serde_json::json!(fetched_at);
     }
     // 标签筛选归因（S7）：生效名称 + 标签快照时间；无筛选不输出（与服务端响应无标签回显对齐，
     // 本地字段只为审计归因，不参与指纹/抽卡逻辑）。

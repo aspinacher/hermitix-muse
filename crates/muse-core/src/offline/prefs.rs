@@ -1,7 +1,7 @@
 //! 离线偏好抽卡内核（CLI S4）：服务端 V9 偏好链（白名单/排除/权重）+ 指数键加权抽样
 //! + 偏好感知指纹的 Rust 移植，与 `MusePreferenceResolver` / `MuseService.weightedSample` /
-//! `MuseService.preferenceAwareFingerprint` 逐字节对齐（oracle 守护见
-//! `evals/preference-draw-vectors.json`）。
+//!   `MuseService.preferenceAwareFingerprint` 逐字节对齐（oracle 守护见
+//!   `evals/preference-draw-vectors.json`）。
 //!
 //! 移植口径（服务端 `MuseService.draw` 通道族）：
 //! 1. 偏好装载：缺省 = 本次抽卡目的（legacy 通道即全局 `*`；目的通道 = 该目的桶 + 全局桶）
@@ -174,7 +174,7 @@ pub fn global_enabled_default(rows: &[PreferenceRow]) -> Vec<PreferenceRow> {
 /// 启用 + 目的桶（该目的自身）或全局桶（服务端 SQL `purpose_id IN (purposeId, '*')`）。
 pub fn purpose_enabled_default(rows: &[PreferenceRow], purpose_id: &str) -> Vec<PreferenceRow> {
     rows.iter()
-        .filter(|row| row.enabled && (row.purpose_id == "*" || &row.purpose_id == purpose_id))
+        .filter(|row| row.enabled && (row.purpose_id == "*" || row.purpose_id == purpose_id))
         .cloned()
         .collect()
 }

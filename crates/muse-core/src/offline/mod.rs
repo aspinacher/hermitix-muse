@@ -40,7 +40,7 @@ pub struct JavaRandom {
 }
 
 impl JavaRandom {
-    pub const MULTIPLIER: u64 = 0x5DEEC_E66D;
+    pub const MULTIPLIER: u64 = 0x5DEECE66D;
     pub const ADDEND: u64 = 0xB;
     pub const MASK: u64 = (1u64 << 48) - 1;
 
