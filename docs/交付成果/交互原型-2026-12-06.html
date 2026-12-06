@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hermitix Muse 交互原型 · 2026-12-06</title>
+<style>/* ==== Hermitix Muse 交互原型 · 设计 token 全部取自《视觉规范-2026-12-06》（从 ui.rs 提取） ==== */
+:root{
+  --page:#F6F8FD; --panel:#FFFFFF; --sunken:#F0F3FD; --hover:#FAFBFE; --dim:#F4F5F8;
+  --border:#E2E7F3; --border-strong:#C9D2E3; --border-subtle:#EDF1F7;
+  --text-1:#1F2536; --text-2:#4E5872; --text-3:#5A6480; --text-faint:#9AA3BA;
+  --primary:#4C5FD7; --primary-deep:#3A4BC0; --primary-value:#33409E;
+  --primary-soft:#EEF1FD; --primary-soft-border:#C9D2F2; --primary-hover-border:#A9B6EA;
+  --manager:#0B6464; --manager-soft:#E9F6F6; --manager-soft-border:#BFE6E6;
+  --amber:#D97706;
+  --topbar:linear-gradient(115deg,#4C5FD7,#6C5BD6 55%,#8A56C8);
+  --shadow:0 1px 2px rgba(31,37,54,.04); --shadow-lg:0 12px 32px rgba(31,37,54,.10);
+}
+[data-theme=dark]{
+  --page:#12151C; --panel:#1B1F2A; --sunken:#232936; --hover:#262C3A; --dim:#262C3A;
+  --border:#2E3646; --border-strong:#3A4459; --border-subtle:#262C3A;
+  --text-1:#EDF0F7; --text-2:#A6AEC0; --text-3:#8A93A6; --text-faint:#646E80;
+  --primary:#7C8CF0; --primary-deep:#93A0F5; --primary-value:#A9B6FF;
+  --primary-soft:#232936; --primary-soft-border:#3E4A8A; --primary-hover-border:#5566B8;
+  --manager:#4FBDBD; --manager-soft:#1F3A3A; --manager-soft-border:#2E5A5A;
+  --amber:#F0A63C;
+  --topbar:linear-gradient(115deg,#3D4AA8,#4E4296 55%,#5A3E8C);
+  --shadow:0 1px 2px rgba(0,0,0,.3); --shadow-lg:0 12px 32px rgba(0,0,0,.45);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-font-smoothing:antialiased}
+body{font-family:'PingFang SC','Microsoft YaHei','Noto Sans CJK SC',system-ui,sans-serif;background:var(--page);color:var(--text-1);font-size:13px;line-height:1.55;min-height:100vh;transition:background .3s,color .3s}
+button{font-family:inherit;cursor:pointer;border:none;background:none;color:inherit}
+input,select{font-family:inherit;font-size:12px}
+/* ==== 原型外框（非产品本身） ==== */
+.proto{padding:20px 24px 40px;max-width:1440px;margin:0 auto}
+.proto-bar{display:flex;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap}
+.proto-title{font-size:15px;font-weight:700}
+.proto-sub{font-size:12px;color:var(--text-3)}
+.proto-nav{display:flex;gap:6px;margin-left:auto;flex-wrap:wrap}
+.nav-btn{padding:6px 14px;border-radius:999px;border:1px solid var(--border);background:var(--panel);font-size:12px;color:var(--text-2);transition:all .2s}
+.nav-btn:hover{border-color:var(--primary-hover-border);color:var(--primary)}
+.nav-btn.on{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:700}
+.theme-toggle{display:flex;border:1px solid var(--border);border-radius:999px;overflow:hidden;background:var(--panel)}
+.theme-toggle button{padding:6px 14px;font-size:12px;color:var(--text-2)}
+.theme-toggle button.on{background:var(--primary);color:#fff;font-weight:700}
+/* ==== 应用窗口（产品本体） ==== */
+.win{background:var(--panel);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow-lg);overflow:hidden;transition:background .3s}
+.win-titlebar{display:flex;align-items:center;padding:6px 12px;background:var(--sunken);border-bottom:1px solid var(--border-subtle)}
+.win-titlebar .t{flex:1;text-align:center;font-size:11px;color:var(--text-3)}
+.win-dots{display:flex;gap:6px}.win-dots i{width:11px;height:11px;border-radius:50%;background:var(--border-strong)}
+.topbar{display:flex;align-items:center;gap:12px;padding:6px 12px;background:var(--topbar);border-radius:10px;margin:10px}
+.topbar-brand{color:#fff;font-size:13px;font-weight:700}
+.topbar-sp{flex:1}
+.project-pill{display:flex;align-items:center;gap:6px;background:#fff;border:1px solid var(--manager-soft-border);border-radius:999px;padding:4px 12px;font-size:12px;font-weight:700;color:var(--text-1)}
+.project-pill:hover{background:var(--manager-soft)}
+.gear{background:rgba(255,255,255,.18);border-radius:999px;padding:3px 12px;color:#fff;font-size:12px}
+.gear:hover{background:rgba(255,255,255,.3)}
+.tabs{display:flex;gap:6px;padding:0 12px;margin-bottom:10px}
+.tab{display:flex;align-items:center;gap:6px;padding:6px 16px;border-radius:10px;font-size:13px;color:var(--text-2);border:1px solid transparent}
+.tab.on{background:var(--primary-soft);border-color:var(--primary-soft-border);color:var(--primary-value);font-weight:700}
+.tab:not(.on):hover{background:var(--hover)}
+.stack{padding:0 12px 12px}
+.screen{display:none;animation:fade .25s ease}
+.screen.on{display:block}
+@keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+/* ==== P1 抽卡页 ==== */
+.p1{display:flex;gap:14px;align-items:flex-start}
+.col-cfg{width:352px;flex-shrink:0;display:flex;flex-direction:column;gap:10px}
+.col-res{flex:1;min-width:0;display:flex;flex-direction:column;gap:10px}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:10px 12px}
+.card-t{font-size:14px;font-weight:700;margin-bottom:8px;display:flex;align-items:center;gap:6px}
+.cfg-label{font-size:12px;font-weight:600;color:var(--text-2);margin:6px 0 6px;display:block}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--border);background:var(--panel);border-radius:999px;padding:5px 13px;font-size:12px;color:var(--text-1);transition:all .15s;min-height:28px;display:inline-flex;align-items:center;gap:4px}
+.chip:hover{border-color:var(--primary-hover-border);background:var(--hover)}
+.chip.on{background:var(--primary);border-color:var(--primary-deep);color:#fff;font-weight:700}
+.chip.purpose.on{background:var(--primary-soft);border-color:var(--primary-soft-border);color:var(--primary-value)}
+.chip.manager.on{background:var(--manager);border-color:var(--manager);color:#fff}
+.params{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+.p-item{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2)}
+.spin{display:flex;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--panel)}
+.spin b{padding:3px 10px;background:var(--sunken);font-weight:400;cursor:pointer;user-select:none}
+.spin b:hover{background:var(--hover)}
+.spin span{padding:3px 12px;font-weight:700;min-width:36px;text-align:center}
+.dd{display:flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:8px;padding:3px 10px;background:var(--panel);font-size:12px}
+.inp{border:1px solid var(--border);border-radius:8px;padding:5px 10px;font-size:12px;background:var(--panel);color:var(--text-1);min-width:0}
+.inp::placeholder{color:var(--text-faint)}
+.btn{border-radius:8px;padding:5px 14px;font-size:13px;font-weight:700;transition:all .15s;min-height:32px;display:inline-flex;align-items:center;justify-content:center;gap:4px}
+.btn-p{background:var(--primary);color:#fff}.btn-p:hover{background:var(--primary-deep)}
+.btn-s{background:var(--panel);color:var(--primary-value);border:1px solid var(--primary-soft-border)}.btn-s:hover{border-color:var(--primary-hover-border)}
+.btn-t{background:var(--panel);border:1px solid var(--border);border-radius:10px;font-size:11px;padding:5px 10px;min-height:28px}.btn-t:hover{border-color:var(--primary-hover-border)}
+.btn-row{display:flex;gap:10px}.btn-row .btn{flex:1}
+.collapse-h{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2);cursor:pointer;padding:4px 0}
+.collapse-b{overflow:hidden;max-height:0;transition:max-height .3s ease}
+.collapse-b.open{max-height:200px}
+/* ==== 结果区 ==== */
+.res-tools{display:flex;gap:8px;flex-wrap:wrap}
+.res-tabs{display:flex;gap:6px;align-items:center}
+.grp{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:12px 14px;margin-bottom:10px}
+.grp-head{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.badge{background:var(--primary);color:#fff;border-radius:999px;padding:3px 12px;font-size:12px;font-weight:700}
+.grp-meta{font-size:11px;color:var(--text-3)}
+.item{border-top:1px solid var(--border-subtle);padding:8px 0}
+.item:first-of-type{border-top:none}
+.item-name{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700}
+.cat-badge{background:var(--manager-soft);color:var(--manager);border-radius:999px;padding:1px 9px;font-size:11px;font-weight:400}
+.item-sum{font-size:12px;color:var(--text-2);margin-top:2px}
+.item-tags{font-size:11px;color:var(--text-3);margin-top:2px}
+.arch{margin-top:4px;font-size:11px;color:var(--text-3)}
+.arch b{font-weight:400;color:var(--text-2)}
+.empty{padding:28px 12px;text-align:center;font-size:12px;color:var(--text-3)}
+/* ==== P2/P3/P4 ==== */
+.tbl{width:100%;border-collapse:collapse;font-size:12px}
+.tbl th{text-align:left;font-size:11px;color:var(--text-3);font-weight:700;padding:6px 8px;border-bottom:1px solid var(--border-strong)}
+.tbl td{padding:7px 8px;border-bottom:1px solid var(--border-subtle)}
+.tbl tr:hover td{background:var(--hover)}
+.pager{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:12px;color:var(--text-3)}
+.statusbar{display:flex;align-items:center;gap:12px;padding:6px 14px;border-top:1px solid var(--border-subtle);font-size:11px;color:var(--text-3)}
+.statusbar .dot{width:7px;height:7px;border-radius:50%;background:var(--manager)}
+.kv{display:flex;justify-content:space-between;padding:4px 0;font-size:12px;border-bottom:1px solid var(--border-subtle)}
+.kv span:last-child{font-weight:700;color:var(--primary-value)}
+/* ==== P5 Popover ==== */
+.pop-mask{position:fixed;inset:0;display:none;z-index:50}
+.pop-mask.on{display:block}
+.pop{position:absolute;background:var(--panel);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow-lg);width:280px;padding:8px;animation:pop .18s ease}
+@keyframes pop{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+.pop-item{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;font-size:13px;cursor:pointer}
+.pop-item:hover{background:var(--hover)}
+.pop-item.on{background:var(--primary-soft);color:var(--primary-value);font-weight:700}
+.pop-sep{height:1px;background:var(--border-subtle);margin:6px 4px}
+/* ==== 设计说明脚 ==== */
+.spec{margin-top:20px;padding:14px 16px;border:1px dashed var(--border-strong);border-radius:12px;font-size:11px;color:var(--text-3);line-height:1.8}
+.spec b{color:var(--text-2)}
+@media (max-width:920px){.p1{flex-direction:column}.col-cfg{width:100%}}</style></head>
+<body><div class="proto">
+  <div class="proto-bar">
+    <span class="proto-title">Hermitix Muse · 交互原型</span>
+    <span class="proto-sub">按《原型设计-2026-12-05》P1~P5 + 《视觉规范-2026-12-06》还原 · 数据取自部署服务真值</span>
+    <div class="proto-nav">
+      <button class="nav-btn on" data-go="p1">P1 灵感抽卡</button>
+      <button class="nav-btn" data-go="p2">P2 词条管理</button>
+      <button class="nav-btn" data-go="p3">P3 设置</button>
+      <button class="nav-btn" data-go="p4">P4 项目工作台</button>
+      <button class="nav-btn" data-go="p5">P5 工程切换器</button>
+      <div class="theme-toggle"><button id="th-light" class="on">浅色</button><button id="th-dark">深色</button></div>
+    </div>
+  </div>
+  <div class="win" id="win">
+    <div class="win-titlebar"><div class="win-dots"><i></i><i></i><i></i></div><div class="t">Hermitix Muse</div><div style="width:48px"></div></div>
+    <div class="topbar">
+      <span class="topbar-brand">Hermitix Muse · 灵感抽卡</span><span class="topbar-sp"></span>
+      <button class="project-pill" id="pill">长安蒸汽志 ▾</button>
+      <button class="gear" data-go="p3">⚙ 设置</button>
+    </div>
+    <div class="tabs">
+      <button class="tab on" data-tab="p1">✨ 灵感抽卡</button>
+      <button class="tab" data-tab="p2">📚 词条管理</button>
+    </div>
+    <div class="stack">
+      <!-- P1 -->
+      <div class="screen on" id="p1"><div class="p1">
+        <div class="col-cfg">
+          <div class="card"><div class="card-t">抽卡目的</div><button class="chip purpose" data-purpose="冒烟·白名单交叉目的">冒烟·白名单交叉目的</button><button class="chip purpose" data-purpose="冒烟·跨分类目的">冒烟·跨分类目的</button><button class="chip purpose on" data-purpose="蒸汽朋克人物原型">蒸汽朋克人物原型</button></div>
+          <div class="card"><div class="card-t">抽卡参数 · 词条与格式</div>
+            <span class="cfg-label">输出词条 · 素材分类（每类各抽一张）</span>
+            <div class="chips"><button class="chip on" data-cat="虚构人物">🧑虚构人物</button><button class="chip on" data-cat="历史名人">📜历史名人</button><button class="chip on" data-cat="武器">⚔️武器</button><button class="chip on" data-cat="道具">🎒道具</button><button class="chip on" data-cat="植物">🌿植物</button><button class="chip on" data-cat="动物">🐾动物</button><button class="chip on" data-cat="服装">👘服装</button><button class="chip on" data-cat="旅游景点">🏞️旅游景点</button><button class="chip on" data-cat="名胜古迹">🏛️名胜古迹</button><button class="chip on" data-cat="虚构世界">🌍虚构世界</button><button class="chip on" data-cat="势力组织">🏴势力组织</button><button class="chip on" data-cat="情节事件">⚡情节事件</button></div>
+            <div class="params">
+              <div class="p-item">组合轮数 <span class="spin"><b id="r-minus">−</b><span id="rounds">3</span><b id="r-plus">＋</b></span></div>
+              <div class="p-item">输出格式 <span class="dd">Markdown ▾</span></div>
+              <div class="p-item">布局 <span class="dd">单列 ▾</span></div>
+            </div>
+            <div class="params"><input class="inp" style="flex:1" placeholder="种子：留空随机，整数可复现"><input class="inp" style="flex:1" placeholder="标签筛选：多标签取交集"></div>
+            <div class="collapse-h" id="adv-h">▸ 高级筛选 · 词条偏好（1 条生效，默认收起）</div>
+            <div class="collapse-b" id="adv-b"><div style="padding:6px 0;font-size:12px;color:var(--text-3)">S5??-?????（全局 · 权重）——此处为词条偏好列表与新建表单</div></div>
+          </div>
+          <div class="btn-row"><button class="btn btn-p" id="draw">🎲 随机抽卡</button><button class="btn btn-s">🌱 按种子</button></div>
+        </div>
+        <div class="col-res">
+          <div class="res-tools"><button class="btn-t">★ 收藏</button><button class="btn-t">◷ 历史</button><button class="btn-t">⧉ 复制</button><button class="btn-t">⧉⧉ 复制全部卡片</button><button class="btn-t">⬇ 导出</button></div>
+          <div class="card">
+            <div class="res-tabs"><button class="btn-t" style="font-weight:700">灵感卡片</button><button class="btn-t">格式化输出</button><span style="flex:1"></span><span class="p-item">卡片布局 <span class="dd">单列 ▾</span></span></div>
+            <div id="res-empty" class="empty">还没有抽卡结果：在右上角选择创作工程，然后在左侧选择抽卡目的或素材分类，点左下方「随机抽卡」开始。</div>
+            <div id="res-list" style="display:none"><div class="grp"><div class="grp-head"><span class="badge">第 1 组</span><span class="grp-meta">种子 20261206 · 指纹 18cfac8c…e8f3</span></div><div class="item"><div class="item-name"><span class="cat-badge">character</span>白执圭 标签·政治</div><div class="item-sum">白执圭的主题标签：政治。</div><div class="item-tags">标签：标签 · 来源：内置</div><div class="arch"><b>关系：</b>未提供（暂无数据；可在素材库编辑补充，系统不会代填）</div></div><div class="item"><div class="item-name"><span class="cat-badge">character</span>白执圭 标签·牺牲</div><div class="item-sum">白执圭的主题标签：牺牲。</div><div class="item-tags">标签：标签 · 来源：内置</div><div class="arch"><b>关系：</b>未提供（暂无数据；可在素材库编辑补充，系统不会代填）</div></div></div><div class="grp"><div class="grp-head"><span class="badge">第 2 组</span><span class="grp-meta">种子 20261206 · 指纹 18cfac8c…e8f3</span></div><div class="item"><div class="item-name"><span class="cat-badge">weapon</span>霜语法杖 标签·冰霜</div><div class="item-sum">霜语法杖的主题标签：冰霜。</div><div class="item-tags">标签：标签 · 来源：内置</div><div class="arch"><b>关系：</b>未提供（暂无数据；可在素材库编辑补充，系统不会代填）</div></div><div class="item"><div class="item-name"><span class="cat-badge">weapon</span>霜语法杖 标签·法杖</div><div class="item-sum">霜语法杖的主题标签：法杖。</div><div class="item-tags">标签：标签 · 来源：内置</div><div class="arch"><b>关系：</b>未提供（暂无数据；可在素材库编辑补充，系统不会代填）</div></div></div><div class="grp"><div class="grp-head"><span class="badge">第 3 组</span><span class="grp-meta">种子 20261206 · 指纹 18cfac8c…e8f3</span></div><div class="item"><div class="item-name"><span class="cat-badge">world</span>潮间列岛 标签·潮汐</div><div class="item-sum">潮间列岛的主题标签：潮汐。</div><div class="item-tags">标签：标签 · 来源：内置</div><div class="arch"><b>关系：</b>未提供（暂无数据；可在素材库编辑补充，系统不会代填）</div></div><div class="item"><div class="item-name"><span class="cat-badge">world</span>潮间列岛 标签·列岛</div><div class="item-sum">潮间列岛的主题标签：列岛。</div><div class="item-tags">标签：标签 · 来源：内置</div><div class="arch"><b>关系：</b>未提供（暂无数据；可在素材库编辑补充，系统不会代填）</div></div></div></div>
+          </div>
+        </div>
+      </div></div>
+      <!-- P2 -->
+      <div class="screen" id="p2">
+        <div class="card"><div class="card-t">筛选与检索</div>
+          <div class="chips"><span class="dd">全部分类 ▾</span><span class="dd">全部状态 ▾</span><span class="dd">最新优先 ▾</span><input class="inp" style="flex:1" placeholder="搜索名称、描述或标签"><button class="btn btn-s">检索</button><span class="dd">每页 20 条 ▾</span><button class="btn-t">↻ 刷新</button></div>
+        </div>
+        <div class="card"><div class="card-t">词条结果</div>
+          <div class="chips" style="margin-bottom:10px"><button class="btn-t" style="font-weight:700">列表视图</button><button class="btn-t">卡片视图</button><button class="btn-t">表格视图</button><span style="flex:1"></span><button class="btn btn-p" id="new-term">＋ 新建词条</button><button class="btn btn-s">导入</button><button class="btn btn-s">导出</button></div>
+          <table class="tbl"><tr><th>名称</th><th>分类</th><th>来源</th><th>状态</th><th>标签</th><th>操作</th></tr><tr><td>白执圭 标签·政治</td><td>虚构人物</td><td>内置</td><td>启用中</td><td>标签</td><td>详情 停用</td></tr><tr><td>白执圭 标签·牺牲</td><td>虚构人物</td><td>内置</td><td>启用中</td><td>标签</td><td>详情 停用</td></tr></table>
+          <div class="pager"><button class="btn btn-s">上一页</button><span style="flex:1;text-align:center">第 1 / 122 页 · 共 2438 条</span><button class="btn btn-s">下一页</button></div>
+        </div>
+        <div class="collapse-b" id="form-b"><div class="card"><div class="card-t" id="form-t">＋ 新建自定义词条（描述 20～2000 字，标签最多 8 个）</div>
+          <input class="inp" style="width:100%;margin-bottom:8px" placeholder="素材名称（1～120 字）">
+          <textarea class="inp" style="width:100%;height:80px;margin-bottom:8px" placeholder="素材描述（20～2000 字）"></textarea>
+          <input class="inp" style="width:100%;margin-bottom:8px" placeholder="标签：用中文或英文逗号分隔">
+          <div style="font-size:12px;color:var(--text-3);margin-bottom:8px">档案字段标题随所选分类变化（选填，每项最多 500 字）</div>
+          <div class="chips"><button class="btn btn-p">保存素材</button><button class="btn btn-s">删除所选</button><button class="btn btn-s" id="form-cancel">取消</button></div>
+        </div></div>
+      </div>
+      <!-- P3 -->
+      <div class="screen" id="p3">
+        <div class="card"><div class="card-t">服务连接</div>
+          <div style="font-size:12px;color:var(--manager);margin-bottom:8px">当前连接：hermitix-muse · http://127.0.0.1:18765 · 健康 UP</div>
+          <div class="chips"><input class="inp" style="flex:1" value="http://127.0.0.1:18765"><input class="inp" style="width:180px" type="password" value="muse-dev-token"><button class="btn btn-p">连接服务</button></div>
+        </div>
+        <div class="card"><div class="card-t">抽卡默认值</div>
+          <div style="font-size:12px;color:var(--text-3);margin-bottom:8px">保存后写入本机配置，下次启动（连接成功时）自动回填抽卡页；未保存的用应用缺省。</div>
+          <div class="chips"><span class="p-item">默认轮数 <span class="spin"><b>−</b><span>3</span><b>＋</b></span></span><span class="p-item">默认格式 <span class="dd">Markdown ▾</span></span><span class="p-item">默认布局 <span class="dd">单列 ▾</span></span><span class="p-item">界面主题 <span class="dd" id="theme-dd">浅色 ▾</span></span></div>
+          <div class="chips" style="margin-top:10px"><button class="btn btn-p">保存默认值</button><button class="btn btn-s">恢复缺省</button></div>
+        </div>
+        <div class="card"><div class="card-t">服务端业务配置（只读，共 36 项）</div><div class="kv"><span>draw.count.max</span><span>20</span></div><div class="kv"><span>draw.categories.max</span><span>8</span></div><div class="kv"><span>draw.tags.max.count</span><span>8</span></div><div class="kv"><span>materials.page.size.default</span><span>20</span></div><div class="kv"><span>materials.page.size.max</span><span>200</span></div><div class="kv"><span>history.query.limit.max</span><span>8</span></div><div class="kv"><span>history.note.max.length</span><span>500</span></div><div class="kv"><span>preference.cap.max</span><span>100000</span></div></div>
+        <div class="card"><div class="card-t">新建工程</div>
+          <div style="font-size:12px;color:var(--text-3);margin-bottom:8px">一个工程聚合多个抽卡目的；抽卡必须发生在创作工程内。</div>
+          <div class="chips"><input class="inp" style="flex:1" placeholder="新项目名称"><button class="btn btn-p">＋ 新建工程</button></div>
+        </div>
+      </div>
+      <!-- P4 -->
+      <div class="screen" id="p4">
+        <div class="card"><div class="card-t">🗂 项目工作台</div>
+          <div style="font-size:12px;color:var(--text-3);margin-bottom:8px">项目是创作工程容器；归档工程名下目的冻结不可抽卡。</div>
+          <div class="p1">
+            <div class="card" style="width:260px"><div class="card-t">全部项目</div>
+              <div class="pop-item on" style="background:var(--primary-soft);color:var(--primary-value);font-weight:700">▣ 长安蒸汽志 · 1 个目的</div>
+              <div class="pop-item">▢ 星海设定集 · 2 个目的</div>
+            </div>
+            <div class="card" style="flex:1"><div class="card-t">工作区 · 长安蒸汽志</div>
+              <table class="tbl"><tr><th>抽卡目的</th><th>词条数</th><th>操作</th></tr><tr><td>冒烟·白名单交叉目的</td><td>18</td><td>编辑 停用 删除</td></tr><tr><td>冒烟·跨分类目的</td><td>18</td><td>编辑 停用 删除</td></tr><tr><td>蒸汽朋克人物原型</td><td>18</td><td>编辑 停用 删除</td></tr></table>
+              <div style="font-size:11px;color:var(--text-3);margin-top:8px">右键工作区空白处：「✚ 新建抽卡目的…」</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="statusbar"><span class="dot"></span><span>已连接 hermitix-muse · http://127.0.0.1:18765</span><span style="flex:1"></span><span id="sb-page">灵感抽卡</span><button class="btn-t" style="margin-left:8px">▸ 展开日志（2）</button></div>
+  </div>
+  <div class="pop-mask" id="popmask"><div class="pop" id="pop"></div></div>
+  <div class="spec"><b>设计系统对照（《视觉规范-2026-12-06》）：</b>页面 #F6F8FD/面板 #FFFFFF/主色 #4C5FD7/管理青 #0B6464/顶栏渐变 115°（浅色）；深色主题页面 #12151C/面板 #1B1F2A/主色 #7C8CF0。字体 10~15px 六级；间距 4~16px；圆角 3~999px 五级。八组文本对比度实测均 ≥4.5:1（WCAG 2.2 AA），控件尺寸实测主按钮 128×40px。本原型数据取自部署服务（12 分类 / 2 工程 / 3 目的 / 2438 条词条规模），抽卡结果为示例数据。</div>
+</div>
+<script>(function(){
+  var dark=false;
+  function $(s){return document.querySelector(s)}
+  function $$(s){return Array.prototype.slice.call(document.querySelectorAll(s))}
+  // 屏幕跳转（原型导航 + 应用内 tabs/gear 共用）
+  function go(id,silent){ if(silent!==true && location.hash!=="#"+id){ history.replaceState(null,"","#"+id); }
+    $$(".screen").forEach(function(e){e.classList.toggle("on",e.id===id)});
+    $$(".nav-btn").forEach(function(b){b.classList.toggle("on",b.getAttribute("data-go")===id)});
+    $$(".tab").forEach(function(b){b.classList.toggle("on",b.getAttribute("data-tab")===id)});
+    var name={p1:"灵感抽卡",p2:"词条管理",p3:"设置",p4:"项目工作台",p5:"工程切换"}[id];
+    $("#sb-page").textContent=name;
+  }
+  document.addEventListener("click",function(ev){
+    var t=ev.target.closest("[data-go]"); if(t){go(t.getAttribute("data-go")); return;}
+    var b=ev.target.closest("[data-tab]"); if(b){go(b.getAttribute("data-tab")); return;}
+  });
+  // chips 单选/多选
+  $$(".chip").forEach(function(c){
+    c.addEventListener("click",function(){
+      if(c.hasAttribute("data-purpose")){ $$(".chip[data-purpose]").forEach(function(x){x.classList.remove("on")}); c.classList.add("on"); }
+      else { c.classList.toggle("on"); }
+    });
+  });
+  // 轮数步进
+  var r=3; var rEl=$("#rounds");
+  $("#r-minus").addEventListener("click",function(){r=Math.max(1,r-1);rEl.textContent=r});
+  $("#r-plus").addEventListener("click",function(){r=Math.min(20,r+1);rEl.textContent=r});
+  // 高级筛选折叠
+  $("#adv-h").addEventListener("click",function(){
+    var b=$("#adv-b"); b.classList.toggle("open");
+    this_.textContent=(b.classList.contains("open")?"▾ 高级筛选 · 词条偏好（1 条生效）":"▸ 高级筛选 · 词条偏好（1 条生效，默认收起）");
+  });
+  // 抽卡（示例数据）
+  $("#draw").addEventListener("click",function(){
+    $("#res-empty").style.display="none";
+    var l=$("#res-list"); l.style.display="block";
+    l.style.animation="none"; void l.offsetWidth; l.style.animation="fade .3s ease";
+  });
+  // 主题切换
+  function th(d){dark=d;document.documentElement.setAttribute("data-theme",d?"dark":"light");$("#th-light").classList.toggle("on",!d);$("#th-dark").classList.toggle("on",d);$("#theme-dd").textContent=d?"深色 ▾":"浅色 ▾"}
+  $("#th-light").addEventListener("click",function(){th(false)});
+  $("#th-dark").addEventListener("click",function(){th(true)});
+  $("#theme-dd").addEventListener("click",function(){th(!dark)});
+  // P2 表单展开（默认收起）
+  var fb=$("#form-b");
+  $("#new-term").addEventListener("click",function(){fb.classList.add("open");$("#form-t").textContent="＋ 新建自定义词条（描述 20～2000 字，标签最多 8 个）"});
+  $("#form-cancel").addEventListener("click",function(){fb.classList.remove("open")});
+  // P5 工程切换 Popover
+  var mask=$("#popmask"), pop=$("#pop"), pill=$("#pill");
+  pill.addEventListener("click",function(ev){
+    ev.stopPropagation();
+    var pr=pill.getBoundingClientRect();
+    pop.style.left=(pr.left-180)+"px"; pop.style.top=(pr.bottom+8)+"px";
+    pop.innerHTML = '<div class="pop-item on">● 长安蒸汽志 · 1 目的</div>' + '<div class="pop-item">○ 星海设定集 · 2 目的</div>' + '<div class="pop-sep"></div>' + '<div class="pop-item" data-go="p4">⚙ 项目工作台（管理工程与目的）</div>' + '<div class="pop-item" data-go="p3">⚙ 设置（新建工程）</div>';
+  });
+  mask.addEventListener("click",function(){mask.classList.remove("on")});
+  // P5 模式下预展开 popover
+  $$(".nav-btn").forEach(function(b){
+    if(b.getAttribute("data-go")==="p5") b.addEventListener("click",function(){setTimeout(function(){pill.click()},60)});
+  });
+  // hash 路由（可分享直达：交互原型.html#p2 / #p1&drawn=1）
+  function fromHash(){
+    var h = (location.hash||"").replace("#",""); if(!h) return;
+    var parts = h.split("&"); var scr = parts[0];
+    if(["p1","p2","p3","p4","p5"].indexOf(scr)>=0){ go(scr); if(scr==="p5") setTimeout(function(){pill.click()},120); }
+    if(parts.indexOf("drawn=1")>=0){ $("#res-empty").style.display="none"; $("#res-list").style.display="block"; }
+    if(parts.indexOf("form=1")>=0){ fb.classList.add("open"); }
+  }
+  window.addEventListener("hashchange", fromHash);
+  fromHash();
+})();</script>
+</body></html>

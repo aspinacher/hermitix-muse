@@ -37,6 +37,7 @@ Write-Host "→ 从暂存副本启动服务：$runJar"
 $logDir = Join-Path $root "artifacts/execution-logs"
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $p = Start-Process -PassThru -FilePath "D:\SoftWare\jdk\jdk-25.0.5.1+2\bin\java.exe" `
+    -WorkingDirectory (Join-Path $root "server") `
     -ArgumentList "-jar", $runJar `
     -RedirectStandardOutput (Join-Path $logDir "server-deploy.out.log") `
     -RedirectStandardError (Join-Path $logDir "server-deploy.err.log")
