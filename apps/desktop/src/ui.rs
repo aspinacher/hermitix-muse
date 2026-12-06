@@ -34,20 +34,11 @@ window { background-color: #F6F8FD; }
 .context-menu-item { padding: 6px 14px; border-radius: 8px; background: transparent; border: none; }
 .context-menu-item:hover { background: #EEF1FD; }
 /* 工程切换 Popover（挂在顶栏当前工程行下）：白底内容容器，行距与侧栏一致。 */
-.project-switch-popover { padding: 10px 12px; }
-.project-switch-popover separator { margin: 2px 0; }
 
 /* 侧边框（0.4.0 IA 简化）：上区「抽卡目的」列表（当前工程语境，点选即抽卡目的）；
    下区单一功能导航（抽卡靛蓝 / 工作台琥珀 / 词条青绿）——设置走顶栏，不重复挂侧栏。 */
-.sidebar { background: transparent; }
 /* 当前工程行形态由 .topbar-project 提供（已随项目面板迁至顶栏右上角）；此处仅保留类名兜底。 */
-.sidebar-current { background: transparent; border: none; padding: 0; }
-.sidebar-current-name { font-size: 13px; font-weight: 700; color: #1F2536; }
-.sidebar-current-count { font-size: 10px; color: #0B6464; }
-.sidebar-current-chevron { font-size: 10px; color: #5A6480; }
 /* 工程切换行（当前工程行 Popover 内）：可点行；当前项=身份渐变；归档项置灰禁点。 */
-.sidebar-project-name { font-size: 13px; font-weight: 700; color: #1F2536; }
-.sidebar-switch-title { font-size: 10px; font-weight: 700; color: #5A6480; }
 .sidebar-empty { font-size: 11px; color: #4E5872; }
 .sidebar-project-row { background: #ffffff; border: 1px solid #E2E7F3; border-radius: 8px; padding: 6px 9px; }
 .sidebar-project-row:hover { background: #F0F3FD; }
@@ -164,28 +155,16 @@ window { background-color: #F6F8FD; }
    窄窗口时双栏在代码中切换为纵向堆叠（见 build_projects_page 的宽度响应），CSS 只管色彩与间距。
    项目页身份色取琥珀系（与功能导航 nav-item--projects 一致），步骤徽章与页头强调口径统一。
    词条管理页身份色取青绿系（管理色）：页头底线与分组标题同色，徽章复用青底管理色。 */
-.projects-header { background: #ffffff; border: 1px solid #E2E7F3; border-bottom: 2px solid #F0D9BC; border-radius: 12px; padding: 10px 14px; }
 .library-header { background: #ffffff; border: 1px solid #E2E7F3; border-bottom: 2px solid #BFE6E6; border-radius: 12px; padding: 10px 14px; }
-.projects-header-title { font-size: 15px; font-weight: 700; color: #1F2536; }
-.projects-header-sub { font-size: 11px; color: #4E5872; }
-.projects-columns { margin-top: 8px; }
-.projects-main { min-width: 320px; }
-.projects-side { min-width: 360px; }
 /* 步骤卡：序号徽章（琥珀实底）+ 标题 + 说明，把「先建项目 → 再管选中项」的顺序讲清楚。 */
-.step-card { background: #ffffff; border: 1px solid #E2E7F3; border-radius: 12px; padding: 10px 12px; }
 /* 步骤卡头（行距由代码中 Box spacing 设定，CSS 只管色彩）。 */
-.step-badge { background: #D97706; color: #ffffff; border-radius: 999px; padding: 1px 9px; font-size: 11px; font-weight: 700; }
-.step-title { font-size: 12px; font-weight: 700; color: #8A4B06; }
-.step-hint { font-size: 11px; color: #5A6480; }
 /* 词条管理页分组标题（青绿管理色）：筛选卡与表单卡的卡头小标题，与 library-header 底线同色系。 */
 .library-group-title { font-size: 11px; font-weight: 700; color: #0B7C7C; }
-.step-badge--manage { background: #0E9E9E; color: #ffffff; border-radius: 999px; padding: 1px 9px; font-size: 11px; font-weight: 700; }
 /* 项目卡视觉增强：进入动效态徽章（当前工程）+ 归档态保持既有虚线置灰不回归。 */
 .project-card { transition: border-color 120ms ease-out; }
 .project-card-flag { background: #4C5FD7; color: #ffffff; border-radius: 999px; padding: 2px 9px; font-size: 10px; font-weight: 700; }
 .project-card-flag + .project-card-title { margin-left: 4px; }
 /* 工作区右栏：与左栏同色系面板，自身滚动，长目的列表不挤压左栏。 */
-.workspace-panel { background: #ffffff; border: 1px solid #E2E7F3; border-radius: 12px; padding: 10px 12px; }
 .workspace-empty { color: #5A6480; padding: 28px 12px; font-size: 12px; }
 ";
 
@@ -215,20 +194,11 @@ window { background-color: #12151C; }
 .context-menu-item { padding: 6px 14px; border-radius: 8px; background: transparent; border: none; }
 .context-menu-item:hover { background: #232936; }
 /* 工程切换 Popover（挂在顶栏当前工程行下）：白底内容容器，行距与侧栏一致。 */
-.project-switch-popover { padding: 10px 12px; }
-.project-switch-popover separator { margin: 2px 0; }
 
 /* 侧边框（0.4.0 IA 简化）：上区「抽卡目的」列表（当前工程语境，点选即抽卡目的）；
    下区单一功能导航（抽卡靛蓝 / 工作台琥珀 / 词条青绿）——设置走顶栏，不重复挂侧栏。 */
-.sidebar { background: transparent; }
 /* 当前工程行形态由 .topbar-project 提供（已随项目面板迁至顶栏右上角）；此处仅保留类名兜底。 */
-.sidebar-current { background: transparent; border: none; padding: 0; }
-.sidebar-current-name { font-size: 13px; font-weight: 700; color: #EDF0F7; }
-.sidebar-current-count { font-size: 10px; color: #4FBDBD; }
-.sidebar-current-chevron { font-size: 10px; color: #8A93A6; }
 /* 工程切换行（当前工程行 Popover 内）：可点行；当前项=身份渐变；归档项置灰禁点。 */
-.sidebar-project-name { font-size: 13px; font-weight: 700; color: #EDF0F7; }
-.sidebar-switch-title { font-size: 10px; font-weight: 700; color: #8A93A6; }
 .sidebar-empty { font-size: 11px; color: #A6AEC0; }
 .sidebar-project-row { background: #1B1F2A; border: 1px solid #2E3646; border-radius: 8px; padding: 6px 9px; }
 .sidebar-project-row:hover { background: #232936; }
@@ -345,28 +315,16 @@ window { background-color: #12151C; }
    窄窗口时双栏在代码中切换为纵向堆叠（见 build_projects_page 的宽度响应），CSS 只管色彩与间距。
    项目页身份色取琥珀系（与功能导航 nav-item--projects 一致），步骤徽章与页头强调口径统一。
    词条管理页身份色取青绿系（管理色）：页头底线与分组标题同色，徽章复用青底管理色。 */
-.projects-header { background: #1B1F2A; border: 1px solid #2E3646; border-bottom: 2px solid #4A3520; border-radius: 12px; padding: 10px 14px; }
 .library-header { background: #1B1F2A; border: 1px solid #2E3646; border-bottom: 2px solid #2E5A5A; border-radius: 12px; padding: 10px 14px; }
-.projects-header-title { font-size: 15px; font-weight: 700; color: #EDF0F7; }
-.projects-header-sub { font-size: 11px; color: #A6AEC0; }
-.projects-columns { margin-top: 8px; }
-.projects-main { min-width: 320px; }
-.projects-side { min-width: 360px; }
 /* 步骤卡：序号徽章（琥珀实底）+ 标题 + 说明，把「先建项目 → 再管选中项」的顺序讲清楚。 */
-.step-card { background: #1B1F2A; border: 1px solid #2E3646; border-radius: 12px; padding: 10px 12px; }
 /* 步骤卡头（行距由代码中 Box spacing 设定，CSS 只管色彩）。 */
-.step-badge { background: #F0A63C; color: #12151C; border-radius: 999px; padding: 1px 9px; font-size: 11px; font-weight: 700; }
-.step-title { font-size: 12px; font-weight: 700; color: #F0A63C; }
-.step-hint { font-size: 11px; color: #8A93A6; }
 /* 词条管理页分组标题（青绿管理色）：筛选卡与表单卡的卡头小标题，与 library-header 底线同色系。 */
 .library-group-title { font-size: 11px; font-weight: 700; color: #4FBDBD; }
-.step-badge--manage { background: #4FBDBD; color: #ffffff; border-radius: 999px; padding: 1px 9px; font-size: 11px; font-weight: 700; }
 /* 项目卡视觉增强：进入动效态徽章（当前工程）+ 归档态保持既有虚线置灰不回归。 */
 .project-card { transition: border-color 120ms ease-out; }
 .project-card-flag { background: #7C8CF0; color: #12151C; border-radius: 999px; padding: 2px 9px; font-size: 10px; font-weight: 700; }
 .project-card-flag + .project-card-title { margin-left: 4px; }
 /* 工作区右栏：与左栏同色系面板，自身滚动，长目的列表不挤压左栏。 */
-.workspace-panel { background: #1B1F2A; border: 1px solid #2E3646; border-radius: 12px; padding: 10px 12px; }
 .workspace-empty { color: #8A93A6; padding: 28px 12px; font-size: 12px; }
 ";
 
@@ -623,8 +581,8 @@ pub fn build(app: &gtk::Application) {
     let connect = gtk::Button::with_label("连接服务"); connect.add_css_class("btn-soft");
 
     // 页面导航（0.4.0 去侧栏）：只有两个主入口——灵感抽卡（主流程）与词条管理（数据维护），
-    // 收成顶栏下方一行页签；项目工作台按用户要求移出菜单（项目/目的管理走顶栏工程
-    // 切换 Popover 内的「⚙ 项目工作台」上下文入口，不再占导航位）。
+    // 收成顶栏下方一行页签（0.4.0 去侧栏）：灵感抽卡 + 词条管理两个主入口。
+    // （工程切换器与项目工作台已于 2026-12-06 按用户要求移除）
     let page_tabs = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     page_tabs.add_css_class("page-tabs");
     let tab_draw = page_tab_item("✨", "灵感抽卡");
@@ -1488,7 +1446,7 @@ fn build_settings_page(ui: &Rc<Ui>) {
     let create_title = gtk::Label::new(Some("新建工程"));
     create_title.add_css_class("draw-group-title"); create_title.set_halign(gtk::Align::Start);
     create_card.append(&create_title);
-    let create_hint = gtk::Label::new(Some("一个工程聚合多个抽卡目的；抽卡必须发生在创作工程内。创建后可在项目工作台管理词条集合。"));
+    let create_hint = gtk::Label::new(Some("一个工程聚合多个抽卡目的；抽卡必须发生在创作工程内。创建后可在抽卡页「管理目的」面板配置词条集合。"));
     create_hint.add_css_class("dim-label"); create_hint.set_wrap(true); create_hint.set_halign(gtk::Align::Start);
     create_card.append(&create_hint);
     let create_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
@@ -2133,9 +2091,9 @@ fn render_draw_purposes(ui: &Rc<Ui>) {
     if sorted.is_empty() {
         // 空态按有无当前工程分别引导（0.4.0 顺序表述：先项目 → 再目的 → 抽卡）。
         let hint = gtk::Label::new(Some(if active_project.is_some() {
-            "当前工程下暂无抽卡目的：到「项目工作台」为它新建抽卡目的；也可先用素材分类抽卡。"
+            "当前工程下暂无抽卡目的：点「管理目的 → ＋ 新建目的」为它勾选词条集合；也可先用素材分类抽卡。"
         } else {
-            "尚未选择项目：用顶栏右上角切换工程，或在「设置」页新建创作工程。"
+            "尚未选择工程：请到「设置 → 新建工程」创建首个创作工程。"
         }));
         hint.add_css_class("dim-label"); hint.set_wrap(true);
         ui.purpose_groups.append(&hint);
@@ -2635,7 +2593,7 @@ fn draw_random(ui: &Ui) {
 fn draw_cards_with_seed(ui: &Ui, replay: Option<DrawResponse>, force_random: bool) {
     // 抽卡必有工程（Q3）：抽卡必须发生在创作工程（当前工程）内——未选项目时明确引导，不放行无归属抽卡。
     if ui.active_project.borrow().is_none() {
-        ui.status.set_text("请先选择当前工程（抽卡必须发生在创作工程内）：用顶栏右上角切换工程，或在「设置」页新建工程。");
+        ui.status.set_text("请先选择当前工程（抽卡必须发生在创作工程内）：请到「设置 → 新建工程」创建工程。");
         append_log(ui, LogLevel::Warn, "未选择当前工程，抽卡未发起（抽卡必有工程）");
         return;
     }
