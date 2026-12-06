@@ -6,6 +6,15 @@
 
 ### 变更
 
+
+- **数据卫生三模式脚本就绪（§127）**：`scripts/data-hygiene.ps1`（DryRun/-CleanSmoke/-OnlyEncodingPref）——快照前置自检（三重门）、显式目标规则（乱码偏好=??或快照 id / 冒烟目的=冒*）、删偏好先于删目的、收口重拉计数；DryRun 实测与 §86 挂起清单逐条对上。执行权在用户（三选一一词即动）。
+- **测试计数一手核验与纠错（§125/§126）**：oracle 计数修正为真实口径「两族各 1080、合计 2160 组」（夹具 vectorCount + 生成器 VECTOR_COUNT + Rust 回放三源）——原文档「7080（draw 2160 + preference 4920）」系三族时代总数被错误拆分，含 round 6 引入错误的回退；E2E「七通道」改「六通道」（组合通道随功能下线移除）。矩阵全部计数类声称自此有一手证据。
+- **OpenAPI 契约全量对拍（§124）**：服务端 18 路由（route()+allowedMethods 汇编）vs 契约 18 paths——方法集合逐路径一致、差异 0；易漂点（materials/{id} 的 POST 状态动作、projects/{id} 的 POST 归档恢复、tags/{id} 动作、draws/{id} 三方法）全部对齐。
+- **三层文档梳理与死链清理（§113~§123 共 13 轮）**：SRS（V3.1 变更记录/裁定#5/向前追溯 17 行/V15）→ 方案（R3 计数/R5 假缓解纠正/ADR-02）→ 原型（W-09 断档说明/9 处改动复验）→ 索引（BC1~BC6/补原型交付物）→ 发布手册（门禁五→六步）→ README（素材库→词条管理/桌面单测配方）→ 死链 11 处；含一次「数字不核一手事实」的自纠（oracle）。
+- **门禁盲区修复：桌面端单测进门禁（§117）**：根 Cargo.toml exclude apps/desktop 致桌面单测从未进门禁——新增 `desktop-test` 门禁步骤（六步）；补 `parse_import_file` 6 个单测（请求体/导出文件两形态、坏 JSON、缺 items、字段类型错、档案可选）作 FileChooser 改道的桌面侧契约钉子。
+- **代码质量三连（§108/§110/§116）**：desktop unused import 清理；workspace clippy 18→0（doc 格式/多余取址/游离重复属性/单元变体/冗余闭包/match→if-let/参数过多 allow+理由，rust-tests 零回归）；GTK4 弃用迁移首弹 `CssProvider::load_from_data→load_from_string`（零风险，门禁四步验证）；FileChooser 族 14 条整理为独立任务书（异步 FileDialog 改道需对话框流程目视验收，等应用重启窗口期）。
+- **导入导出链四层覆盖盘点（§118/§119）**：服务端（MaterialImportExportTest + E2E importExportChannel 回灌幂等）/ 桌面解析层（新 6 用例）/ CLI（设计无导入导出命令）/ muse-client 42 方法三层盘点无缺口——结论：FileChooser 改道无需扩展测试。
+- **活数据对账与种子数据纠偏（§111/§112）**：活服务器实测 12 分类、2438 条（每类约 200、历史名人 238）、36 配置键、fiction 7+real 5、页默认 20=桌面兜底、draw 1~20；据此修 7 处「每类 20 条/合计 240 条」的 V4 时代旧述（历史记录不动），并闭环两个未决事项（fiction 词位表覆盖、8 新类种子=V6 已写）。
 - **远程部署测试复跑收口（dev01，最终产物）**：`remote-deploy-test-20261206-211559.json` status passed——categories=12、drawGroups=3、seedEchoed=1，镜像 temurin:25-jre-alpine、容器 18765；跑完清理残留容器，dev01 仅留共用原型容器 proto-hub；交接 §104。至此外部三验证（远程部署/原型容器化/门禁+E2E+截图）全部完成。
 - **原型容器化部署 dev01（硬规则 #15）**：共用容器 proto-hub（nginx:80，bind /data/proto-hub 只读），本工作区路径 `http://10.110.120.10/hermitix-muse/` 200 且内容验收通过（P1~P3、顶栏纯文本工程名、P1 管理目的 ▾、P4/P5 残留 0、md5 与工作区一致）；另一工作区 hermitix-pmp 未受影响；顺带发现并补做一次「未落盘编辑」（管理按钮+纯文本工程名上次只改了内存）+ 清掉 dev01 旧测试容器 muse-deploy-test；交接 §103。
 - **工程切换器与项目工作台移除（用户裁定）**：顶栏工程名改纯文本、P4 工作台整页移除、抽卡页「管理目的」折叠面板承接目的管理（新建/编辑/停用/删除两步确认）；保留启动自动选工程与设置页新建工程；顺带修 Paned position 时序（先设再加子件被重置）与词条列表紧凑单行（用户反馈大屏只看 2 条）；双端+四层文档+HTML 原型+矩阵+README 全同步；验证：真构建 exe 0 错误、门禁五步全过、E2E 六通道全过、PrintWindow 实拍新界面；交接 §102（含「BUILD OK 假象」教训：构建必须 .bat 落盘日志+核对 exe mtime）。
