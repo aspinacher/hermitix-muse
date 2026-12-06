@@ -368,8 +368,16 @@ fn remote_legacy_tags_request_passes_validation_and_reaches_network() {
 fn exit_code_maps_server_failure_to_internal() {
     // 服务端 5xx / -1（信封级未知）→ EXIT_INTERNAL(5)：区别于业务错的 4。
     for code in [500i64, 503, -1] {
-        let error = MuseClientError::Api { code, message: "boom".into(), trace_id: None };
-        assert_eq!(commands::exit_code_of(&error), commands::EXIT_INTERNAL, "code {code} 应映射 5");
+        let error = MuseClientError::Api {
+            code,
+            message: "boom".into(),
+            trace_id: None,
+        };
+        assert_eq!(
+            commands::exit_code_of(&error),
+            commands::EXIT_INTERNAL,
+            "code {code} 应映射 5"
+        );
     }
 }
 
@@ -384,6 +392,10 @@ fn exit_code_maps_json_error_to_internal() {
 #[test]
 fn exit_code_maps_client_side_error_to_business() {
     // 对照：4xx 业务错 → EXIT_BUSINESS(4)，与 5xx 的 5 分开（脚本可按码分流重试策略）。
-    let error = MuseClientError::Api { code: 400, message: "bad request".into(), trace_id: None };
+    let error = MuseClientError::Api {
+        code: 400,
+        message: "bad request".into(),
+        trace_id: None,
+    };
     assert_eq!(commands::exit_code_of(&error), commands::EXIT_BUSINESS);
 }
