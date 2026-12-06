@@ -24,7 +24,7 @@ if ($LASTEXITCODE -ne 0) {
 
     pwsh -File scripts/deploy-test-muse.ps1
 
-流程：探测可达 → ssh mkdir -p /data/muse → scp jar → 远端 bash -s 收 deploy-test-muse.sh（Docker 起服务 → health/接口验证 → JSON 报告）→ 报告落盘 artifacts/reports/。
+流程：探测可达 → ssh mkdir → scp jar → scp 脚本 → 远端 bash 执行（Docker 起服务 → health/接口验证 → JSON 报告）→ 报告落盘 artifacts/reports/。
 "@
     $path = Join-Path $reportDir "remote-deploy-blocked.md"
     $body | Out-File -FilePath $path -Encoding utf8
@@ -40,7 +40,10 @@ if ($LASTEXITCODE -ne 0) { throw "scp 上传失败" }
 
 Write-Host "→ 远端执行部署测试"
 $script = Join-Path $PSScriptRoot "deploy-test-muse.sh"
-$report = Get-Content -Raw $script | & ssh $target "bash -s"
+& scp -q $script ($target + ":/tmp/deploy-test-muse.sh")
+if ($LASTEXITCODE -ne 0) { throw "scp 脚本失败" }
+$report = & ssh $target "bash /tmp/deploy-test-muse.sh"
+# scp 传脚本再远端执行：PowerShell 管道会把 UTF-8 脚本的中文冲掉，bash 收到乱码行会中途静默死
 $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
 $reportPath = Join-Path $reportDir "remote-deploy-test-$stamp.json"
 $report | Out-File -FilePath $reportPath -Encoding utf8

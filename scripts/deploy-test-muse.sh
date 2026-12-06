@@ -8,7 +8,7 @@ MUSE_DIR=/data/muse
 JAR=$MUSE_DIR/hermitix-muse-server.jar
 CONTAINER=muse-deploy-test
 PORT=18765
-TOKEN=muse-dev-token
+TOKEN=muse-deploy-test-token
 IMAGE=""
 
 step() { echo "[$(date +%H:%M:%S)] $*" >&2; }
@@ -26,18 +26,18 @@ if [ -z "$IMAGE" ]; then
     docker pull "$IMAGE" >/dev/null 2>&1 || fail image "拉取镜像失败（检查远端网络出口）；可用镜像：$(docker images --format '{{.Repository}}:{{.Tag}}' | tr '\n' ' ')"
 fi
 step "2/5 使用镜像 $IMAGE"
-docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+docker rm -f $(docker ps -aq --filter name=muse) >/dev/null 2>&1 || true   # 清全部 muse 容器：防 H2 文件锁互斥
 
 step "3/5 启动服务容器"
 RUN_OUT=$(docker run -d --name "$CONTAINER" -p $PORT:$PORT \
-  -e MUSE_PORT=$PORT -e MUSE_API_TOKEN=$TOKEN \
+  -e MUSE_HOST=0.0.0.0 -e MUSE_PORT=$PORT -e MUSE_API_TOKEN=$TOKEN \
   -e MUSE_JDBC_URL="jdbc:h2:file:/data/muse/data/muse;MODE=MySQL;DB_CLOSE_DELAY=-1" \
   -v $MUSE_DIR:/data/muse "$IMAGE" java -jar /data/muse/hermitix-muse-server.jar 2>&1) \
   || fail run "docker run 失败：$RUN_OUT"
 
 step "4/5 等待 health（最多 60s）"
 ready=0
-for _ in $(seq 1 30); do
+for _ in $(seq 1 45); do
   if curl -fsS "http://127.0.0.1:$PORT/health" >/dev/null 2>&1; then ready=1; break; fi
   sleep 2
 done
