@@ -72,11 +72,17 @@
     "verifiedAt": "2026-12-07 round 16"
   },
   "notVerified": [
-    "real MySQL soak (only functional-level verified)",
     "production load (0.3.0 baseline not re-run this cycle)",
     "non-Windows runtime",
     "desktop FileChooser dialog flows (async FileDialog migration pending — §116.2 task book)",
     "W-01~12 manual walkthrough (user-side)",
-    "G6-G9 release gates"
-  ]
+    "G6-G9 release gates",
+    "MySQL long-running soak (migrations V1-V15 functionally verified on MySQL 8.4 in round 43; soak still open)"
+  ],
+  "mysqlMigrationSmoke": {
+    "verifiedAt": "2026-12-07",
+    "scope": "V1 to V15 on real MySQL 8.4 (dev01 temp container, network-mode)",
+    "result": "health UP, bootstrap 12 categories (200 per class), draw OK, muse_setting=36 (V15 combo config removal applied), 0 server ERROR lines",
+    "bugFoundAndFixed": "V15 DROP INDEX bare form rejected by MySQL (error 1064); H2 MySQL-mode tolerates it; fixed to DROP INDEX ... ON muse_draw (both dialects); H2 regression 37 schema tests pass; local dev DB flyway checksum repaired"
+  }
 }
