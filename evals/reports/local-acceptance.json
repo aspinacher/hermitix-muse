@@ -23,14 +23,14 @@
         "oracleVectors": 3
       },
       "museClient": 6,
-      "museCli": 33
+      "museCli": 36
     },
     "desktop": {
       "bin": "hermitix-muse-desktop",
       "run": 8,
       "note": "prefs 2 + parse_import_file 6; excluded from workspace, runs in gate step desktop-test"
     },
-    "source": "cargo test --workspace + cargo test --bin hermitix-muse-desktop (round 18/9 一手实跑)"
+    "source": "cargo test --workspace + cargo test --bin hermitix-muse-desktop (round 28 recount: cli 36 / client 6 / core 30+3+3 = 75 workspace + 8 desktop)"
   },
   "desktop": {
     "cargoCheck": "passed",

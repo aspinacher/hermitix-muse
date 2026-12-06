@@ -10,7 +10,8 @@ use crate::cli::Cli;
 use crate::commands::{self, CommandError};
 use crate::config::MuseConfig;
 use clap::Parser;
-use muse_core::{Bootstrap, Category, Material, Tag};
+use muse_client::MuseClientError;
+use muse_core::{Bootstrap, Category, DrawResponse, Material, Tag};
 use std::collections::HashMap;
 use std::fs;
 
@@ -359,4 +360,30 @@ fn remote_legacy_tags_request_passes_validation_and_reaches_network() {
     assert_eq!(error.exit_code, commands::EXIT_CONNECTION, "标签请求应到达网络层");
     std::env::remove_var("MUSE_CACHE_DIR");
     let _ = fs::remove_dir_all(&dir);
+}
+
+// ---- 退出码映射（OPS-04：0/2/3/4/5；此前 EXIT_INTERNAL 两分支零覆盖） ----
+
+#[test]
+fn exit_code_maps_server_failure_to_internal() {
+    // 服务端 5xx / -1（信封级未知）→ EXIT_INTERNAL(5)：区别于业务错的 4。
+    for code in [500i64, 503, -1] {
+        let error = MuseClientError::Api { code, message: "boom".into(), trace_id: None };
+        assert_eq!(commands::exit_code_of(&error), commands::EXIT_INTERNAL, "code {code} 应映射 5");
+    }
+}
+
+#[test]
+fn exit_code_maps_json_error_to_internal() {
+    // 响应解析失败（信封结构变化/截断）→ EXIT_INTERNAL(5)，不当成业务错。
+    let json_error = serde_json::from_str::<DrawResponse>("not-json").unwrap_err();
+    let error = MuseClientError::Json(json_error);
+    assert_eq!(commands::exit_code_of(&error), commands::EXIT_INTERNAL);
+}
+
+#[test]
+fn exit_code_maps_client_side_error_to_business() {
+    // 对照：4xx 业务错 → EXIT_BUSINESS(4)，与 5xx 的 5 分开（脚本可按码分流重试策略）。
+    let error = MuseClientError::Api { code: 400, message: "bad request".into(), trace_id: None };
+    assert_eq!(commands::exit_code_of(&error), commands::EXIT_BUSINESS);
 }
