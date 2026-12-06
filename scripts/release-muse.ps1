@@ -19,6 +19,8 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+# 本机 git safe.directory：仓库目录属主与当前用户 SID 不一致（dubious ownership）——所有 git 调用必须带（2026-12-07 干跑实测：漏带即整链死于第一步）
+$GitSafe = @('-c', "safe.directory=$root")
 $env:JAVA_HOME = $JavaHome
 $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 $releaseStamp = (Get-Date).ToString('yyyy-MM-dd')
@@ -60,10 +62,10 @@ function Invoke-NativeQuiet {
 # ---- 0. 前置校验：版本格式 / 令牌 / 工作区干净 / 远端 slug ----
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "版本号必须是 x.y.z 形式：$Version" }
 if (-not $DryRun -and [string]::IsNullOrWhiteSpace($Token)) { throw '缺少 Gitee 令牌：请设置环境变量 GITEE_TOKEN 或传 -Token（脚本不落盘凭据）' }
-$gitStatus = & git -C $root status --porcelain
+$gitStatus = & git @GitSafe -C $root status --porcelain
 if ($LASTEXITCODE -ne 0) { throw 'git status 失败' }
 if ($gitStatus) { throw "工作区不干净，发版前须提交全部变更：`n$($gitStatus -join "`n")" }
-$remoteUrl = (& git -C $root remote get-url origin).Trim()
+$remoteUrl = (& git @GitSafe -C $root remote get-url origin).Trim()
 if ($remoteUrl -notmatch 'gitee\.com[:/]([^/]+)/([^/]+?)(?:\.git)?$') { throw "无法从 origin 解析 Gitee 仓库 slug：$remoteUrl" }
 $slug = "{0}/{1}" -f $Matches[1], $Matches[2]
 Write-Step 'precheck' 'passed' "slug=$slug dryRun=$DryRun"
@@ -144,17 +146,17 @@ if ($SkipGates) {
 if ($DryRun) {
     Write-Step 'commit-tag-push' 'skipped' 'DryRun：跳过 commit/tag/push'
 } else {
-    & git -C $root add server/pom.xml contracts/muse-openapi.yaml Cargo.toml Cargo.lock apps/desktop/Cargo.toml apps/desktop/Cargo.lock CHANGELOG.md
+    & git @GitSafe -C $root add server/pom.xml contracts/muse-openapi.yaml Cargo.toml Cargo.lock apps/desktop/Cargo.toml apps/desktop/Cargo.lock CHANGELOG.md
     Assert-LastExit 'git add'
-    & git -C $root commit -m "chore(release): $Version"
+    & git @GitSafe -C $root commit -m "chore(release): $Version"
     Assert-LastExit 'git commit'
-    & git -C $root tag $tag
+    & git @GitSafe -C $root tag $tag
     Assert-LastExit 'git tag'
-    & git -C $root push origin main
+    & git @GitSafe -C $root push origin main
     Assert-LastExit 'git push main'
-    & git -C $root push origin $tag
+    & git @GitSafe -C $root push origin $tag
     Assert-LastExit 'git push tag'
-    $commit = (& git -C $root rev-parse HEAD).Trim()
+    $commit = (& git @GitSafe -C $root rev-parse HEAD).Trim()
     $summary.commit = $commit
     Write-Step 'commit-tag-push' 'passed' "commit=$commit tag=$tag"
 }
