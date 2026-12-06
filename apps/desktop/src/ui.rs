@@ -4,7 +4,7 @@ use gtk::glib;
 use gtk::pango;
 use gtk::prelude::*;
 use muse_client::MuseClient;
-use muse_core::{validate_draw, Bootstrap, Category, DrawGroup, DrawRequest, DrawResponse, Health, HistoryPatch, OutputFormat, PreferenceTagRule};
+use muse_core::{validate_draw, Bootstrap, Category, DrawGroup, DrawRequest, DrawResponse, Health, HistoryPatch, OutputFormat};
 use std::cell::RefCell;
 use std::rc::Rc;
 
