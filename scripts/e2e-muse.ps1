@@ -56,6 +56,21 @@ try {
     if ($bootstrap.data.categories.Count -ne 12) { throw 'Bootstrap expected 12 categories' }
     if ($bootstrap.data.settings.'draw.count.max' -ne 20) { throw 'Bootstrap draw.count.max expected 20' }
     if ($bootstrap.data.settings.'draw.categories.max' -ne 8) { throw 'Bootstrap draw.categories.max expected 8' }
+
+# Protocol-level negatives: unauthenticated 401 / oversize 413 (IFC-01 closed at the integration layer).
+$unauthRejected = $false
+try { Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/muse/bootstrap" -TimeoutSec 5 | Out-Null } catch { $unauthRejected = $true }
+if (-not $unauthRejected) { throw 'Unauthenticated request must be rejected (401)' }
+$bodyLimit = $bootstrap.data.settings.'http.max.request.body'
+$oversizeBody = @{ items = @(@{ category = 'character'; name = 'e2e-oversize'; summary = ('x' * ($bodyLimit + 64)); tags = @() }) } | ConvertTo-Json -Depth 6 -Compress
+$oversizeRejected = $false
+try {
+    Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:$port/api/muse/materials/import" `
+        -Headers @{ Authorization = 'Bearer e2e-token' } -ContentType 'application/json; charset=utf-8' `
+        -Body $oversizeBody -TimeoutSec 25 | Out-Null
+} catch { $oversizeRejected = $true }
+if (-not $oversizeRejected) { throw 'Oversized body (limit ' + $bodyLimit + ') must be rejected (413)' }
+
     if ($bootstrap.data.settings.PSObject.Properties.Name.Count -ne 36) { throw "Bootstrap settings expected 36 keys (V15 下线组合 5 键后：原 41 → 36), got $($bootstrap.data.settings.PSObject.Properties.Name.Count)" }
     $shortBuiltins = @($bootstrap.data.categories | Where-Object { $_.builtinCount -lt 20 })
     if ($shortBuiltins.Count -gt 0) { throw "Categories with fewer than 20 builtin materials: $($shortBuiltins.id -join ',')" }
