@@ -83,6 +83,8 @@
     "verifiedAt": "2026-12-07",
     "scope": "V1 to V15 on real MySQL 8.4 (dev01 temp container, network-mode)",
     "result": "health UP, bootstrap 12 categories (200 per class), draw OK, muse_setting=36 (V15 combo config removal applied), 0 server ERROR lines",
-    "bugFoundAndFixed": "V15 DROP INDEX bare form rejected by MySQL (error 1064); H2 MySQL-mode tolerates it; fixed to DROP INDEX ... ON muse_draw (both dialects); H2 regression 37 schema tests pass; local dev DB flyway checksum repaired"
+    "bugFoundAndFixed": "V15 DROP INDEX bare form rejected by MySQL (error 1064); H2 MySQL-mode tolerates it; fixed to DROP INDEX ... ON muse_draw (both dialects); H2 regression 37 schema tests pass; local dev DB flyway checksum repaired",
+    "functionalWritePaths": "round 46 (2026-12-07): project CRUD 4/4, purpose create+update+draw 3/3, material create+update+disable+enable+delete 5/5, preference create, tag create, import, export, cleanup deletes — all ok, 0 server ERROR",
+    "note": "migrations V1-V15 + read paths (round 43) + write paths (round 46) all verified on real MySQL 8.4; only long-running soak remains open (R1)"
   }
 }
