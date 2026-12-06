@@ -1,5 +1,5 @@
-param(
-    [string]$JavaHome = 'C:\Users\aspinacher\.jdks\jdk-25.0.5+8',
+﻿param(
+    [string]$JavaHome = 'D:\SoftWare\jdk\jdk-25.0.5.1+2',
     [string]$Maven = 'D:\workspace\apache-maven-3.9.9\bin\mvn.cmd'
 )
 Set-StrictMode -Version Latest

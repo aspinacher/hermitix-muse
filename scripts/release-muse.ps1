@@ -7,7 +7,7 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$Version,
     [string]$Token = $env:GITEE_TOKEN,
-    [string]$JavaHome = 'C:\Users\aspinacher\.jdks\jdk-25.0.5+8',
+    [string]$JavaHome = 'D:\SoftWare\jdk\jdk-25.0.5.1+2',
     [string]$Maven = 'D:\workspace\apache-maven-3.9.9\bin\mvn.cmd',
     [string]$ApiBase = 'https://gitee.com/api/v5',
     [switch]$SkipGates,
