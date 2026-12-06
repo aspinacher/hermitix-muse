@@ -527,14 +527,14 @@ components:
               - type: object
                 properties: { data: { type: array, items: { $ref: "#/components/schemas/DrawResponse" } } }
     HistoryItem:
-      description: 单条抽卡历史
+      description: 单条抽卡历史（与 POST /draws 的 DrawResponse 不同：历史条目携带 categories 回声，不含 warnings 与 appliedPreferences）
       content:
         application/json:
           schema:
             allOf:
               - $ref: "#/components/schemas/Envelope"
               - type: object
-                properties: { data: { $ref: "#/components/schemas/DrawResponse" } }
+                properties: { data: { $ref: "#/components/schemas/HistoryItemSchema" } }
     Error:
       description: 请求失败，统一返回 code、message、traceId
       content:
@@ -680,6 +680,25 @@ components:
           items: { $ref: "#/components/schemas/AppliedPreference" }
         prefSnapshot: { type: object, nullable: true, description: 生效偏好快照（即时响应与历史接口均返回），复现以快照为准 }
         createdAt: { type: string, format: date-time }
+    HistoryItemSchema:
+      description: 历史列表/单条条目（服务端 MuseService.historyApi 的 14 键；categories 为抽卡请求回声）
+      type: object
+      required: [id, groups, format, content, seed, algorithm, catalogFingerprint, categories]
+      properties:
+        id: { type: string }
+        categories: { type: array, items: { type: string }, description: 当次抽卡请求的分类回声（DrawResponse 无此键） }
+        groups: { type: array, items: { $ref: "#/components/schemas/DrawGroup" } }
+        format: { type: string, enum: [markdown, json, text] }
+        content: { type: string }
+        seed: { type: integer, format: int64 }
+        favorite: { type: boolean }
+        note: { type: string, nullable: true, maxLength: 500 }
+        algorithm: { type: string }
+        catalogFingerprint: { type: string }
+        purposeId: { type: string, nullable: true, description: 本次抽卡所用目的；legacy 通道为 null }
+        purposeSnapshot: { type: object, nullable: true }
+        prefSnapshot: { type: object, nullable: true, description: 生效偏好快照；复现以快照为准 }
+        createdAt: { type: string, format: date-time, nullable: true }
     ProjectInput:
       type: object
       required: [name]
