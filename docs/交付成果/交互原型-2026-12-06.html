@@ -7,7 +7,7 @@
   --page:#F6F8FD; --panel:#FFFFFF; --sunken:#F0F3FD; --hover:#FAFBFE; --dim:#F4F5F8;
   --border:#E2E7F3; --border-strong:#C9D2E3; --border-subtle:#EDF1F7;
   --text-1:#1F2536; --text-2:#4E5872; --text-3:#5A6480; --text-faint:#9AA3BA;
-  --primary:#4C5FD7; --primary-deep:#3A4BC0; --primary-value:#33409E;
+    var name={p1:"灵感抽卡",p2:"词条管理",p3:"设置"}[id];
   --primary-soft:#EEF1FD; --primary-soft-border:#C9D2F2; --primary-hover-border:#A9B6EA;
   --manager:#0B6464; --manager-soft:#E9F6F6; --manager-soft-border:#BFE6E6;
   --amber:#D97706;
@@ -45,16 +45,6 @@ input,select{font-family:inherit;font-size:12px}
 /* ==== 应用窗口（产品本体） ==== */
 .win{background:var(--panel);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow-lg);overflow:hidden;transition:background .3s}
 .win-titlebar{display:flex;align-items:center;padding:6px 12px;background:var(--sunken);border-bottom:1px solid var(--border-subtle)}
-.win-titlebar .t{flex:1;text-align:center;font-size:11px;color:var(--text-3)}
-.win-dots{display:flex;gap:6px}.win-dots i{width:11px;height:11px;border-radius:50%;background:var(--border-strong)}
-.topbar{display:flex;align-items:center;gap:12px;padding:6px 12px;background:var(--topbar);border-radius:10px;margin:10px}
-.topbar-brand{color:#fff;font-size:13px;font-weight:700}
-.topbar-sp{flex:1}
-.project-pill{display:flex;align-items:center;gap:6px;background:#fff;border:1px solid var(--manager-soft-border);border-radius:999px;padding:4px 12px;font-size:12px;font-weight:700;color:var(--text-1)}
-.project-pill:hover{background:var(--manager-soft)}
-.gear{background:rgba(255,255,255,.18);border-radius:999px;padding:3px 12px;color:#fff;font-size:12px}
-.gear:hover{background:rgba(255,255,255,.3)}
-.tabs{display:flex;gap:6px;padding:0 12px;margin-bottom:10px}
 .tab{display:flex;align-items:center;gap:6px;padding:6px 16px;border-radius:10px;font-size:13px;color:var(--text-2);border:1px solid transparent}
 .tab.on{background:var(--primary-soft);border-color:var(--primary-soft-border);color:var(--primary-value);font-weight:700}
 .tab:not(.on):hover{background:var(--hover)}
@@ -139,8 +129,6 @@ input,select{font-family:inherit;font-size:12px}
       <button class="nav-btn on" data-go="p1">P1 灵感抽卡</button>
       <button class="nav-btn" data-go="p2">P2 词条管理</button>
       <button class="nav-btn" data-go="p3">P3 设置</button>
-      <button class="nav-btn" data-go="p4">P4 项目工作台</button>
-      <button class="nav-btn" data-go="p5">P5 工程切换器</button>
       <div class="theme-toggle"><button id="th-light" class="on">浅色</button><button id="th-dark">深色</button></div>
     </div>
   </div>
@@ -219,21 +207,6 @@ input,select{font-family:inherit;font-size:12px}
         </div>
       </div>
       <!-- P4 -->
-      <div class="screen" id="p4">
-        <div class="card"><div class="card-t">🗂 项目工作台</div>
-          <div style="font-size:12px;color:var(--text-3);margin-bottom:8px">项目是创作工程容器；归档工程名下目的冻结不可抽卡。</div>
-          <div class="p1">
-            <div class="card" style="width:260px"><div class="card-t">全部项目</div>
-              <div class="pop-item on" style="background:var(--primary-soft);color:var(--primary-value);font-weight:700">▣ 长安蒸汽志 · 1 个目的</div>
-              <div class="pop-item">▢ 星海设定集 · 2 个目的</div>
-            </div>
-            <div class="card" style="flex:1"><div class="card-t">工作区 · 长安蒸汽志</div>
-              <table class="tbl"><tr><th>抽卡目的</th><th>词条数</th><th>操作</th></tr><tr><td>冒烟·白名单交叉目的</td><td>18</td><td>编辑 停用 删除</td></tr><tr><td>冒烟·跨分类目的</td><td>18</td><td>编辑 停用 删除</td></tr><tr><td>蒸汽朋克人物原型</td><td>18</td><td>编辑 停用 删除</td></tr></table>
-              <div style="font-size:11px;color:var(--text-3);margin-top:8px">右键工作区空白处：「✚ 新建抽卡目的…」</div>
-            </div>
-          </div>
-        </div>
-      </div>
     </div>
     <div class="statusbar"><span class="dot"></span><span>已连接 hermitix-muse · http://127.0.0.1:18765</span><span style="flex:1"></span><span id="sb-page">灵感抽卡</span><button class="btn-t" style="margin-left:8px">▸ 展开日志（2）</button></div>
   </div>
@@ -243,13 +216,13 @@ input,select{font-family:inherit;font-size:12px}
 <script>(function(){
   var dark=false;
   function $(s){return document.querySelector(s)}
-  function $$(s){return Array.prototype.slice.call(document.querySelectorAll(s))}
+  function $(s){return Array.prototype.slice.call(document.querySelectorAll(s))}
   // 屏幕跳转（原型导航 + 应用内 tabs/gear 共用）
   function go(id,silent){ if(silent!==true && location.hash!=="#"+id){ history.replaceState(null,"","#"+id); }
-    $$(".screen").forEach(function(e){e.classList.toggle("on",e.id===id)});
-    $$(".nav-btn").forEach(function(b){b.classList.toggle("on",b.getAttribute("data-go")===id)});
-    $$(".tab").forEach(function(b){b.classList.toggle("on",b.getAttribute("data-tab")===id)});
-    var name={p1:"灵感抽卡",p2:"词条管理",p3:"设置",p4:"项目工作台",p5:"工程切换"}[id];
+    $(".screen").forEach(function(e){e.classList.toggle("on",e.id===id)});
+    $(".nav-btn").forEach(function(b){b.classList.toggle("on",b.getAttribute("data-go")===id)});
+    $(".tab").forEach(function(b){b.classList.toggle("on",b.getAttribute("data-tab")===id)});
+    var name={p1:"灵感抽卡",p2:"词条管理",p3:"设置"}[id];
     $("#sb-page").textContent=name;
   }
   document.addEventListener("click",function(ev){
@@ -257,9 +230,9 @@ input,select{font-family:inherit;font-size:12px}
     var b=ev.target.closest("[data-tab]"); if(b){go(b.getAttribute("data-tab")); return;}
   });
   // chips 单选/多选
-  $$(".chip").forEach(function(c){
+  $(".chip").forEach(function(c){
     c.addEventListener("click",function(){
-      if(c.hasAttribute("data-purpose")){ $$(".chip[data-purpose]").forEach(function(x){x.classList.remove("on")}); c.classList.add("on"); }
+      if(c.hasAttribute("data-purpose")){ $(".chip[data-purpose]").forEach(function(x){x.classList.remove("on")}); c.classList.add("on"); }
       else { c.classList.toggle("on"); }
     });
   });
@@ -287,28 +260,6 @@ input,select{font-family:inherit;font-size:12px}
   var fb=$("#form-b");
   $("#new-term").addEventListener("click",function(){fb.classList.add("open");$("#form-t").textContent="＋ 新建自定义词条（描述 20～2000 字，标签最多 8 个）"});
   $("#form-cancel").addEventListener("click",function(){fb.classList.remove("open")});
-  // P5 工程切换 Popover
-  var mask=$("#popmask"), pop=$("#pop"), pill=$("#pill");
-  pill.addEventListener("click",function(ev){
-    ev.stopPropagation();
-    var pr=pill.getBoundingClientRect();
-    pop.style.left=(pr.left-180)+"px"; pop.style.top=(pr.bottom+8)+"px";
-    pop.innerHTML = '<div class="pop-item on">● 长安蒸汽志 · 1 目的</div>' + '<div class="pop-item">○ 星海设定集 · 2 目的</div>' + '<div class="pop-sep"></div>' + '<div class="pop-item" data-go="p4">⚙ 项目工作台（管理工程与目的）</div>' + '<div class="pop-item" data-go="p3">⚙ 设置（新建工程）</div>';
-  });
-  mask.addEventListener("click",function(){mask.classList.remove("on")});
-  // P5 模式下预展开 popover
-  $$(".nav-btn").forEach(function(b){
-    if(b.getAttribute("data-go")==="p5") b.addEventListener("click",function(){setTimeout(function(){pill.click()},60)});
-  });
-  // hash 路由（可分享直达：交互原型.html#p2 / #p1&drawn=1）
-  function fromHash(){
-    var h = (location.hash||"").replace("#",""); if(!h) return;
-    var parts = h.split("&"); var scr = parts[0];
-    if(["p1","p2","p3","p4","p5"].indexOf(scr)>=0){ go(scr); if(scr==="p5") setTimeout(function(){pill.click()},120); }
-    if(parts.indexOf("drawn=1")>=0){ $("#res-empty").style.display="none"; $("#res-list").style.display="block"; }
-    if(parts.indexOf("form=1")>=0){ fb.classList.add("open"); }
-  }
-  window.addEventListener("hashchange", fromHash);
-  fromHash();
+fromHash();
 })();</script>
 </body></html>

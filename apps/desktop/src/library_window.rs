@@ -1,6 +1,7 @@
 use crate::run_bg;
 use crate::ui::{append_log, archive_fields, attach_context_menu, category_display, client, set_bar_status, LogLevel, Ui};
 use gtk::prelude::*;
+use gtk::pango;
 use muse_core::{Material, MaterialExport, MaterialImportPayload, MaterialImportResult, MaterialInput, MaterialPage};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -368,16 +369,25 @@ fn render_views(library: &LibraryUi) {
 
 fn render_row(library: &LibraryUi, item: &Material) -> gtk::Frame {
     let frame = gtk::Frame::new(None);
-    let row = gtk::Box::new(gtk::Orientation::Vertical, 4);
-    set_margins(&row, 8);
-    let title = gtk::Label::new(Some(&format!("{} · {}", category_display(&library.root, &item.category), item.name)));
-    title.set_halign(gtk::Align::Start); title.add_css_class("heading");
-    let meta = gtk::Label::new(Some(&item_meta(item)));
-    meta.set_halign(gtk::Align::Start); meta.add_css_class("dim-label");
+    // 紧凑单行（大屏一屏 20 条，2026-12-06 用户反馈「大屏幕词条也只显示 2 条」）：
+    // 名称 + 分类 + 来源 + 状态 + 更新时间 + 摘要（省略）+ 行内操作，全部同行。
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    set_margins(&row, 6);
+    let name = gtk::Label::new(Some(&item.name));
+    name.set_halign(gtk::Align::Start); name.add_css_class("heading");
+    name.set_ellipsize(pango::EllipsizeMode::End); name.set_max_width_chars(24); name.set_width_chars(20);
+    row.append(&name);
+    let category = gtk::Label::new(Some(&category_display(&library.root, &item.category)));
+    category.set_halign(gtk::Align::Start);
+    category.set_ellipsize(pango::EllipsizeMode::End); category.set_max_width_chars(10); category.set_width_chars(8);
+    row.append(&category);
+    row.append(&table_cell(&source_label(&item.source), 70, false));
+    row.append(&table_cell(&status_label(item), 60, false));
+    row.append(&table_cell(&updated_label(item), 140, false));
     let summary = gtk::Label::new(Some(&item.summary));
-    summary.set_halign(gtk::Align::Start); summary.set_wrap(true); summary.set_xalign(0.0);
-    summary.set_max_width_chars(72);
-    row.append(&title); row.append(&meta); row.append(&summary);
+    summary.set_halign(gtk::Align::Start); summary.set_hexpand(true); summary.set_xalign(0.0);
+    summary.set_ellipsize(pango::EllipsizeMode::End); summary.set_max_width_chars(80);
+    row.append(&summary);
     row.append(&row_actions(library, item));
     frame.set_child(Some(&row));
     frame
