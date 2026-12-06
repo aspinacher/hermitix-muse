@@ -934,9 +934,15 @@ mod tests {
     #[test]
     fn parses_export_file_shape_ignoring_unknown_fields() {
         // 本软件导出文件形态 {kind,version,items:[...]}：kind/version 与条目内的 id 均被忽略。
-        let mut entry: serde_json::Value = serde_json::from_str(&item("乙")).expect("测试词条应为合法 JSON");
-        entry.as_object_mut().unwrap().insert("id".to_string(), serde_json::json!("ignored"));
-        let text = serde_json::json!({ "kind": "muse-materials", "version": "1", "items": [entry] }).to_string();
+        let mut entry: serde_json::Value =
+            serde_json::from_str(&item("乙")).expect("测试词条应为合法 JSON");
+        entry
+            .as_object_mut()
+            .unwrap()
+            .insert("id".to_string(), serde_json::json!("ignored"));
+        let text =
+            serde_json::json!({ "kind": "muse-materials", "version": "1", "items": [entry] })
+                .to_string();
         let payload = parse_import_file(&text).expect("导出文件形态应可解析");
         assert_eq!(payload.items.len(), 1);
         assert_eq!(payload.items[0].name, "乙");
@@ -945,13 +951,19 @@ mod tests {
     #[test]
     fn rejects_invalid_json() {
         let error = parse_import_file("{ not json").expect_err("坏 JSON 必须报错");
-        assert!(error.contains("文件不是有效 JSON"), "错误文案应指明 JSON 无效：{error}");
+        assert!(
+            error.contains("文件不是有效 JSON"),
+            "错误文案应指明 JSON 无效：{error}"
+        );
     }
 
     #[test]
     fn rejects_missing_items() {
         let error = parse_import_file("{\"kind\":\"x\"}").expect_err("缺 items 必须报错");
-        assert!(error.contains("缺少 items"), "错误文案应指明缺 items：{error}");
+        assert!(
+            error.contains("缺少 items"),
+            "错误文案应指明缺 items：{error}"
+        );
     }
 
     #[test]
@@ -959,7 +971,10 @@ mod tests {
         // items 内字段类型错误（summary 是数字）→ serde 解析失败。
         let text = "{\"items\":[{\"category\":\"character\",\"name\":\"丙\",\"summary\":123,\"tags\":[]}]}";
         let error = parse_import_file(text).expect_err("字段类型错误必须报错");
-        assert!(error.contains("词条数据无法解析"), "错误文案应指明数据不可解析：{error}");
+        assert!(
+            error.contains("词条数据无法解析"),
+            "错误文案应指明数据不可解析：{error}"
+        );
     }
 
     #[test]
