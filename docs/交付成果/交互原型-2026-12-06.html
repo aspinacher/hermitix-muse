@@ -108,7 +108,6 @@ input,select{font-family:inherit;font-size:12px}
 .statusbar .dot{width:7px;height:7px;border-radius:50%;background:var(--manager)}
 .kv{display:flex;justify-content:space-between;padding:4px 0;font-size:12px;border-bottom:1px solid var(--border-subtle)}
 .kv span:last-child{font-weight:700;color:var(--primary-value)}
-/* ==== P5 Popover ==== */
 .pop-mask{position:fixed;inset:0;display:none;z-index:50}
 .pop-mask.on{display:block}
 .pop{position:absolute;background:var(--panel);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow-lg);width:280px;padding:8px;animation:pop .18s ease}
@@ -124,7 +123,7 @@ input,select{font-family:inherit;font-size:12px}
 <body><div class="proto">
   <div class="proto-bar">
     <span class="proto-title">Hermitix Muse · 交互原型</span>
-    <span class="proto-sub">按《原型设计-2026-12-05》P1~P5 + 《视觉规范-2026-12-06》还原 · 数据取自部署服务真值</span>
+    <span class="proto-sub">按《原型设计-2026-12-05》P1~P3 + 《视觉规范-2026-12-06》还原 · 数据取自部署服务真值</span>
     <div class="proto-nav">
       <button class="nav-btn on" data-go="p1">P1 灵感抽卡</button>
       <button class="nav-btn" data-go="p2">P2 词条管理</button>
@@ -136,7 +135,7 @@ input,select{font-family:inherit;font-size:12px}
     <div class="win-titlebar"><div class="win-dots"><i></i><i></i><i></i></div><div class="t">Hermitix Muse</div><div style="width:48px"></div></div>
     <div class="topbar">
       <span class="topbar-brand">Hermitix Muse · 灵感抽卡</span><span class="topbar-sp"></span>
-      <button class="project-pill" id="pill">长安蒸汽志 ▾</button>
+      <span class="project-pill" style="cursor:default" title="当前创作工程：启动时自动选中首个未归档工程；新建见「设置」页">长安蒸汽志 · 1 目的</span>
       <button class="gear" data-go="p3">⚙ 设置</button>
     </div>
     <div class="tabs">
@@ -147,7 +146,8 @@ input,select{font-family:inherit;font-size:12px}
       <!-- P1 -->
       <div class="screen on" id="p1"><div class="p1">
         <div class="col-cfg">
-          <div class="card"><div class="card-t">抽卡目的</div><button class="chip purpose" data-purpose="冒烟·白名单交叉目的">冒烟·白名单交叉目的</button><button class="chip purpose" data-purpose="冒烟·跨分类目的">冒烟·跨分类目的</button><button class="chip purpose on" data-purpose="蒸汽朋克人物原型">蒸汽朋克人物原型</button></div>
+          <div class="card"><div class="card-t">抽卡目的</div>
+  <button class="chip" style="margin-left:auto;font-size:11px" onclick="this.textContent=this.textContent.indexOf('收起')>=0?'管理目的 ▾':'收起管理 ▴'">管理目的 ▾</button><button class="chip purpose" data-purpose="冒烟·白名单交叉目的">冒烟·白名单交叉目的</button><button class="chip purpose" data-purpose="冒烟·跨分类目的">冒烟·跨分类目的</button><button class="chip purpose on" data-purpose="蒸汽朋克人物原型">蒸汽朋克人物原型</button></div>
           <div class="card"><div class="card-t">抽卡参数 · 词条与格式</div>
             <span class="cfg-label">输出词条 · 素材分类（每类各抽一张）</span>
             <div class="chips"><button class="chip on" data-cat="虚构人物">🧑虚构人物</button><button class="chip on" data-cat="历史名人">📜历史名人</button><button class="chip on" data-cat="武器">⚔️武器</button><button class="chip on" data-cat="道具">🎒道具</button><button class="chip on" data-cat="植物">🌿植物</button><button class="chip on" data-cat="动物">🐾动物</button><button class="chip on" data-cat="服装">👘服装</button><button class="chip on" data-cat="旅游景点">🏞️旅游景点</button><button class="chip on" data-cat="名胜古迹">🏛️名胜古迹</button><button class="chip on" data-cat="虚构世界">🌍虚构世界</button><button class="chip on" data-cat="势力组织">🏴势力组织</button><button class="chip on" data-cat="情节事件">⚡情节事件</button></div>
