@@ -1256,7 +1256,8 @@ pub(crate) fn install_css(dark: bool) {
             }
             provider
         });
-        provider.load_from_data(if dark { DARK_APP_CSS } else { APP_CSS });
+        // load_from_data 自 GTK4 4.12 起弃用 → load_from_string（纯 CSS 文本无内嵌 NUL，语义等价；主题热替换路径不变）
+        provider.load_from_string(if dark { DARK_APP_CSS } else { APP_CSS });
     });
 }
 
