@@ -1,4 +1,4 @@
-//! 组合通道（S6）接线测试：命令编排互斥校验 / 离线快照定位 / 错误退出码与渲染 parity。
+﻿//! CLI 命令编排测试：参数互斥校验 / 离线快照定位 / 错误退出码与渲染 parity。
 //!
 //! 环境纪律与 cache.rs 测试相同：MUSE_CACHE_DIR 是进程级共享环境变量，cargo test 多线程并行
 //! 时会互相清目录，故全部经 cache::tests 的 ENV_LOCK 串行化。
@@ -121,14 +121,14 @@ fn run_offline_draw(argv: &[&str]) -> Result<i32, CommandError> {
 }
 
 
-// ---- 组合通道互斥四句（镜像服务端 MuseService.draw 400 文案，exit 2 用法错） ----
+// ---- 互斥四句（镜像服务端 MuseService.draw 400 文案，exit 2 用法错） ----
 
-// ---- 离线组合抽卡主路径 ----
+// ---- 离线抽卡主路径 ----
 
-// ---- 渲染 parity（离线组合 + 远程组合） ----
+// ---- 渲染 parity（离线 + 远程） ----
 
 // ---- 标签筛选通道（S7）：legacy 分类通道 --tags，镜像服务端 V11（MuseService.resolveTagFilterGroups/
-//      applyTagFilter）语义；与目的/组合互斥由本地前置校验拒收（exit 2），缓存口径 vs 数据事实分岔 ----
+//      applyTagFilter）语义；与目的互斥由本地前置校验拒收（exit 2），缓存口径 vs 数据事实分岔 ----
 
 #[test]
 fn legacy_tags_reject_purpose_channel() {
@@ -325,7 +325,7 @@ fn offline_legacy_tags_requires_tags_snapshot() {
         HashMap::from([("plant".to_string(), vec![material("mp1", &["标签"])])]),
         vec![tag("标签")],
     );
-    // 抹掉 tags 键，模拟旧缓存（未跑过 S6 起的 --with-pools）
+    // 抹掉 tags 键，模拟旧缓存（未跑过 --with-pools）
     let path = dir.join("bootstrap.json");
     let mut payload: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
@@ -342,7 +342,7 @@ fn offline_legacy_tags_requires_tags_snapshot() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// 标签与组合/目的的互斥已在离线用例覆盖；远程通道只需证明合法 --tags 请求不被本地校验误杀
+/// 标签与目的的互斥已在离线用例覆盖；远程通道只需证明合法 --tags 请求不被本地校验误杀
 /// （必然到达网络层 ⇒ 指向不可用端口即连接失败 exit 3）。
 #[test]
 fn remote_legacy_tags_request_passes_validation_and_reaches_network() {

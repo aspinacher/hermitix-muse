@@ -126,7 +126,7 @@ class MuseServiceTest {
         assertEquals(4, names.get("character").size());
         assertEquals(4, names.get("weapon").size());
         assertEquals(4, names.get("world").size());
-        assertTrue(result.content().contains("# 灵感组合 1"));
+        assertTrue(result.content().contains("# 第 1 组"));
         assertTrue(result.content().contains("虚构人物"));
         assertEquals("markdown", result.format());
         assertNotNull(result.id());
@@ -149,7 +149,7 @@ class MuseServiceTest {
         assertEquals(2, root.get("groups").size());
         assertEquals(json.id(), root.get("drawId").asText());
         MuseDrawResult text = service.draw(new MuseDrawRequest(List.of("animal"), null, 1, "text", false, null, null, null, null), "u1");
-        assertTrue(text.content().contains("灵感组合 1"));
+        assertTrue(text.content().contains("第 1 组"));
         assertFalse(text.content().contains("{"));
     }
 
@@ -179,7 +179,7 @@ class MuseServiceTest {
         List<Map<String, Object>> u2 = service.history("u2", 20);
         assertEquals(1, u1.size());
         assertEquals(mine.id(), u1.get(0).get("id"));
-        assertTrue(String.valueOf(u1.get(0).get("content")).contains("灵感组合"));
+        assertTrue(String.valueOf(u1.get(0).get("content")).contains("第 1 组"));
         assertEquals(1, u2.size());
         assertNotEquals(mine.id(), u2.get(0).get("id"));
     }

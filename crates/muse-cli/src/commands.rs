@@ -1,4 +1,4 @@
-//! 命令实现：health / bootstrap / categories / draw / draws / materials / favorites / refresh / config。
+﻿//! 命令实现：health / bootstrap / categories / draw / draws / materials / favorites / refresh / config。
 //! 退出码契约（docs/三端使用方式设计.md §5.3）：0 成功、2 用法/本地错误、3 连接失败、
 //! 4 服务端业务拒绝（4xx 类信封）、5 服务端内部错误（5xx 类信封/解析失败）。
 
@@ -267,7 +267,7 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
         }
         Command::Draw(args) => {
             let resolved = resolved(&cli, &config);
-            // 离线：整缓存一次读入（bootstrap 数据 + 池/偏好/目的/组合/标签五类快照），
+            // 离线：整缓存一次读入（bootstrap 数据 + 池/偏好/目的/标签四类快照），
             // 不建客户端、不需要 server/token
             let cache = if cli.offline {
                 Some(BootstrapCache::load().ok_or_else(|| {
@@ -305,7 +305,6 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
             validate_draw_params(&categories, purpose.as_deref(), count, &bootstrap, &tags)?;
             let format = resolve_draw_format(args, &resolved, cli.offline)?;
             // 偏好 ID（远程与离线共用同一清洗口径；缺省 None = 服务端/离线默认装载；
-            // 组合通道已被前置校验拒收，此处恒为 None）。
             let preference_ids = resolve_preference_ids(args)?;
 
             if cli.offline {
@@ -448,8 +447,8 @@ fn sync_purposes(client: &MuseClient) -> Result<Vec<Purpose>, CommandError> {
 }
 
 
-/// 标签快照同步（bootstrap --with-pools，S6）：结构化标签字典全量（含 MERGED/DISABLED 行）；
-/// 组合槽位 tagFilter 按标签 ID 匹配，池快照词条只有名称串，故须名称 → ID 映射索引。
+/// 标签快照同步（bootstrap --with-pools）：结构化标签字典全量（含 MERGED/DISABLED 行）；
+/// 标签筛选（--tags）按标签 ID 匹配，池快照词条只有名称串，故须名称 → ID 映射索引。
 fn sync_tags(client: &MuseClient) -> Result<Vec<Tag>, CommandError> {
     client.tags().map_err(api_error)
 }

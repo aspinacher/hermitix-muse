@@ -616,7 +616,6 @@ components:
         habits: { type: string, nullable: true, description: 档案五：虚构类=习惯偏好，真实类=时节习性 }
         relations: { type: string, nullable: true, description: 档案六：虚构类=人际关系，真实类=文化关联 }
         currentStatus: { type: string, nullable: true, description: 档案七·当前状态：虚构类=人物处境/事态进展，真实类=现状；未提供时为空，界面显示"未提供"；性别/生辰八字/星座/爱好/武力值/身高/体型/三围等未提供字段不得写入 }
-        slotName: { type: string, nullable: true, description: 组合通道（V13/P2）响应装饰：该词条所属组合槽位名；仅组合抽卡结果填充，其他通道为 null }
         status: { type: string, enum: [ENABLED, DISABLED], description: 词条状态（V12）：ENABLED=可参与抽卡池，DISABLED=停用（装载过滤，内容仍可查看/管理）；新建默认 ENABLED }
         tags: { type: array, items: { type: string } }
     MaterialPage:
@@ -632,10 +631,6 @@ components:
       required: [count]
       description: categories 与 purposeId 二选一；同时提供返回 400。tags 仅可用于 categories 通道（与 purposeId 同时提供返回 400）
       properties:
-          type: string
-          nullable: true
-          format: uuid
-          description: 组合通道（V13/P2）：提供后按组合槽位抽取（entryIds/categoryId/tagFilter 定池），一次返回一组组合卡（groups 单组，items 按槽位序展开并带 slotName）；count 固定为 1（其他值 400）；组合须 ENABLED 且属于当前用户；槽位池不足 400 并指明槽名；暂不接入偏好链与联网补全
         purposeId: { type: string, nullable: true, description: 抽卡目的 ID；提供后从该目的的词条组合抽取，分类由组合推导 }
         categories:
           type: array
@@ -675,7 +670,7 @@ components:
         seed: { type: integer, format: int64 }
         favorite: { type: boolean, default: false }
         note: { type: string, nullable: true, maxLength: 500 }
-        algorithm: { type: string, example: java-random-v1, description: java-random-v1=legacy 均匀；java-random-w1=偏好加权；java-random-c1=组合通道（槽位子种子派生） }
+        algorithm: { type: string, example: java-random-v1, description: java-random-v1=legacy 均匀；java-random-w1=偏好加权 }
         catalogFingerprint: { type: string, pattern: "^[0-9a-f]{64}$", description: 所选分类完整素材池的 SHA-256 指纹 }
         purposeId: { type: string, nullable: true, description: 本次抽卡所用目的；legacy 通道为 null }
         purposeSnapshot: { type: object, nullable: true, description: 目的与词条组合快照，用于历史复现解读 }

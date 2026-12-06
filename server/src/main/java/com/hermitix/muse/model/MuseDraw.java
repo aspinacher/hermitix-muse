@@ -17,7 +17,6 @@ public final class MuseDraw {
     private String purposeId;
     private String purposeSnapshotJson;
     private String prefSnapshotJson;
-    /** 组合通道（V13/P2）：组合 ID 与快照（NULL=legacy 通道）；V13 预加列，P2 起写入。 */
     private LocalDateTime createdAt;
     public String getId() { return id; }
     public void setId(String value) { id = value; }

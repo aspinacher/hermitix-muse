@@ -1,4 +1,4 @@
-use serde::{Deserialize, Serialize};
+﻿use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::collections::HashSet;
 
@@ -646,7 +646,7 @@ pub fn render(
         OutputFormat::Markdown => {
             let mut out = String::new();
             for group in groups {
-                out.push_str(&format!("# 灵感组合 {}\n\n", group.index));
+                out.push_str(&format!("# 第 {} 组\n\n", group.index));
                 for item in &group.items {
                     out.push_str(&format!(
                         "## {}\n**{}**\n\n{}\n\n",
@@ -668,7 +668,7 @@ pub fn render(
         OutputFormat::Text => {
             let mut out = String::new();
             for group in groups {
-                out.push_str(&format!("灵感组合 {}\n", group.index));
+                out.push_str(&format!("第 {} 组\n", group.index));
                 for item in &group.items {
                     out.push_str(&format!(
                         "[{}] {}\n{}\n",

@@ -1,4 +1,4 @@
-use crate::run_bg;
+﻿use crate::run_bg;
 use gtk::gdk;
 use gtk::glib;
 use gtk::pango;
@@ -38,7 +38,7 @@ window { background-color: #F6F8FD; }
 .project-switch-popover separator { margin: 2px 0; }
 
 /* 侧边框（0.4.0 IA 简化）：上区「抽卡目的」列表（当前工程语境，点选即抽卡目的）；
-   下区单一功能导航（抽卡靛蓝 / 组合紫 / 工作台琥珀 / 词条青绿）——设置走顶栏，不重复挂侧栏。 */
+   下区单一功能导航（抽卡靛蓝 / 工作台琥珀 / 词条青绿）——设置走顶栏，不重复挂侧栏。 */
 .sidebar { background: transparent; }
 /* 当前工程行形态由 .topbar-project 提供（已随项目面板迁至顶栏右上角）；此处仅保留类名兜底。 */
 .sidebar-current { background: transparent; border: none; padding: 0; }
@@ -86,14 +86,6 @@ window { background-color: #F6F8FD; }
 .project-context-value { font-size: 12px; font-weight: 700; color: #33409E; }
 /* 抽卡目的子面板（0.4.0 布局原则「先项目才有目的」）：从属于项目行的二级容器，靛蓝左边框强调层级。 */
 .purpose-subpanel { background: #F6F8FD; border: 1px solid #E2E7F3; border-left: 3px solid #33409E; border-radius: 10px; padding: 10px 12px; }
-/* 组合一级页（P4/V13）：整卡可选中（互斥组），停用组合虚线置灰不可抽卡。 */
-/* 组合抽卡通道横幅：通道激活时置顶提示「分类/目的暂不参与」，一键退出。 */
-/* 组合卡内槽位分区：每槽一个小节头（槽位徽章 + 张数），其下逐词条渲染。 */
-.slot-badge { background: #7C5CD6; color: #ffffff; border-radius: 999px; padding: 2px 10px; font-size: 11px; font-weight: 700; }
-.slot-head { font-size: 11px; font-weight: 700; color: #5B3FA8; }
-/* 删除类操作：红边按钮，用于组合删除的第二步确认态。 */
-.btn-danger { background: #ffffff; color: #B42318; border: 1px solid #F3C2C2; border-radius: 10px; padding: 6px 12px; font-weight: 600; }
-.btn-danger:hover { background: #FEF3F2; border-color: #B42318; }
 .project-badge { font-size: 10px; font-weight: 700; color: #0B6464; background: #E6F4F1; border-radius: 999px; padding: 2px 8px; }
 .project-badge.badge-archived { color: #6B7280; background: #E5E7EB; }
 
@@ -108,7 +100,7 @@ window { background-color: #F6F8FD; }
 .tool-btn:hover { background: #F0F3FD; border-color: #A9B6EA; }
 .tool-btn:disabled { color: #9AA3BA; background: #F6F8FD; }
 
-/* 结果区：组合卡片为页面视觉主体（白卡 + 细边，从浅蓝背景上浮起）。 */
+/* 结果区：结果卡为页面视觉主体（白卡 + 细边，从浅蓝背景上浮起）。 */
 .group-card { background: #ffffff; border: 1px solid #E2E7F3; border-radius: 14px; }
 .group-badge { background: #4C5FD7; color: #ffffff; border-radius: 999px; padding: 3px 12px; font-size: 12px; font-weight: 700; }
 .group-glance { font-size: 12px; color: #4E5872; }
@@ -227,7 +219,7 @@ window { background-color: #12151C; }
 .project-switch-popover separator { margin: 2px 0; }
 
 /* 侧边框（0.4.0 IA 简化）：上区「抽卡目的」列表（当前工程语境，点选即抽卡目的）；
-   下区单一功能导航（抽卡靛蓝 / 组合紫 / 工作台琥珀 / 词条青绿）——设置走顶栏，不重复挂侧栏。 */
+   下区单一功能导航（抽卡靛蓝 / 工作台琥珀 / 词条青绿）——设置走顶栏，不重复挂侧栏。 */
 .sidebar { background: transparent; }
 /* 当前工程行形态由 .topbar-project 提供（已随项目面板迁至顶栏右上角）；此处仅保留类名兜底。 */
 .sidebar-current { background: transparent; border: none; padding: 0; }
@@ -275,14 +267,6 @@ window { background-color: #12151C; }
 .project-context-value { font-size: 12px; font-weight: 700; color: #A9B6FF; }
 /* 抽卡目的子面板（0.4.0 布局原则「先项目才有目的」）：从属于项目行的二级容器，靛蓝左边框强调层级。 */
 .purpose-subpanel { background: #12151C; border: 1px solid #2E3646; border-left: 3px solid #A9B6FF; border-radius: 10px; padding: 10px 12px; }
-/* 组合一级页（P4/V13）：整卡可选中（互斥组），停用组合虚线置灰不可抽卡。 */
-/* 组合抽卡通道横幅：通道激活时置顶提示「分类/目的暂不参与」，一键退出。 */
-/* 组合卡内槽位分区：每槽一个小节头（槽位徽章 + 张数），其下逐词条渲染。 */
-.slot-badge { background: #9B7BF0; color: #12151C; border-radius: 999px; padding: 2px 10px; font-size: 11px; font-weight: 700; }
-.slot-head { font-size: 11px; font-weight: 700; color: #B79BFA; }
-/* 删除类操作：红边按钮，用于组合删除的第二步确认态。 */
-.btn-danger { background: #1B1F2A; color: #F08A80; border: 1px solid #5A2A2A; border-radius: 10px; padding: 6px 12px; font-weight: 600; }
-.btn-danger:hover { background: #2E1B1B; border-color: #F08A80; }
 .project-badge { font-size: 10px; font-weight: 700; color: #4FBDBD; background: #152826; border-radius: 999px; padding: 2px 8px; }
 .project-badge.badge-archived { color: #8A93A6; background: #2E3646; }
 
@@ -297,7 +281,7 @@ window { background-color: #12151C; }
 .tool-btn:hover { background: #232936; border-color: #5566B8; }
 .tool-btn:disabled { color: #646E80; background: #12151C; }
 
-/* 结果区：组合卡片为页面视觉主体（白卡 + 细边，从浅蓝背景上浮起）。 */
+/* 结果区：结果卡为页面视觉主体（白卡 + 细边，从浅蓝背景上浮起）。 */
 .group-card { background: #1B1F2A; border: 1px solid #2E3646; border-radius: 14px; }
 .group-badge { background: #7C8CF0; color: #12151C; border-radius: 999px; padding: 3px 12px; font-size: 12px; font-weight: 700; }
 .group-glance { font-size: 12px; color: #A6AEC0; }
@@ -600,9 +584,6 @@ pub(crate) struct Ui {
     pub(crate) purpose_save_btn: gtk::Button,
     /// 工作区目的删除两步确认（P1 验收③）：Some((id, 按钮)) = 已进入确认态，持按钮引用以便复位文案；列表重建即解除。
     pub(crate) purpose_delete_armed: Rc<RefCell<Option<(String, gtk::Button)>>>,
-    /// 组合一级页（V13/P4）：组合是多槽位抽卡配方，CRUD 与组合抽卡入口成页管理。
-    /// 槽位编辑器：动态行容器 + 行句柄（新建/重填时整体重建）；分类下拉模型来自服务端分类目录。
-    /// 作用于选中组合卡的操作：抽卡入口 / 停用启用 / 删除（两步确认）。
     /// 底部状态栏：左侧常驻摘要（连接态/当前页/最近操作），右侧日志折叠小按钮。
     pub(crate) bar_status: gtk::Label,
     pub(crate) log_toggle: gtk::Button,
@@ -651,7 +632,7 @@ pub fn build(app: &gtk::Application) {
     let connect = gtk::Button::with_label("连接服务"); connect.add_css_class("btn-soft");
 
     // 页面导航（0.4.0 去侧栏）：只有两个主入口——灵感抽卡（主流程）与词条管理（数据维护），
-    // 收成顶栏下方一行页签；组合与项目工作台按用户要求移出菜单（项目/目的管理走顶栏工程
+    // 收成顶栏下方一行页签；项目工作台按用户要求移出菜单（项目/目的管理走顶栏工程
     // 切换 Popover 内的「⚙ 项目工作台」上下文入口，不再占导航位）。
     let page_tabs = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     page_tabs.add_css_class("page-tabs");
@@ -665,7 +646,7 @@ pub fn build(app: &gtk::Application) {
     let sidebar_current = gtk::MenuButton::new();
     sidebar_current.add_css_class("sidebar-current");
     sidebar_current.add_css_class("topbar-project");
-    sidebar_current.set_tooltip_text(Some("切换创作工程：点击展开工程列表（抽卡、组合、词条均作用于当前工程）"));
+    sidebar_current.set_tooltip_text(Some("切换创作工程：点击展开工程列表（抽卡、词条均作用于当前工程）"));
     let switch_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
     switch_box.add_css_class("project-switch-popover");
     switch_box.set_width_request(268);
@@ -811,7 +792,6 @@ pub fn build(app: &gtk::Application) {
     let purpose_groups = gtk::Box::new(gtk::Orientation::Vertical, 6);
     purpose_section.append(&purpose_section_head); purpose_section.append(&purpose_groups);
 
-    // 组合抽卡通道横幅（P4）：从组合页「用此组合抽卡」激活；激活时分类/目的暂不参与，一键退出。
     config_body.append(&purpose_section);
 
     // 分组卡 B「词条偏好」（V9）：服务端偏好的列表与启用开关；「＋ 偏好」展开页内表单（无弹窗）。
@@ -962,7 +942,7 @@ pub fn build(app: &gtk::Application) {
     let copy = gtk::Button::with_label("📋 复制");
     copy.set_tooltip_text(Some("复制「格式化输出」页的当前文本"));
     let copy_all = gtk::Button::with_label("⧉ 复制全部卡片");
-    copy_all.set_tooltip_text(Some("复制当前全部组合卡片内容（含档案与当前状态）"));
+    copy_all.set_tooltip_text(Some("复制当前全部结果卡片内容（含档案与当前状态）"));
     let export = gtk::Button::with_label("💾 导出");
     export.set_tooltip_text(Some("把当前格式化输出保存为文件"));
     for button in [&favorite, &history, &copy, &copy_all, &export] {
@@ -1051,7 +1031,6 @@ pub fn build(app: &gtk::Application) {
     projects_slot.set_hexpand(true); projects_slot.set_vexpand(true);
     stack.add_named(&projects_slot, Some("projects"));
 
-    // 组合一级页占位（V13/P4）：组合槽位配方管理 + 组合抽卡入口；惰性装配。
 
     // 设置页占位（0.4.0 IA）：服务连接 + 新建工程（应用级配置）；首次进入时惰性装配。
     let settings_slot = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -1340,7 +1319,7 @@ fn page_tab_item(icon: &str, title: &str) -> gtk::Button {
 fn set_tab_active(tab: &gtk::Button, active: bool) {
     if active { tab.add_css_class("page-tab--active"); } else { tab.remove_css_class("page-tab--active"); }
 }
-/// 页面切换：页签激活态跟随；词条管理页 / 项目页 / 组合页首次进入时惰性构建，每次进入刷新数据。
+/// 页面切换：页签激活态跟随；词条管理页 / 项目页首次进入时惰性构建，每次进入刷新数据。
 pub(crate) fn show_page(ui: &Ui, name: &str) {
     ui.stack.set_visible_child_name(name);
     set_tab_active(&ui.tab_draw, name == "draw");
@@ -1382,7 +1361,7 @@ pub(crate) fn show_page(ui: &Ui, name: &str) {
 /// ② 抽卡默认值（轮数/格式/布局，写入本机配置，下次启动回填抽卡页）；
 /// ③ 新建工程（创建即设为当前工程）；
 /// ④ 服务端业务配置（bootstrap settings 只读一览，调整以数据库为准）。
-/// 首次进入时惰性装配（与项目/组合页同款）。
+/// 首次进入时惰性装配（与项目页同款）。
 fn build_settings_page(ui: &Rc<Ui>) {
     let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -2610,7 +2589,6 @@ fn toggle_project_status_page(ui: &Rc<Ui>) {
     });
 }
 
-// ===== 组合一级页（V13/P4）：组合是多槽位抽卡配方；CRUD + 组合抽卡入口 + 按槽分区渲染 =====
 
 
 
@@ -3298,7 +3276,7 @@ fn apply_card_layout(ui: &Ui) {
         _ => ui.card_area.append(&ui.cards),
     }
 }
-/// 组合卡（单列/网格共用）：外层 CSS 卡片 + 内层留白；头部「组合 N」徽章、分类速览与本卡复制按钮；
+/// 结果卡（单列/网格共用）：外层 CSS 卡片 + 内层留白；头部「第 N 组」徽章、分类速览与本卡复制按钮；
 /// grid=true 时限制宽度以对齐网格列。
 fn render_group_card(ui: &Ui, group: &DrawGroup, grid: bool) -> gtk::Box {
     let card = gtk::Box::new(gtk::Orientation::Vertical, 10);
@@ -3308,7 +3286,7 @@ fn render_group_card(ui: &Ui, group: &DrawGroup, grid: bool) -> gtk::Box {
     body.set_margin_top(12); body.set_margin_bottom(12);
     body.set_margin_start(14); body.set_margin_end(14);
     let head = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-    let badge = gtk::Label::new(Some(&format!("组合 {}", group.index)));
+    let badge = gtk::Label::new(Some(&format!("第 {} 组", group.index)));
     badge.add_css_class("group-badge"); badge.set_valign(gtk::Align::Center);
     let glance = gtk::Label::new(Some(&group.items.iter()
         .map(|item| format!("{} {}", category_icon(ui, &item.category), category_display(ui, &item.category)))
@@ -3350,11 +3328,11 @@ fn render_group_card(ui: &Ui, group: &DrawGroup, grid: bool) -> gtk::Box {
     card.append(&body);
     card
 }
-/// 紧凑列表行：一行速览（组合徽章 + 分类组合 + 首个素材名 + 摘要截断），完整信息在 tooltip 与复制文本中。
+/// 紧凑列表行：一行速览（组徽章 + 分类组合 + 首个素材名 + 摘要截断），完整信息在 tooltip 与复制文本中。
 fn render_compact_row(ui: &Ui, group: &DrawGroup) -> gtk::Box {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     row.add_css_class("compact-row");
-    let badge = gtk::Label::new(Some(&format!("组合 {}", group.index)));
+    let badge = gtk::Label::new(Some(&format!("第 {} 组", group.index)));
     badge.add_css_class("group-badge"); badge.set_valign(gtk::Align::Center);
     let categories = group.items.iter()
         .map(|item| category_display(ui, &item.category)).collect::<Vec<_>>().join(" + ");
@@ -3394,7 +3372,7 @@ fn item_text(ui: &Ui, item: &muse_core::Material) -> String {
     text
 }
 fn group_text(ui: &Ui, group: &DrawGroup) -> String {
-    let mut text = format!("灵感组合 {}", group.index);
+    let mut text = format!("第 {} 组", group.index);
     for item in &group.items { text.push('\n'); text.push_str(&item_text(ui, item)); }
     text
 }

@@ -1,5 +1,5 @@
-//! bootstrap 本地缓存：~/.muse/cache/bootstrap.json（分类目录 + 业务设置 + 可选启用池快照 +
-//! 可选偏好快照 + 可选目的快照 + 可选组合快照 + 可选标签快照）。
+﻿//! bootstrap 本地缓存：~/.muse/cache/bootstrap.json（分类目录 + 业务设置 + 可选启用池快照 +
+//! 可选偏好快照 + 可选目的快照 + 可选标签快照）。
 //! categories/draw 读缓存（缺失自动拉取）；bootstrap 命令强制刷新。
 //! 池快照（`bootstrap --with-pools`）：按分类分页拉取启用词条，供 `draw --offline` 本地抽卡。
 //! 偏好快照（`bootstrap --with-pools` 同拉）：全量偏好列表（含目的桶），供离线偏好链按目的 scope 装载。
@@ -41,8 +41,7 @@ pub struct PurposesSnapshot {
     pub purposes: Vec<Purpose>,
 }
 
-/// 组合快照（S6）：组合定义 + 槽位配方（含 categoryId/tagFilter/entryIds/count，API 顺序 = slot_index）；
-/// 标签快照（S6）：结构化标签字典（含 MERGED/DISABLED 行）；组合槽位 tagFilter 的
+/// 标签快照：结构化标签字典（含 MERGED/DISABLED 行）；标签筛选（--tags）的
 /// include/exclude 存的是标签 **ID**，而池快照词条的 tags 是**名称**串，故离线侧
 /// 以此构建名称 → ID 索引（`muse_core::offline::tags::TagIndex`）。
 #[derive(Debug, Clone)]
@@ -218,7 +217,7 @@ pub(crate) mod tests {
     /// 本锁令其串行（ poisoned 亦继续，避免一测试 panic 连锁另一测试挂起）。
     static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-    /// 跨模块（src/tests.rs 组合通道用例）共用的环境变量串行化入口。
+    /// 跨模块（src/tests.rs 标签筛选用例）共用的环境变量串行化入口。
     pub(crate) fn locked_env_guard() -> std::sync::MutexGuard<'static, ()> {
         ENV_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }

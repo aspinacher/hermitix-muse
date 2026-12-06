@@ -25,8 +25,6 @@ public final class MuseMaterial {
     private String relations;
     /** 档案七·当前状态：虚构类=人物处境/事态进展，真实类=现状；未提供为空（V5 迁移加列，不回填）。 */
     private String currentStatus;
-    /** 组合通道（V13/P2）响应装饰：该词条所属组合槽位名；仅组合抽卡结果填充，非数据列、不参与值语义。 */
-    private String slotName;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
     public String getId() { return id; }
@@ -68,8 +66,6 @@ public final class MuseMaterial {
     public void setRelations(String value) { relations = value; }
     public String getCurrentStatus() { return currentStatus; }
     public void setCurrentStatus(String value) { currentStatus = value; }
-    public String getSlotName() { return slotName; }
-    public void setSlotName(String value) { slotName = value; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime value) { createdAt = value; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }

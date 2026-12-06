@@ -1,4 +1,4 @@
-use muse_core::{render, validate_draw, DrawGroup, Material, OutputFormat};
+﻿use muse_core::{render, validate_draw, DrawGroup, Material, OutputFormat};
 use std::collections::HashMap;
 
 fn material(category: &str, name: &str) -> Material {
@@ -79,7 +79,7 @@ fn renders_markdown_json_and_plain_text_without_losing_materials() {
         ],
     }];
     let markdown = render(&groups, OutputFormat::Markdown, &labels).unwrap();
-    assert!(markdown.contains("# 灵感组合 1"));
+    assert!(markdown.contains("# 第 1 组"));
     assert!(markdown.contains("## 虚构人物"));
     assert!(markdown.contains("失忆的星图师"));
     assert!(markdown.contains("一段可用于创作的素材描述"));
@@ -87,7 +87,7 @@ fn renders_markdown_json_and_plain_text_without_losing_materials() {
     let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(parsed["groups"][0]["items"].as_array().unwrap().len(), 2);
     let text = render(&groups, OutputFormat::Text, &labels).unwrap();
-    assert!(text.contains("灵感组合 1"));
+    assert!(text.contains("第 1 组"));
     assert!(text.contains("[武器] 折叠光刃"));
     // 未知分类回退为 ID 本身，不 panic
     let fallback = render(&groups, OutputFormat::Markdown, &HashMap::new()).unwrap();

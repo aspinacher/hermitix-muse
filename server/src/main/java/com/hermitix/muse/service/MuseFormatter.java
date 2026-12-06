@@ -55,7 +55,7 @@ final class MuseFormatter {
     private static String markdown(List<MuseDrawGroup> groups, Map<String, String> labels, Map<String, String> kinds) {
         StringBuilder out = new StringBuilder();
         for (MuseDrawGroup group : groups) {
-            out.append("# 灵感组合 ").append(group.index()).append("\n\n");
+            out.append("# 第 ").append(group.index()).append(" 组\n\n");
             for (MuseMaterial item : group.items()) {
                 out.append("## ").append(label(labels, item.getCategory())).append('\n');
                 out.append("**").append(item.getName()).append("**\n\n").append(item.getSummary()).append("\n\n");
@@ -77,7 +77,7 @@ final class MuseFormatter {
     private static String text(List<MuseDrawGroup> groups, Map<String, String> labels, Map<String, String> kinds) {
         StringBuilder out = new StringBuilder();
         for (MuseDrawGroup group : groups) {
-            out.append("灵感组合 ").append(group.index()).append('\n');
+            out.append("第 ").append(group.index()).append(" 组\n");
             for (MuseMaterial item : group.items()) {
                 out.append('[').append(label(labels, item.getCategory())).append("] ")
                         .append(item.getName()).append('\n').append(item.getSummary()).append('\n');

@@ -1,4 +1,4 @@
-//! 输出层：human 本地表格渲染 / markdown·text 透传服务端渲染 / json 完整信封 + --explain。
+﻿//! 输出层：human 本地表格渲染 / markdown·text 透传服务端渲染 / json 完整信封 + --explain。
 
 use muse_core::{
     offline::OfflineDraw,
@@ -44,14 +44,12 @@ impl CliFormat {
 pub fn render_human(groups: &[DrawGroup], labels: &HashMap<String, String>) -> String {
     let mut out = String::new();
     for group in groups {
-        out.push_str(&format!("── 组合 {} ──\n", group.index));
+        out.push_str(&format!("── 第 {} 组 ──\n", group.index));
         for item in &group.items {
             let label = labels
                 .get(&item.category)
                 .map(String::as_str)
                 .unwrap_or(item.category.as_str());
-            // 组合通道（S6）：词条行追加「【槽位 X｜分类】」标注，与离线组合渲染的
-            // 「槽位 · X」分区保持同一视觉口径（服务端把槽位信息放在 item.slotName）
             out.push_str(&format!("[{}] {}\n", label, item.name));
             if !item.summary.is_empty() {
                 out.push_str(&format!("{}\n", item.summary));
@@ -366,7 +364,7 @@ pub fn render_draw_offline(
         ));
     }
     for group in &draw.groups {
-        out.push_str(&format!("── 组合 {} ──\n", group.index));
+        out.push_str(&format!("── 第 {} 组 ──\n", group.index));
         for item in &group.items {
             let label = labels
                 .get(&item.category)
@@ -560,7 +558,7 @@ mod tests {
     #[test]
     fn human_render_uses_labels_and_marks_groups() {
         let text = render_human(&[group()], &labels());
-        assert!(text.contains("── 组合 1 ──"));
+        assert!(text.contains("── 第 1 组 ──"));
         assert!(text.contains("[虚构人物] 宋拾遗"));
         assert!(text.contains("标签：江湖"));
     }

@@ -69,8 +69,6 @@ public final class MuseService implements AutoCloseable {
     public static final String DRAW_ALGORITHM = "java-random-v1";
     /** 加权抽样算法标识（V9 偏好权重路径；均匀路径仍用 java-random-v1 保证零退化）。 */
     public static final String DRAW_ALGORITHM_WEIGHTED = "java-random-w1";
-    /** 组合通道算法标识（V13/P2）：槽位子种子派生（sha256 截断）+ 槽内均匀无放回，与 legacy 派生方式不同故单独标识。 */
-    public static final String DRAW_ALGORITHM_COMBO = "java-random-c1";
     /** 全局偏好哨兵：purpose_id='*' 的偏好对本次抽卡生效，无论走目的通道还是 legacy 通道。 */
     static final String GLOBAL_PURPOSE = "*";
     private final MuseRepository repository;
@@ -135,7 +133,7 @@ public final class MuseService implements AutoCloseable {
             fields.add(item);
         }
         result.put("categoryFields", fields);
-        // 标签维度字典（V13）：维度名 → ACTIVE 标签数；组合槽位维度约束与桌面分组提示的字典来源。
+        // 标签维度字典（V13）：维度名 → ACTIVE 标签数；标签筛选与桌面分组提示的字典来源。
         Map<String, Object> tagDimensions = new LinkedHashMap<>();
         for (MuseTagMapper.DimensionCount row : repository.mapper(MuseTagMapper.class).countDimensions()) {
             tagDimensions.put(row.getDimension(), row.getTags());
