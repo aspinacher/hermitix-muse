@@ -40,7 +40,9 @@ record("GET /materials/{id} => 405（仅 PUT/DELETE 放行）", "405", code_of(r
 r = curl(["-X", "POST", "-H", "Authorization: Bearer loadtest-token",
           "-H", "Content-Type: application/json", "-d", "{}",
           BASE + "/api/muse/materials/seed-character-16"])
-record("POST /materials/{id} => 405", "405", code_of(r) == "405", {"http": code_of(r)})
+# 2026-12-07 更新：V12（词条状态）起 POST /materials/{id} 是状态切换动作（?action=disable/enable）的
+# 合法方法——405 期望过期。当前语义：无 action 参数必须被业务层拒（400），且仅接受 disable/enable 两值。
+record("POST /materials/{id} 无 action => 400（V12 状态切换的合法方法，缺参业务拒）", "400", code_of(r) == "400", {"http": code_of(r)})
 # singlePathSegment：空白/多段 ID 一律 404（经 PUT/DELETE materials、GET draws 触发）
 for method, bad_id, label in [("DELETE", "", "空 ID"), ("DELETE", "a/b", "多段 ID"),
                               ("PUT", "%20", "空白 ID"), ("GET", "a/b", "多段 ID(draws)")]:
