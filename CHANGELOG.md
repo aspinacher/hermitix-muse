@@ -6,6 +6,7 @@
 
 ### 变更
 
+- **P3 build() 第一刀（控件群切分法）**：顶栏+页签+工程行 → `build_topbar_tabs()`（9 元组，只创建不挂载）；ui.rs 920→928（切分溢价 8 行，方法转折：深耦合群改走 Ui 方法而非返回元组）；clippy 干净、8/8、门禁六步全 0；交接 §186。
 - **P3 Java 收口刀 —— MuseService 规则22 达标**：通用工具群 → `MuseServiceSupport`（39 行静态类）；**MuseService 841 → 791 行（wc -l，七刀累计 1790→791，-56%）**；Java 侧 7 协作者+1 工具类全部 <440 行；server 118 测试+门禁六步全 0；交接 §185。
 - **P3 Java 收官两拆**：采样助手群 → `MuseDrawSampler`（76 行，oracle 夹具字节级回放为行为保持活证据）、联网补全集群 → `MuseRefreshAdmin`（133 行）；**MuseService 935 → 841 行（wc -l，六刀累计 1790→841）**；测试夹具改包级访问器（不再反射私有字段）；server 118 测试+门禁六步全 0；交接 §184。
 - **P3 Java 第四拆**：历史域 → MuseHistoryAdmin（112 行）；enabledMaterials 归位 material admin；MuseService 1277 → 935 行（wc -l，四刀累计 1790→935）；server 118 测试+门禁六步全 0；两条方法教训已入（拆后扫边界残留、新 admin 助手清单对照）；交接 §183。
