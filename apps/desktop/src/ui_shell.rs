@@ -124,7 +124,8 @@ pub(crate) fn render_logs(ui: &Ui) {
 pub(crate) fn toggle_log_panel(ui: &Ui, open: Option<bool>) {
     let next = open.unwrap_or(!ui.log_open.get());
     ui.log_open.set(next);
-    ui.log_revealer.set_reveal_child(next);
+    if next { ui.log_revealer.set_visible(true); }
+ui.log_revealer.set_reveal_child(next);
     if next {
         let ceiling = (ui.window.height().max(600) * 3 / 5).max(LOG_MIN_HEIGHT + 60);
         let height = ui.log_height.get().clamp(LOG_MIN_HEIGHT, ceiling);
@@ -508,6 +509,12 @@ pub(crate) fn build_log_area(root: &gtk::Box, window: &gtk::ApplicationWindow) -
     log_revealer.set_transition_type(gtk::RevealerTransitionType::SlideUp);
     log_revealer.set_reveal_child(false);
     log_revealer.set_child(Some(&log_panel));
+// 收起态不占位（修复「抽卡页下方大片空白」）：GTK4 Revealer 收起后仍按子件 height_request 占位，
+// 故初始即隐藏；转场结束（child-revealed=false）后再次隐藏，展开前先置可见。
+log_revealer.set_visible(false);
+log_revealer.connect_notify(Some("child-revealed"), |rev, _| {
+if !rev.is_child_revealed() { rev.set_visible(false); }
+});
     root.append(&log_revealer);
     
     // 底部状态栏：左=常驻状态摘要（单行省略号），右=日志折叠小按钮（展开/收起文案明确）。
