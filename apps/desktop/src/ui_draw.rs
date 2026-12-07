@@ -11,7 +11,8 @@ use muse_client::MuseClient;
 use muse_core::{validate_draw, Bootstrap, Category, DrawGroup, DrawRequest, DrawResponse, Health, HistoryPatch, OutputFormat};
 use crate::history_window;
 use crate::run_bg;
-use crate::ui::{append_archives, archive_fields, archive_value, clear, Ui};
+use crate::ui::{clear, Ui};
+use crate::ui_archive::{append_archives, archive_fields, archive_value};
 use crate::ui::LogLevel;
 use crate::ui_shell::{append_log, category_display, category_icon, client, parse_tag_filter, selected_categories, set_bar_status};
 
