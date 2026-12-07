@@ -19,9 +19,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 三端 CLI S3/S4 离线抽卡 oracle 向量夹具（设计 §4.2 前置条件 2）：
- * 用服务端真实代码路径（{@link MuseService#uniformTake} + {@link MuseService#catalogFingerprint}；
- * S4 追加 {@link MusePreferenceResolver#resolve} + {@link MuseService#weightedSample} +
- * {@link MuseService#chainFor} + {@link MuseService#preferenceAwareFingerprint} +
+ * 用服务端真实代码路径（{@link MuseDrawSampler#uniformTake} + {@link MuseService#catalogFingerprint}；
+ * S4 追加 {@link MusePreferenceResolver#resolve} + {@link MuseDrawSampler#weightedSample} +
+ * {@link MuseService#chainFor} + {@link MuseDrawSampler#preferenceAwareFingerprint} +
  * {@link MusePreferenceAdmin#weightClamps}）生成两组 ≥1000 向量：
  * <ul>
  *   <li>{@code evals/draw-vectors.json}——均匀路径 java-random-v1；</li>
@@ -126,7 +126,7 @@ final class DrawVectorOracleTest {
                 int poolSize = poolSizeFor(index, position, count);
                 List<MuseMaterial> pool = fixturePool(categoryId, poolSize, index);
                 pool.sort((a, b) -> a.getId().compareTo(b.getId()));
-                List<MuseMaterial> selected = MuseService.uniformTake(category, pool, shared, count);
+                List<MuseMaterial> selected = MuseDrawSampler.uniformTake(category, pool, shared, count);
                 sortedPools.put(categoryId, pool);
                 Map<String, Object> vectorCategory = new LinkedHashMap<>();
                 vectorCategory.put("id", categoryId);
@@ -329,8 +329,8 @@ final class DrawVectorOracleTest {
                 outcome = MusePreferenceResolver.resolve(categoryId, pool, chain, count,
                         PREF_WEIGHT_MIN, PREF_WEIGHT_MAX, warnOnFallback, null);
                 selected = outcome.weighted()
-                        ? MuseService.weightedSample(outcome.pool(), outcome.weights(), count, shared)
-                        : MuseService.uniformTake(category, outcome.pool(), shared, count);
+                        ? MuseDrawSampler.weightedSample(outcome.pool(), outcome.weights(), count, shared)
+                        : MuseDrawSampler.uniformTake(category, outcome.pool(), shared, count);
             } catch (IllegalArgumentException failure) {
                 expectedError = new LinkedHashMap<>();
                 expectedError.put("type", errorTypeOf(failure.getMessage()));
@@ -354,7 +354,7 @@ final class DrawVectorOracleTest {
         } else {
             vector.put("expectedAlgorithm", anyWeighted ? "java-random-w1" : "java-random-v1");
             vector.put("expectedFingerprint", anyWeighted
-                    ? MuseService.preferenceAwareFingerprint(categories, fingerprintPools, appliedAll)
+                    ? MuseDrawSampler.preferenceAwareFingerprint(categories, fingerprintPools, appliedAll)
                     : MuseService.catalogFingerprint(categories, fingerprintPools));
             vector.put("expectedApplied", appliedAll);
         }

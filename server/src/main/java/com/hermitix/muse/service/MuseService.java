@@ -65,7 +65,6 @@ import java.util.random.RandomGenerator;
  */
 public final class MuseService implements AutoCloseable {
     /** 联网刷新时间戳缓存容量上限：键为「分类|关键词」，关键词来自用户输入，必须防无界增长。 */
-    static final int REFRESH_CACHE_CAP = 256;
     public static final String DRAW_ALGORITHM = "java-random-v1";
     /** 加权抽样算法标识（V9 偏好权重路径；均匀路径仍用 java-random-v1 保证零退化）。 */
     public static final String DRAW_ALGORITHM_WEIGHTED = "java-random-w1";
@@ -83,7 +82,7 @@ public final class MuseService implements AutoCloseable {
     private final MusePreferenceAdmin preferenceAdmin;
     private final MuseMaterialAdmin materialAdmin;
     private final MuseHistoryAdmin historyAdmin;
-    final Map<String, Instant> refreshTimes = new LinkedHashMap<>(16, 0.75f, true);
+    private final MuseRefreshAdmin refreshAdmin;
 
     public MuseService(MuseRepository repository) { this(repository, new WikipediaMaterialProvider(), new SecureRandom()); }
     public MuseService(MuseRepository repository, MuseOnlineProvider online, RandomGenerator entropy) {
@@ -104,6 +103,7 @@ public final class MuseService implements AutoCloseable {
         this.preferenceAdmin = new MusePreferenceAdmin(repository, catalog, json, projectGuard);
         this.materialAdmin = new MuseMaterialAdmin(repository, catalog, json, tagAdmin);
         this.historyAdmin = new MuseHistoryAdmin(repository, catalog, json);
+        this.refreshAdmin = new MuseRefreshAdmin(repository, catalog, online, executor, tagAdmin);
     }
 
     public List<Map<String, Object>> categories() { return categories("local"); }
@@ -523,11 +523,11 @@ public final class MuseService implements AutoCloseable {
                 ? catalog.categories() : validateCategories(categoryIds);
         String cleanQuery = normalizeQuery(query);
         int capped = Math.max(1, Math.min(setting("materials.refresh.limit.max"), limit));
-        List<RefreshOutcome> outcomes = refreshInParallel(categories, cleanQuery, capped, true);
+        List<MuseRefreshAdmin.RefreshOutcome> outcomes = refreshInParallel(categories, cleanQuery, capped, true);
         List<Map<String, Object>> details = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
         int stored = 0;
-        for (RefreshOutcome outcome : outcomes) {
+        for (MuseRefreshAdmin.RefreshOutcome outcome : outcomes) {
             if (outcome.warning() != null) warnings.add(outcome.warning());
             stored += outcome.stored();
             Map<String, Object> detail = new LinkedHashMap<>();
@@ -604,7 +604,7 @@ public final class MuseService implements AutoCloseable {
         String query = normalizeQuery(request.query());
         List<String> warnings = new ArrayList<>();
         if (request.online()) {
-            for (RefreshOutcome outcome : refreshInParallel(categories, query, Math.max(12, request.count()), false)) {
+            for (MuseRefreshAdmin.RefreshOutcome outcome : refreshInParallel(categories, query, Math.max(12, request.count()), false)) {
                 if (outcome.warning() != null) warnings.add(outcome.warning());
             }
         }
@@ -722,85 +722,9 @@ public final class MuseService implements AutoCloseable {
 
     List<MuseMaterial> enabledMaterials(String categoryId, String owner) { return materialAdmin.enabledMaterials(categoryId, owner); }
 
-    private List<RefreshOutcome> refreshInParallel(List<MuseCategory> categories, String query, int limit, boolean force) {
-        List<CompletableFuture<RefreshOutcome>> futures = categories.stream().map(category -> CompletableFuture.supplyAsync(
-                () -> refreshOne(category, query, limit, force), executor)).toList();
-        try {
-            return futures.stream().map(CompletableFuture::join).toList();
-        } catch (CompletionException failure) {
-            if (failure.getCause() instanceof RuntimeException runtime) throw runtime;
-            throw failure;
-        }
-    }
 
-    private RefreshOutcome refreshOne(MuseCategory category, String query, int limit, boolean force) {
-        String cacheKey = category.id() + "|" + query;
-        Instant last = lastRefresh(cacheKey);
-        Duration ttl = Duration.ofMinutes(setting("online.cache.ttl.minutes"));
-        if (!force && last != null && Duration.between(last, Instant.now()).compareTo(ttl) < 0) {
-            return new RefreshOutcome(category, 0, 0, null);
-        }
-        List<MuseMaterial> fetched;
-        try {
-            fetched = online.search(category, query, limit);
-        } catch (RuntimeException failure) {
-            return new RefreshOutcome(category, 0, 0, "「" + category.label() + "」联网补全失败，已使用本地素材：" + safeMessage(failure));
-        }
-        int stored = 0;
-        for (MuseMaterial item : fetched) {
-            if (item == null || item.getName() == null || item.getName().isBlank() || item.getSummary() == null || item.getSummary().isBlank()) continue;
-            try {
-                item.setCategory(category.id());
-                item.setName(item.getName().trim());
-                if (item.getName().length() > 255) continue;
-                if (item.getSource() == null || item.getSource().isBlank()) item.setSource("online");
-                if (item.getId() == null || item.getId().isBlank()) {
-                    item.setId(UUID.nameUUIDFromBytes((item.getSource() + ":" + category.id() + ":" + item.getName())
-                            .getBytes(StandardCharsets.UTF_8)).toString());
-                }
-                item.setOwnerUserId("");
-                item.setCreatedAt(LocalDateTime.now());
-                if (repository.mapper(MuseMaterialMapper.class)
-                        .findByCategoryAndName(category.id(), item.getName(), "") == null) {
-                    stored += repository.mapper(MuseMaterialMapper.class).insert(item);
-                    syncMaterialTags(item.getId(), item.getTags());
-                }
-            } catch (RuntimeException failure) {
-                if (isDuplicateKey(failure)) continue;
-                throw new IllegalStateException("素材缓存写入失败（分类「" + category.label() + "」）：" + safeMessage(failure), failure);
-            }
-        }
-        rememberRefresh(cacheKey, Instant.now());
-        return new RefreshOutcome(category, fetched.size(), stored, null);
-    }
 
-    private Instant lastRefresh(String key) {
-        synchronized (refreshTimes) { return refreshTimes.get(key); }
-    }
-    private void rememberRefresh(String key, Instant when) {
-        synchronized (refreshTimes) {
-            refreshTimes.put(key, when);
-            while (refreshTimes.size() > REFRESH_CACHE_CAP) {
-                Iterator<String> eldest = refreshTimes.keySet().iterator();
-                eldest.next();
-                eldest.remove();
-            }
-        }
-    }
 
-    private static boolean isDuplicateKey(RuntimeException failure) {
-        Throwable cursor = failure;
-        while (cursor != null) {
-            if (cursor instanceof SQLException sql) {
-                String state = sql.getSQLState();
-                if ("23000".equals(state) || "23505".equals(state) || sql.getErrorCode() == 1062) return true;
-            }
-            String message = cursor.getMessage() == null ? "" : cursor.getMessage().toLowerCase(Locale.ROOT);
-            if (message.contains("duplicate entry") || message.contains("duplicate key") || message.contains("unique index")) return true;
-            cursor = cursor.getCause();
-        }
-        return false;
-    }
 
     /** 目录指纹（CLI S3 oracle 与服务端共用同一公式，包私有可见供测试夹具调用）。 */
     static String catalogFingerprint(List<MuseCategory> categories, Map<String, List<MuseMaterial>> pools) {
@@ -861,68 +785,9 @@ public final class MuseService implements AutoCloseable {
         String message = failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage();
         return message.length() > 160 ? message.substring(0, 160) : message;
     }
-    private static void shuffle(List<MuseMaterial> items, RandomGenerator random) {
-        for (int index = items.size() - 1; index > 0; index--) {
-            int other = random.nextInt(index + 1);
-            MuseMaterial swap = items.get(index);
-            items.set(index, items.get(other));
-            items.set(other, swap);
-        }
-    }
 
-    /**
-     * java-random-v1 均匀路径单类选区（CLI S3 离线移植 oracle 与服务端共用同一实现）：
-     * 池须已按 ID 排序；消费共享随机流；降序 Fisher-Yates 后取前 count。
-     * 池不足时抛与服务端 draw() 相同文案的 IllegalArgumentException。
-     */
-    static List<MuseMaterial> uniformTake(MuseCategory category, List<MuseMaterial> sortedPool,
-                                          RandomGenerator random, int count) {
-        if (sortedPool.size() < count) {
-            throw new IllegalArgumentException("分类「" + category.label() + "」当前只有 " + sortedPool.size()
-                    + " 个候选词条，无法无重复抽取 " + count + " 轮；请减少数量或更换词条组合");
-        }
-        List<MuseMaterial> shuffled = new ArrayList<>(sortedPool);
-        shuffle(shuffled, random);
-        return new ArrayList<>(shuffled.subList(0, count));
-    }
 
-    /** 指数键无放回加权抽样：k(e) = -ln(u)/w(e)，k 升序取前 count；并列按词条 ID 字典序，保证同种子可复现。
-     * 包私有可见：在线 draw 路径与 CLI S4 oracle 夹具共用同一实现。 */
-    static List<MuseMaterial> weightedSample(List<MuseMaterial> pool, double[] weights, int count,
-                                                     RandomGenerator random) {
-        record Keyed(int index, double key, String id) { }
-        List<Keyed> keyed = new ArrayList<>(pool.size());
-        for (int index = 0; index < pool.size(); index++) {
-            double u = random.nextDouble();
-            if (u <= 0.0d) u = Double.MIN_VALUE; // nextDouble ∈ [0,1)；防御性避免 -ln(0)
-            keyed.add(new Keyed(index, -Math.log(u) / weights[index], pool.get(index).getId()));
-        }
-        keyed.sort(Comparator.comparingDouble(Keyed::key).thenComparing(Keyed::id));
-        List<MuseMaterial> result = new ArrayList<>(count);
-        for (int index = 0; index < count; index++) result.add(pool.get(keyed.get(index).index()));
-        return result;
-    }
 
-    /**
-     * 加权路径指纹：在目录指纹输入之外并入生效偏好摘要（模式/命中数/effect），历史复现以快照为准。
-     * 包私有静态：在线路径与 CLI S4 oracle 夹具共用（摘要 JSON 由静态 mapper 序列化，
-     * 仅含字符串/整数字段，与实例 json 配置等价）。
-     */
-    static String preferenceAwareFingerprint(List<MuseCategory> categories, Map<String, List<MuseMaterial>> pools,
-                                              List<Map<String, Object>> applied) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            digest.update(catalogFingerprint(categories, pools).getBytes(StandardCharsets.UTF_8));
-            digest.update((byte) 31);
-            digest.update(APPLIED_JSON.writeValueAsString(applied).getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(digest.digest());
-        } catch (java.security.NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException(impossible);
-        } catch (JsonProcessingException failure) {
-            throw new IllegalStateException("偏好摘要序列化失败", failure);
-        }
-    }
-    private static final ObjectMapper APPLIED_JSON = new ObjectMapper();
     private String writeJson(Object value) {
         try { return json.writeValueAsString(value); }
         catch (Exception failure) { throw new IllegalStateException("抽卡历史序列化失败", failure); }
@@ -931,6 +796,47 @@ public final class MuseService implements AutoCloseable {
         try { return json.readValue(value, new TypeReference<Object>() { }); }
         catch (Exception failure) { throw new IllegalStateException("抽卡历史解析失败", failure); }
     }
+
+    // ---- 抽卡采样（均匀/加权）委托 MuseDrawSampler（2026-12-07 拆出，规则 22）----
+
+    static List<MuseMaterial> uniformTake(MuseCategory category, List<MuseMaterial> sortedPool, RandomGenerator random, int count) {
+        return MuseDrawSampler.uniformTake(category, sortedPool, random, count);
+    }
+
+    static List<MuseMaterial> weightedSample(List<MuseMaterial> pool, double[] weights, int count, RandomGenerator random) {
+        return MuseDrawSampler.weightedSample(pool, weights, count, random);
+    }
+
+    static String preferenceAwareFingerprint(List<MuseCategory> categories, Map<String, List<MuseMaterial>> pools, List<Map<String, Object>> applied) {
+        return MuseDrawSampler.preferenceAwareFingerprint(categories, pools, applied);
+    }
+
+
+    private static boolean isDuplicateKey(RuntimeException failure) {
+        Throwable cursor = failure;
+        while (cursor != null) {
+            if (cursor instanceof SQLException sql) {
+                String state = sql.getSQLState();
+                if ("23000".equals(state) || "23505".equals(state) || sql.getErrorCode() == 1062) return true;
+            }
+            String message = cursor.getMessage() == null ? "" : cursor.getMessage().toLowerCase(Locale.ROOT);
+            if (message.contains("duplicate entry") || message.contains("duplicate key") || message.contains("unique index")) return true;
+            cursor = cursor.getCause();
+        }
+        return false;
+    }
+
+    // ---- 联网补全并行刷新委托 MuseRefreshAdmin（2026-12-07 拆出，规则 22）----
+
+    // 测试夹具入口：缓存上限验证（包级可见，避免夹具反射私有字段）
+    static final int REFRESH_CACHE_CAP = MuseRefreshAdmin.REFRESH_CACHE_CAP;
+
+    synchronized Map<String, Instant> refreshTimes() { return refreshAdmin.refreshTimes(); }
+
+    private List<MuseRefreshAdmin.RefreshOutcome> refreshInParallel(List<MuseCategory> categories,
+            String query, int limit, boolean force) {
+        return refreshAdmin.refreshInParallel(categories, query, limit, force);
+    }
+
     @Override public void close() { executor.shutdownNow(); }
-    private record RefreshOutcome(MuseCategory category, int fetched, int stored, String warning) { }
 }

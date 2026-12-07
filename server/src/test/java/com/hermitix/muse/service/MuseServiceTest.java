@@ -234,9 +234,9 @@ class MuseServiceTest {
         for (int index = 0; index < MuseService.REFRESH_CACHE_CAP + 20; index++) {
             service.refresh(List.of("character"), "query-" + index, 5);
         }
-        synchronized (service.refreshTimes) {
-            assertTrue(service.refreshTimes.size() <= MuseService.REFRESH_CACHE_CAP,
-                    "刷新时间戳缓存必须有容量上限，实际 " + service.refreshTimes.size());
+        synchronized (service.refreshTimes()) {
+            assertTrue(service.refreshTimes().size() <= MuseService.REFRESH_CACHE_CAP,
+                    "刷新时间戳缓存必须有容量上限，实际 " + service.refreshTimes().size());
         }
     }
 
