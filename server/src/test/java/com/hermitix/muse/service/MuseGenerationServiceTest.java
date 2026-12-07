@@ -120,7 +120,7 @@ class MuseGenerationServiceTest {
         IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
                 () -> generation.ensurePoolCapacity(category("historical-figure"), new ArrayList<>(), 2));
         assertTrue(failure.getMessage().contains("真实素材分类"), "错误必须点明是真实分类: " + failure.getMessage());
-        assertTrue(failure.getMessage().contains("联网补全"), "错误必须给出可读出路: " + failure.getMessage());
+        assertTrue(failure.getMessage().contains("扩充"), "错误必须给出可读出路: " + failure.getMessage());
         assertEquals(0, pool("historical-figure").size(), "真实分类不足时不得生成任何素材");
     }
 
@@ -148,7 +148,7 @@ class MuseGenerationServiceTest {
         deleteMaterials("landmark");
         IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
                 () -> service.draw(new MuseDrawRequest(List.of("landmark"), null, 3, "markdown", false, null, 42L, null, null), "local"));
-        assertTrue(failure.getMessage().contains("联网补全"), "真实分类不足应给出可读错误: " + failure.getMessage());
+        assertTrue(failure.getMessage().contains("扩充"), "真实分类不足应给出可读错误: " + failure.getMessage());
     }
 
     @Test void generatedPoolExtendsTheSeededPool() {

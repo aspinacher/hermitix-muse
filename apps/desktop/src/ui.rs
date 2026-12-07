@@ -1536,7 +1536,9 @@ fn save_ui_prefs(ui: &Rc<Ui>) {
             ));
             append_log(ui, LogLevel::Success, &format!("抽卡默认值已保存（轮数 {rounds} · {format} · {layout_name}）"));
         }
-        Err(error) => ui.settings_prefs_status.set_text(&format!("保存失败：{error}")),
+        Err(error) => ui.settings_prefs_status.set_text(&format!(
+            "保存失败：{error}；本机配置目录不可写时可设置 MUSE_UI_PREFS_PATH 换路径（详见设置页日志）"
+        )),
     }
 }
 

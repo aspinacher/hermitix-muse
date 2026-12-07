@@ -964,7 +964,7 @@ public final class MuseService implements AutoCloseable {
             if (linked.isEmpty()) break;
         }
         if (linked == null || linked.isEmpty()) {
-            throw new IllegalArgumentException("分类「" + category.label() + "」与标签组合没有交集");
+            throw new IllegalArgumentException("分类「" + category.label() + "」与所选标签没有交集：请调整标签或换用抽卡目的");
         }
         Set<String> keep = linked;
         pool.removeIf(item -> !keep.contains(item.getId()));

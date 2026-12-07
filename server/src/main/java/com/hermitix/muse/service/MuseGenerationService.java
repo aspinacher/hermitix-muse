@@ -60,7 +60,7 @@ public final class MuseGenerationService {
         if (pool.size() >= required) return;
         if (!category.fiction()) {
             throw new IllegalArgumentException("「" + category.label() + "」是真实素材分类，当前仅有 " + pool.size()
-                    + " 条可用素材，无法无重复抽取 " + required + " 轮；可开启联网补全，或由管理员扩充该分类素材");
+                    + " 条可用素材，无法无重复抽取 " + required + " 轮；请减少抽卡轮数，或由管理员扩充该分类素材");
         }
         Map<String, List<String>> vocab = loadVocab(category.id());
         requireSlots(category, vocab, templateSlots(category.id()));

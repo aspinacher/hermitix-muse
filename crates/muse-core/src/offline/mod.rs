@@ -130,7 +130,7 @@ pub enum OfflineError {
     TagMergeChainBroken { name: String },
     #[error("标签合并目标缺失: {name}")]
     TagMergeTargetMissing { name: String },
-    #[error("分类「{label}」与标签组合没有交集")]
+    #[error("分类「{label}」与所选标签没有交集：请调整标签或换用抽卡目的")]
     TagNoIntersection { label: String },
     #[error("抽卡数量必须大于 0")]
     InvalidCount,

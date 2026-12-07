@@ -124,7 +124,7 @@ fn alias_group(name: &str, index: &TagIndex) -> Result<HashSet<String>, super::O
 /// 标签筛选应用：按归一 id 组对候选池取交集（组内并集、组间交集），空交集明确报错。
 ///
 /// 镜像服务端 `applyTagFilter`：每组「关联行含该组任一 id」取并集，组间 retainAll；
-/// 空交集抛 `TagNoIntersection`（服务端文案「分类「label」与标签组合没有交集」）。
+/// 空交集抛 `TagNoIntersection`（服务端文案「分类「label」与所选标签没有交集：请调整标签或换用抽卡目的」）。
 /// `label` 为分类展示名（错误信息用）；返回裁剪后的新池（顺序保持）。
 pub fn apply_tag_filter(
     pool: &[Material],
@@ -381,7 +381,7 @@ mod tests {
         let empty = vec![HashSet::from(["甲".to_string()]), HashSet::from(["zzz".to_string()])];
         assert_eq!(
             apply_tag_filter(&pool, &empty, "虚构人物", &idx).unwrap_err().to_string(),
-            "分类「虚构人物」与标签组合没有交集"
+            "分类「虚构人物」与所选标签没有交集：请调整标签或换用抽卡目的"
         );
     }
 
