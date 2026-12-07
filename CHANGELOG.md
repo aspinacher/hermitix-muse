@@ -6,6 +6,7 @@
 
 ### 变更
 
+- **P3 muse-core 首拆 —— offline/prefs.rs 规则22 达标**：偏好应用域 + 9 项专属测试 → `offline/prefs_apply.rs`（790 行）；**offline/prefs.rs 1253 → 571 行（wc -l）**；re-export 保 oracle_vectors 旧路径兼容（偏好向量回放=行为保持活证据）；muse-core 全测试+门禁六步全 0；交接 §194。
 - **行尾/BOM 机检前置**：`scripts/check-lf.ps1`（字节级裸 CR + 中段 BOM 扫描，烟测验证抓违规）——「第 6 次复发说明禁令没变前置动作」的机检兜底；协同三建议（机检前置/B/C 拆完即停/溢价复查）全部落地；交接 §193。
 - **P3 CLI 收口刀 —— commands.rs 规则22 达标**：词条/收藏/刷新/配置域 → `crates/muse-cli/src/run_admin.rs`（315 行）；**commands.rs 939 → 651 行（wc -l，两刀累计 1276→651）**；usage 关联函数跨模块改 CommandError::usage(...)；cargo fix 清 21 处 unused imports；36 CLI 测试+门禁六步全 0；交接 §192。
 - **P3 CLI 首拆**：抽卡离线执行域 → `crates/muse-cli/src/draw_offline.rs`（385 行）；**commands.rs 1276 → 939 行（wc -l）**；usage 等 6 个母文件助手提 pub(crate)；36 CLI 测试+门禁六步全 0；报数口径新增 git status 预核；交接 §191。
