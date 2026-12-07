@@ -2,7 +2,6 @@
 //! 服务连接、bootstrap 装载、工程上下文与设置页工程创建。2026-12-07 自 ui.rs 拆出（规则 22）。
 //! ui.rs 经 `use crate::ui_shell::*;` 引用；原位置留指针。
 
-use std::cell::Cell;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -12,17 +11,14 @@ use crate::run_bg;
 use gtk::gdk;
 use muse_client::MuseClient;
 use crate::ui::{LogEntry, LOG_DEFAULT_HEIGHT, LOG_MIN_HEIGHT, LOG_RING_MAX, Ui};
-use crate::ui_archive::append_archives;
 use crate::ui::LogLevel;
 use crate::ui_settings::{build_settings_page};
-use crate::ui_draw::refresh_favorite_button;
 use crate::ui_purpose::{refresh_purpose_chips, render_draw_purposes, render_purpose_manage_list, sync_active_purpose_to_project};
 use crate::ui_settings::render_settings_server_list;
 use muse_core::{Bootstrap, Health};
 use crate::ui::Limits;
 use crate::ui_prefs::load_preferences;
 use crate::ui_settings::apply_ui_prefs;
-use crate::ui_css::install_css;
 
 pub(crate) fn labeled<W: gtk::prelude::IsA<gtk::Widget>>(text: &str, widget: &W) -> gtk::Box {
     let container = gtk::Box::new(gtk::Orientation::Horizontal, 5);
@@ -66,13 +62,12 @@ pub(crate) fn show_page(ui: &Ui, name: &str) {
         }
         crate::library_window::refresh_page();
     }
-    if name == "settings" {
-        if !ui.settings_built.get() {
+    if name == "settings"
+        && !ui.settings_built.get() {
             let ui_rc = std::rc::Rc::new(ui.clone());
             build_settings_page(&ui_rc);
             ui.settings_built.set(true);
         }
-    }
 }
 
 /// 设置页（0.4.0 IA）：应用级配置 = 服务连接 + 新建工程。两块表单分别自顶栏（服务连接）
@@ -119,7 +114,7 @@ pub(crate) fn render_logs(ui: &Ui) {
         buffer.insert(&mut iter, &format!("{} [{}] {}\n", entry.time, label, entry.message));
         let start = buffer.iter_at_offset(offset);
         let end = buffer.end_iter();
-        let _ = buffer.apply_tag_by_name(tag, &start, &end);
+        buffer.apply_tag_by_name(tag, &start, &end);
     }
     let mut end = buffer.end_iter();
     ui.log_view.scroll_to_iter(&mut end, 0.0, true, 0.0, 1.0);

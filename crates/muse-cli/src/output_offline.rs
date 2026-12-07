@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use muse_core::offline::OfflineDraw;
 use muse_core::AppliedPreference;
-use crate::output::{format_epoch_utc, status_label};
+use crate::output::format_epoch_utc;
 
 /// S7 标签筛选：tags 为生效筛选名称（trim + 忽略大小写去重保序），tags_fetched_at 为标签快照拉取时间。
 #[allow(clippy::too_many_arguments)] // 渲染全链输入（draw/labels/categories/seed/assoc/tags…），拆 struct 牵动 CLI 多处调用点与测试，收益不抵风险

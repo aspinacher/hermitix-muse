@@ -2,14 +2,10 @@
 //! 布局切换、复制/收藏/导出/历史入口、种子解析。2026-12-07 自 ui.rs 拆出（规则 22）。
 //! ui.rs 经 use 引用；原位置留指针。
 
-use std::rc::Rc;
 
 use gtk::gdk;
-use gtk::glib;
 use gtk::prelude::*;
-use muse_client::MuseClient;
-use muse_core::{validate_draw, Bootstrap, Category, DrawGroup, DrawRequest, DrawResponse, Health, HistoryPatch, OutputFormat};
-use crate::history_window;
+use muse_core::{validate_draw, DrawGroup, DrawRequest, DrawResponse, HistoryPatch, OutputFormat};
 use crate::run_bg;
 use crate::ui::{clear, Ui};
 use crate::ui_archive::{append_archives, archive_fields, archive_value};

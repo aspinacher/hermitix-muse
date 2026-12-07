@@ -1,12 +1,12 @@
 ﻿//! 输出层：human 本地表格渲染 / markdown·text 透传服务端渲染 / json 完整信封 + --explain。
 
 use muse_core::{
-    offline::OfflineDraw,
-    AppliedPreference, DeleteResponse, DrawGroup, DrawResponse, Material, MaterialPage,
+    DeleteResponse, DrawGroup, DrawResponse, Material, MaterialPage,
     OutputFormat, RefreshResponse,
 };
 use serde::Serialize;
 use std::collections::HashMap;
+use muse_core::AppliedPreference;
 use crate::output_offline::applied_preferences_line;
 
 /// 输出呈现格式（客户端侧；与服务端 DrawRequest.format 映射见 commands::request_format）。

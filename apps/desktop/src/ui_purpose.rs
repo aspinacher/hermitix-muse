@@ -98,7 +98,7 @@ pub(crate) fn render_purpose_manage_list(ui: &Rc<Ui>) {
             edit_btn.set_tooltip_text(Some("回填该目的的名称与词条勾选态，全量修改（保存后整体替换）"));
             status_btn.set_tooltip_text(Some(if disabled { "启用后恢复参与抽卡" } else { "停用后退出抽卡选择与偏好挂靠" }));
             delete_btn.set_tooltip_text(Some("删除该目的及其词条集合配置：首次点击进入确认态，再次点击执行"));
-            let purpose_id = purpose.id.clone();
+            let _purpose_id = purpose.id.clone();
             edit_btn.connect_clicked({ let ui = ui.clone(); let pid = purpose.id.clone(); move |_| {
                 if let Some(target) = ui.purposes_cache.borrow().iter().find(|p| p.id == pid).cloned() {
                     open_purpose_form_edit(&ui, &target);

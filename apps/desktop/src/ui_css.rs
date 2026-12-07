@@ -1,9 +1,7 @@
 //! 界面主题样式表（浅色 APP_CSS / 深色 DARK_APP_CSS）——2026-12-07 自 ui.rs 拆出（规则 22：单文件 ≤800 行）。
 //! 母文件 ui.rs 经 `use crate::ui_css::{APP_CSS, DARK_APP_CSS};` 引用；主题热替换见 ui.rs 的 install_css。
 
-use std::cell::RefCell;
 use gtk::gdk;
-use gtk::prelude::*;
 use crate::ui::CSS_PROVIDER;
 
 pub(crate) const APP_CSS: &str = "

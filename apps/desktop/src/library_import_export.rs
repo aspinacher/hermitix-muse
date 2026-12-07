@@ -2,15 +2,10 @@
 //! import_from / export_to 执行。2026-12-07 自 library_window.rs 拆出（规则 22：单文件 ≤800 行）。
 
 use crate::run_bg;
-use crate::ui::{LogLevel, Ui};
-use crate::ui_archive::archive_fields;
-use crate::ui_shell::{category_display};
-use crate::ui_shell::{append_log, attach_context_menu, client, set_bar_status};
+use crate::ui::LogLevel;
+use crate::ui_shell::{append_log, client, set_bar_status};
 use gtk::prelude::*;
-use gtk::pango;
-use muse_core::{Material, MaterialExport, MaterialImportPayload, MaterialImportResult, MaterialInput, MaterialPage};
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use muse_core::{MaterialExport, MaterialImportPayload, MaterialImportResult};
 
 use crate::library_window::{LibraryUi, load, selected_category_filter};
 
@@ -166,7 +161,8 @@ pub(crate) fn export_to(library: &LibraryUi, path: &std::path::Path) {
 }
 
 mod tests {
-    use super::parse_import_file;
+    use super::*;
+    
 
     /// 最小合法词条（六必填 + tags；档案字段可选）。
     fn item(name: &str) -> String {

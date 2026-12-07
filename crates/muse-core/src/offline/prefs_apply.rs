@@ -4,10 +4,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use serde::Serialize;
-
 use super::prefs::{chain_for, LoadedPref, PreferenceRow, PreferenceSettings};
-use super::{build_groups, catalog_fingerprint_of_pools, uniform_take, ALGORITHM, ALGORITHM_WEIGHTED, JavaRandom, OfflineCategory, OfflineDraw, OfflineError, Sha256, offline_uniform_select};
+use super::{build_groups, catalog_fingerprint_of_pools, uniform_take, ALGORITHM, ALGORITHM_WEIGHTED, JavaRandom, OfflineCategory, OfflineDraw, OfflineError, Sha256};
 use crate::{AppliedPreference, Material};
 
 /// 偏好池变换结果（服务端 `MusePreferenceResolver.Outcome` 对应）。

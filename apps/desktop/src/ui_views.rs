@@ -5,7 +5,6 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 use crate::ui_shell::scrolled;
-use crate::ui::Ui;
 
 
 /// 结果/历史视图群的构件包（build_result_views 返回载体；Ui 构造取字段，回调按字段引用）。

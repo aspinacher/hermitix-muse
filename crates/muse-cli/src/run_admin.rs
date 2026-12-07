@@ -9,7 +9,6 @@ use crate::commands::{api_error, build_client, material_input, resolve_human_jso
 use muse_core::{
     HistoryPatch, RefreshRequest,
 };
-use std::io::Write;
 
 use crate::draw_offline::run_draws;
 use crate::cli::{

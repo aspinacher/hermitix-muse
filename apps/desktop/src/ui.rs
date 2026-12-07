@@ -1,21 +1,16 @@
-﻿use crate::run_bg;
-use crate::ui_css::{install_css, APP_CSS, DARK_APP_CSS};
+﻿use crate::ui_css::install_css;
 use crate::ui_layout::{Responsive, capture_png};
 use crate::ui_purpose::*;
 use crate::ui_prefs::*;
-use crate::ui_settings::*;
 use crate::ui_draw::*;
 use crate::ui_shell::*;
 use crate::ui_shell::{build_log_area, build_topbar_tabs};
 use crate::ui_purpose::build_purpose_card;
 use crate::ui_views::build_result_views;
-use crate::ui_archive::{append_archives, archive_fields, archive_value, capture_popover};
 use gtk::gdk;
 use gtk::glib;
-use gtk::pango;
 use gtk::prelude::*;
-use muse_client::MuseClient;
-use muse_core::{validate_draw, Bootstrap, Category, DrawGroup, DrawRequest, DrawResponse, Health, HistoryPatch, OutputFormat};
+use muse_core::{Category, DrawResponse};
 use std::cell::RefCell;
 use std::rc::Rc;
 /// 主题样式表已拆至 ui_css.rs（规则 22 尺寸治理）：APP_CSS / DARK_APP_CSS 从那里引入。
@@ -247,7 +242,7 @@ pub fn build(app: &gtk::Application) {
     root.set_margin_start(14); root.set_margin_end(14);
 
     // 顶栏 + 页签 + 当前工程行（0.4.0 IA）——见 build_topbar_tabs()
-    let (topbar, server, token, connect, page_tabs, tab_draw, tab_manage, project_label, settings_btn) = build_topbar_tabs();
+    let (topbar, server, token, connect, _page_tabs, tab_draw, tab_manage, project_label, settings_btn) = build_topbar_tabs();
     root.append(&topbar);
     // 主页面栈：抽卡页（立即构建）+ 其余页（首次进入时惰性装配）。
     let stack = gtk::Stack::new();

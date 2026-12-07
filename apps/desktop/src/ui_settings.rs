@@ -5,10 +5,8 @@
 use std::rc::Rc;
 
 use gtk::prelude::*;
-use crate::run_bg;
 use crate::ui::{Ui};
 use crate::ui::LogLevel;
-use crate::ui_shell::{client};
 use crate::ui_shell::{create_project_page, labeled, scrolled};
 use crate::ui_shell::append_log;
 use crate::ui_css::install_css;

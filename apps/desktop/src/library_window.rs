@@ -1,4 +1,4 @@
-use crate::library_import_export::{choose_import_file, choose_export_file, import_from, export_to, parse_import_file};
+use crate::library_import_export::{choose_import_file, choose_export_file};
 use crate::run_bg;
 use crate::ui::{LogLevel, Ui};
 use crate::ui_archive::archive_fields;
@@ -6,7 +6,7 @@ use crate::ui_shell::{category_display};
 use crate::ui_shell::{append_log, attach_context_menu, client, set_bar_status};
 use gtk::prelude::*;
 use gtk::pango;
-use muse_core::{Material, MaterialExport, MaterialImportPayload, MaterialImportResult, MaterialInput, MaterialPage};
+use muse_core::{Material, MaterialInput, MaterialPage};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 

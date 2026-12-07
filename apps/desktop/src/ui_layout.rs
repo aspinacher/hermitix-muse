@@ -6,7 +6,6 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gtk::prelude::*;
-use gtk::{ApplicationWindow, Paned};
 
 /// 离屏截图（临时验收钩子）：snapshot_child 抓取窗口内容渲染树 → gsk Renderer 落纹理 → 存 PNG。
 pub(crate) fn capture_png(window: &gtk::ApplicationWindow, path: &std::path::Path) -> Result<(), String> {

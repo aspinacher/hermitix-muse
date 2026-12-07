@@ -1,7 +1,7 @@
 use crate::run_bg;
 use crate::ui::Ui;
 use crate::ui_shell::client;
-use crate::ui_draw::{render_response, replay_from_history, refresh_favorite_button};
+use crate::ui_draw::{render_response, replay_from_history};
 use gtk::prelude::*;
 use muse_core::{DrawResponse, HistoryPatch};
 

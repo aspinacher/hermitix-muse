@@ -25,10 +25,7 @@ use super::prefs_apply::{clamp, f64_min, normalize_created_at};
 // 兼容旧路径（oracle_vectors 与历史引用）：应用域函数经 prefs_apply 实现，这里 re-export
 pub use super::prefs_apply::{applied_json, offline_preference_select, preference_aware_fingerprint, resolve, weighted_sample, ResolveOutcome};
 
-use super::{
-    build_groups, catalog_fingerprint_of_pools, uniform_take, JavaRandom, Material, ALGORITHM,
-    ALGORITHM_WEIGHTED, OfflineCategory, OfflineDraw, OfflineError, Sha256,
-};
+use super::OfflineError;
 use crate::{AppliedPreference, Preference};
 
 /// 权重钳制与回退开关（来自 bootstrap settings，数据驱动；单位与设置一致，解析时 /1000）。
