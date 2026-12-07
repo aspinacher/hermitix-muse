@@ -13,17 +13,17 @@ use gtk::prelude::*;
 use muse_core::{Category, DrawResponse};
 use std::cell::RefCell;
 use std::rc::Rc;
-/// 主题样式表已拆至 ui_css.rs（规则 22 尺寸治理）：APP_CSS / DARK_APP_CSS 从那里引入。
+// 主题样式表已拆至 ui_css.rs（规则 22 尺寸治理）：APP_CSS / DARK_APP_CSS 从那里引入。
 
 
 /// 档案标题数据化（V11）：不再持有本地常量，标题全部来自服务端 muse_category_field
 /// 经 bootstrap 下发（category_fields）；新增分类或改标题只改库，三端零发版可见。
 pub(crate) const UNPROVIDED_NOTE: &str = "未提供（可在素材库补充，系统不会代填）";
 
-/// 取分类的档案字段定义（(field_key, label) 列表，按 sort_order）：
-/// 先查分类专属行，无则按 contentKind 回退到服务端下发的哨行（fiction-default / real-default）；
-/// 两者皆无（未连接或服务端未下发）返回空，调用方按空定义降级渲染。
-/// 档案字段解析已拆至 ui_archive.rs（规则 22 尺寸治理）；use 见文件头。
+// 取分类的档案字段定义（(field_key, label) 列表，按 sort_order）：
+// 先查分类专属行，无则按 contentKind 回退到服务端下发的哨行（fiction-default / real-default）；
+// 两者皆无（未连接或服务端未下发）返回空，调用方按空定义降级渲染。
+// 档案字段解析已拆至 ui_archive.rs（规则 22 尺寸治理）；use 见文件头。
 
 /// 来自 bootstrap 的业务上限；连接成功前使用与历史版本一致的保守默认值。
 #[derive(Clone, Copy)]
@@ -51,9 +51,6 @@ pub(crate) const LOG_RING_MAX: usize = 500;
 /// 日志区拖拽调高区间（本地 UI 值）：下限保证可读，上限取窗口高度 3/5 防挤压主内容。
 pub(crate) const LOG_MIN_HEIGHT: i32 = 96;
 pub(crate) const LOG_DEFAULT_HEIGHT: i32 = 180;
-/// 项目页双栏→单栏的响应式断点（本地 UI 布局值）：窗口宽度低于此值时左栏与工作区纵向堆叠，
-/// 保证窄窗口下表单与按钮不横向挤压。
-const PROJECTS_WIDE_BREAKPOINT: i32 = 980;
 
 /// 界面日志级别：决定日志行配色（文本 tag）与状态栏反馈语气；业务无感知，纯展示层。
 #[derive(Clone, Copy)]
@@ -188,7 +185,6 @@ pub(crate) struct Ui {
 
     /// 项目工作区（容器视图）：选中项目后展开，承载名下抽卡目的与新建入口（§58 改右键菜单）。
     /// 工作区内目的 chips 的独立注册表（与抽卡页 scenes 分开，避免互斥串台）。
-    pub(crate) workspace_scenes: Rc<RefCell<Vec<gtk::ToggleButton>>>,
     /// 目的编辑态（P1 验收③）：Some(id) = 工作区表单处于该目的的编辑模式（PUT 全量更新）；None = 新建。
     pub(crate) purpose_editing: Rc<RefCell<Option<String>>>,
     /// 目的表单保存按钮引用：新建（保存目的）与编辑（保存修改）共用一件，按模式切换文案。
@@ -210,22 +206,6 @@ pub(crate) struct Ui {
     pub(crate) responsive: Responsive,
 }
 
-/// 抽卡目的卡（分组卡 A）：目的 chips 区 + 管理目的折叠面板（列表/编辑/停用/删除/新建）。
-/// 2026-12-07 自 build() 切出（规则 22 控件群第四刀）——返回 PurposeCard 构件包。
-struct PurposeCard {
-    purpose_section_title: gtk::Label,
-    purpose_groups: gtk::Box,
-    purpose_revealer: gtk::Revealer,
-    purpose_name: gtk::Entry,
-    purpose_terms: gtk::Box,
-    purpose_status: gtk::Label,
-    purpose_manage_toggle: gtk::Button,
-    purpose_manage_revealer: gtk::Revealer,
-    purpose_manage_list: gtk::Box,
-    purpose_save_btn: gtk::Button,
-    manage_new: gtk::Button,
-    purpose_section: gtk::Box,
-}
 
 
 
@@ -475,7 +455,6 @@ pub fn build(app: &gtk::Application) {
         new_project_name: gtk::Entry::new(),
         project_label: project_label.clone(),
         purpose_manage_toggle: purpose_card.purpose_manage_toggle.clone(), purpose_manage_revealer: purpose_card.purpose_manage_revealer.clone(), purpose_manage_list: purpose_card.purpose_manage_list.clone(),
-        workspace_scenes: Rc::new(RefCell::new(Vec::new())),
         purpose_editing: Rc::new(RefCell::new(None)),
         purpose_save_btn: purpose_card.purpose_save_btn.clone(),
         purpose_delete_armed: Rc::new(RefCell::new(None)),

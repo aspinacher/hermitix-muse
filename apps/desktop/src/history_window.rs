@@ -135,7 +135,7 @@ fn add_history_row(ui: &Ui, item: DrawResponse) {
     delete.connect_clicked({ let confirm = confirm.clone(); move |_| confirm.set_visible(true) });
     confirm_no.connect_clicked({ let confirm = confirm.clone(); move |_| confirm.set_visible(false) });
     confirm_yes.connect_clicked({
-        let ui = ui.clone(); let item = item; let confirm = confirm.clone();
+        let ui = ui.clone(); let confirm = confirm.clone();
         move |_| {
             let client = match client(&ui) { Ok(value) => value, Err(error) => { ui.status.set_text(&error); return; } };
             let id = item.id.clone();

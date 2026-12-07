@@ -16,8 +16,7 @@ pub(crate) struct ResultViews {
     pub(crate) copy: gtk::Button,
     pub(crate) copy_all: gtk::Button,
     pub(crate) export: gtk::Button,
-    pub(crate) notebook: gtk::Notebook,
-    pub(crate) cards: gtk::Box,
+        pub(crate) cards: gtk::Box,
     pub(crate) cards_grid: gtk::Grid,
     pub(crate) cards_compact: gtk::Box,
     pub(crate) layout: gtk::DropDown,
@@ -124,5 +123,5 @@ pub(crate) fn build_result_views() -> ResultViews {
     view_stack.add_named(&view_history, Some("history"));
 
     let history_fav_only = Rc::new(std::cell::Cell::new(false));
-    ResultViews { view_stack, favorite, history, copy, copy_all, export, notebook, cards, cards_grid, cards_compact, layout, output, history_list, history_fav_only, card_area, history_back, history_all, history_fav }
+    ResultViews { view_stack, favorite, history, copy, copy_all, export, cards, cards_grid, cards_compact, layout, output, history_list, history_fav_only, card_area, history_back, history_all, history_fav }
 }

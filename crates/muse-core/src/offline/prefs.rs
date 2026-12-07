@@ -18,7 +18,7 @@
 //! - 失效词条清理 warning：服务端按库存在性剔除并提示，离线仅凭快照匹配（悬空 ID 自然不命中）；
 //! - `fallback.warn` 开关：离线保留开关语义（warning 收集），但无服务端 warning 聚合通道。
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 use super::prefs_apply::{clamp, f64_min, normalize_created_at};
@@ -26,7 +26,7 @@ use super::prefs_apply::{clamp, f64_min, normalize_created_at};
 pub use super::prefs_apply::{applied_json, offline_preference_select, preference_aware_fingerprint, resolve, weighted_sample, ResolveOutcome};
 
 use super::OfflineError;
-use crate::{AppliedPreference, Preference};
+use crate::Preference;
 
 /// 权重钳制与回退开关（来自 bootstrap settings，数据驱动；单位与设置一致，解析时 /1000）。
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
@@ -292,6 +292,8 @@ pub fn chain_for(prefs: &[LoadedPref], category_id: &str) -> Vec<LoadedPref> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
+    use crate::AppliedPreference;
     use super::super::prefs_apply::normalize_created_at;
     use crate::Material;
 

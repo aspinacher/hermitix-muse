@@ -376,7 +376,7 @@ pub(crate) fn toggle_favorite(ui: &Ui) {
         }
     });
 }
-enum SeedValue { Value(Option<i64>), Invalid }
+pub(crate) enum SeedValue { Value(Option<i64>), Invalid }
 pub(crate) fn parse_seed(value: &str) -> SeedValue {
     let value = value.trim();
     if value.is_empty() { SeedValue::Value(None) }

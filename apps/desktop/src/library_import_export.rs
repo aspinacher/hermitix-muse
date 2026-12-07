@@ -160,6 +160,7 @@ pub(crate) fn export_to(library: &LibraryUi, path: &std::path::Path) {
     });
 }
 
+#[cfg(test)]
 mod tests {
     use super::*;
     

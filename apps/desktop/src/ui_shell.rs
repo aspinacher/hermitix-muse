@@ -70,9 +70,9 @@ pub(crate) fn show_page(ui: &Ui, name: &str) {
         }
 }
 
-/// 设置页（0.4.0 IA）：应用级配置 = 服务连接 + 新建工程。两块表单分别自顶栏（服务连接）
-/// 与项目工作台（创建卡）迁入——顶栏只留一级语境与设置入口，工作台只做管理。惰性装配。
-/// 设置页域（四卡+本机偏好）已拆至 ui_settings.rs（规则 22 尺寸治理）；use 见文件头。
+// 设置页（0.4.0 IA）：应用级配置 = 服务连接 + 新建工程。两块表单分别自顶栏（服务连接）
+// 与项目工作台（创建卡）迁入——顶栏只留一级语境与设置入口，工作台只做管理。惰性装配。
+// 设置页域（四卡+本机偏好）已拆至 ui_settings.rs（规则 22 尺寸治理）；use 见文件头。
 
 /// 响应式 Paned 与离屏截图已拆至 ui_layout.rs（规则 22 尺寸治理）；use 见文件头。
 pub(crate) fn client(ui: &Ui) -> Result<MuseClient, String> {
@@ -232,7 +232,7 @@ pub(crate) fn render_project_label(ui: &Rc<Ui>) {
 
 
 
-/// 抽卡目的域的管理面板（列表/新建/编辑/停用/删除）已拆至 ui_purpose.rs（规则 22 尺寸治理）。
+// 抽卡目的域的管理面板（列表/新建/编辑/停用/删除）已拆至 ui_purpose.rs（规则 22 尺寸治理）。
 
 
 
@@ -284,11 +284,10 @@ pub(crate) fn load_purposes(ui: &Rc<Ui>) {
     });
 }
 
-/// 抽卡页「抽卡目的」子面板渲染（0.4.0 回归抽卡页）：只列当前工程（创作工程）下的目的，
-/// 纵向 chips 按名称排序；标题动态标注项目范围（「抽卡目的 · {项目名}」）——目的归属哪个工程
-/// 一眼可辨；无项目/无目的时分别引导（不静默放行无归属抽卡）。
-/// 抽卡目的域的 chips/表单/保存已拆至 ui_purpose.rs（规则 22 尺寸治理）；use 见文件头。
-
+// 抽卡页「抽卡目的」子面板渲染（0.4.0 回归抽卡页）：只列当前工程（创作工程）下的目的，
+// 纵向 chips 按名称排序；标题动态标注项目范围（「抽卡目的 · {项目名}」）——目的归属哪个工程
+// 一眼可辨；无项目/无目的时分别引导（不静默放行无归属抽卡）。
+// 抽卡目的域的 chips/表单/保存已拆至 ui_purpose.rs（规则 22 尺寸治理）；use 见文件头。
 // ---- 词条偏好（V9）：列表 / 启用切换 / 删除 / 页内表单保存 ----
 
 /// 词条偏好域已拆至 ui_prefs.rs（规则 22 尺寸治理）；use 见文件头。
@@ -384,9 +383,11 @@ pub(crate) fn connect_service(ui: &Rc<Ui>) {
     });
 }
 
+type MenuItems = Vec<(&'static str, Rc<dyn Fn()>)>;
+
 pub(crate) fn attach_context_menu(
     target: &impl gtk::prelude::IsA<gtk::Widget>,
-    items: Vec<(&'static str, Rc<dyn Fn()>)>,
+    items: MenuItems,
 ) {
     let menu = gtk::Popover::new();
     menu.set_parent(target);

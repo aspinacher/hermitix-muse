@@ -2,9 +2,9 @@
 //! applied_json / preference_aware_fingerprint、offline_preference_select 与选择器应用
 //! （whitelist/exclude/weight 链）。2026-12-07 自 offline/prefs.rs 拆出（规则 22：单文件 ≤800 行）。
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
-use super::prefs::{chain_for, LoadedPref, PreferenceRow, PreferenceSettings};
+use super::prefs::{chain_for, LoadedPref, PreferenceSettings};
 use super::{build_groups, catalog_fingerprint_of_pools, uniform_take, ALGORITHM, ALGORITHM_WEIGHTED, JavaRandom, OfflineCategory, OfflineDraw, OfflineError, Sha256};
 use crate::{AppliedPreference, Material};
 
@@ -462,7 +462,8 @@ pub(crate) fn normalize_created_at(value: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::super::prefs::{global_enabled_default, parse_preference, PreferenceSelector, PreferenceTagRule, PreferenceParams};
+    use std::collections::HashMap;
+    use super::super::prefs::{global_enabled_default, parse_preference, PreferenceRow, PreferenceSelector, PreferenceTagRule, PreferenceParams};
     use crate::Material;
 
     fn settings() -> PreferenceSettings {

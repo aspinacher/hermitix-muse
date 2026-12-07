@@ -33,27 +33,6 @@ pub(crate) fn archive_value<'a>(item: &'a muse_core::Material, key: &str) -> Opt
     value.map(String::as_str)
 }
 
-/// 离屏截图（临时验收钩子）：snapshot_child 抓取弹层内容渲染树 → gsk Renderer 落纹理 → 存 PNG。
-/// Popover 是独立原生表面（不进窗口子树），故按其内容盒单独快照（不含箭头与阴影）。
-/// 注意：GtkPopover 内容盒的父节点是 Popover 内部包装节点而非 Popover 本身，
-/// snapshot_child 要求「child 的父 == self」，故这里取 content.parent() 作为快照上下文。
-pub(crate) fn capture_popover(popover: &gtk::Popover, window: &gtk::ApplicationWindow, path: &std::path::Path) -> Result<(), String> {
-    let content = popover.child().ok_or("切换器 Popover 无内容")?;
-    let context = content.parent().ok_or("切换器 Popover 内容无父容器")?;
-    let width = content.width().max(context.width());
-    let height = content.height().max(context.height());
-    if width <= 0 || height <= 0 { return Err(format!("Popover 内容尚未布局（{width}x{height}）")); }
-    let renderer = gtk::prelude::NativeExt::renderer(window).ok_or("窗口渲染器未就绪（未 realize）")?;
-    let snapshot = gtk::Snapshot::new();
-    // 先铺白底：内容盒透明区域不进快照否则落 PNG 为黑色。
-    let full = gtk::gsk::graphene::Rect::new(0.0, 0.0, width as f32, height as f32);
-    snapshot.append_color(&gtk::gdk::RGBA::new(1.0, 1.0, 1.0, 1.0), &full);
-    context.snapshot_child(&content, &snapshot);
-    let node = snapshot.to_node().ok_or("快照节点为空")?;
-    let bounds = gtk::gsk::graphene::Rect::new(0.0, 0.0, width as f32, height as f32);
-    let texture = renderer.render_texture(&node, Some(&bounds));
-    texture.save_to_png(path).map_err(|e| e.to_string())
-}
 
 /// UI 基础设施（labeled/scrolled/页签/日志/状态栏）已拆至 ui_shell.rs（规则 22）。
 /// 档案分层展示：左边框轻量分组，逐行「标题 + 内容」；标题与顺序由服务端 category_fields 下发，
