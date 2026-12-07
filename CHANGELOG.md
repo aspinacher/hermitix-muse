@@ -6,8 +6,7 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 和语义化版本。
 
 
-## [未发布]
-
+## [0.4.0] - 2026-12-08
 ### 新增
 
 - **三端 CLI 全量落地（musectl，S1–S7）**：health / bootstrap / categories / 离线抽卡（`--offline`，偏好·目的·标签筛选三通道 parity）/ `draws` 历史列表 / 词条管理五命令 / 刷新 / 配置管理；oracle 夹具守护（偏好/组合向量字节级回放）。
