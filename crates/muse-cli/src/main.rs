@@ -3,6 +3,7 @@
 mod cache;
 mod cli;
 mod commands;
+mod draw_offline;
 mod config;
 mod output;
 #[cfg(test)]
