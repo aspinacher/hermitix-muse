@@ -6,7 +6,8 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 use crate::run_bg;
-use crate::ui::{append_log, apply_card_layout, create_project_page, install_css, labeled, scrolled, client, LogLevel, Ui};
+use crate::ui::{append_log, create_project_page, install_css, labeled, scrolled, client, LogLevel, Ui};
+use crate::ui_draw::apply_card_layout;
 
 /// 设置页（0.4.0 IA 重设计）：应用级配置 = 四张功能卡——
 /// ① 服务连接（地址/令牌/连接 + 当前连接状态行，含健康态）；

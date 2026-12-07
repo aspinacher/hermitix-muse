@@ -1,5 +1,6 @@
 use crate::run_bg;
-use crate::ui::{client, render_response, replay_from_history, Ui};
+use crate::ui::{client, Ui};
+use crate::ui_draw::{render_response, replay_from_history, refresh_favorite_button};
 use gtk::prelude::*;
 use muse_core::{DrawResponse, HistoryPatch};
 
@@ -106,7 +107,7 @@ fn add_history_row(ui: &Ui, item: DrawResponse) {
                         let displayed_id = ui.last_draw.borrow().as_ref().map(|item| item.id.clone());
                         if displayed_id.as_deref() == Some(updated.id.as_str()) {
                             *ui.last_draw.borrow_mut() = Some(updated);
-                            crate::ui::refresh_favorite_button(&ui);
+                            crate::ui_draw::refresh_favorite_button(&ui);
                         }
                         show(&ui);
                     }
