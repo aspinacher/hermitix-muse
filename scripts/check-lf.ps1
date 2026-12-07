@@ -6,6 +6,8 @@
 #
 # 用法：pwsh -File scripts/check-lf.ps1 [-Src apps/desktop/src]
 # 返回：exit 0 = 全部干净；exit 1 = 有违规（列出文件与行号）。
+# 需要：pwsh 7+（用了 [System.IO.File]::ReadAllBytes 与 -band 位运算，PS5.1 未测——
+#       环境不对会让解析报错指向别处，先核执行引擎再判脚本缺陷）。
 
 param([string]$Src = "apps/desktop/src")
 
