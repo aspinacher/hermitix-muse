@@ -770,4 +770,4 @@ fn scrolled<W: IsA<gtk::Widget>>(widget: &W, expand: bool) -> gtk::ScrolledWindo
     gtk::ScrolledWindow::builder().hexpand(true).vexpand(expand).child(widget).build()
 }
 fn clear_list(container: &gtk::Box) { while let Some(child) = container.first_child() { container.remove(&child); } }
-fn clear_grid(grid: &gtk::Grid) { while let Some(child) = grid.first_child() { grid.remove(&child); } }
+fn clear_grid(grid: &gtk::Grid) { while let Some(child) = grid.first_child() { grid.remove(&child); } }
