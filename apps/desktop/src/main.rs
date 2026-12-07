@@ -8,6 +8,7 @@ mod ui_css;
 mod ui_layout;
 mod ui_purpose;
 mod ui_prefs;
+mod ui_settings;
 mod library_window;
 mod history_window;
 mod prefs;
