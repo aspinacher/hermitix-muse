@@ -212,6 +212,126 @@ pub(crate) struct Ui {
     pub(crate) responsive: Responsive,
 }
 
+/// 结果/历史视图群的构件包（build_result_views 返回载体；Ui 构造取字段，回调按字段引用）。
+/// 2026-12-07 自 build() 切出（规则 22 控件群第三刀）。
+struct ResultViews {
+    view_stack: gtk::Stack,
+    favorite: gtk::Button,
+    history: gtk::Button,
+    copy: gtk::Button,
+    copy_all: gtk::Button,
+    export: gtk::Button,
+    notebook: gtk::Notebook,
+    cards: gtk::Box,
+    cards_grid: gtk::Grid,
+    cards_compact: gtk::Box,
+    layout: gtk::DropDown,
+    output: gtk::TextView,
+    history_list: gtk::Box,
+    history_fav_only: Rc<std::cell::Cell<bool>>,
+    card_area: gtk::Box,
+    history_back: gtk::Button,
+    history_all: gtk::ToggleButton,
+    history_fav: gtk::ToggleButton,
+}
+
+fn build_result_views() -> ResultViews {
+    // 视图栈：抽卡结果 / 抽卡历史，同页内切换，不弹窗。
+    let view_stack = gtk::Stack::new();
+    view_stack.set_hexpand(true); view_stack.set_vexpand(true);
+    view_stack.set_transition_type(gtk::StackTransitionType::Crossfade);
+
+    // —— 结果视图：顶部是对当前结果的操作工具条，中间卡片/文本双视图。
+    let view_result = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    let result_section = gtk::Label::new(Some("抽卡结果"));
+    result_section.add_css_class("section-title"); result_section.set_halign(gtk::Align::Start);
+    view_result.append(&result_section);
+    // 工具条收敛为「对当前抽卡结果的操作」；素材库入口统一在顶部「词条管理」导航卡，不再两处重复。
+    let toolbar = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let favorite = gtk::Button::with_label("★ 收藏"); favorite.set_sensitive(false);
+    favorite.set_tooltip_text(Some("收藏 / 取消收藏当前结果"));
+    let history = gtk::Button::with_label("🕘 历史");
+    history.set_tooltip_text(Some("在本页查看抽卡历史，可按仅收藏过滤并复现"));
+    let copy = gtk::Button::with_label("📋 复制");
+    copy.set_tooltip_text(Some("复制「格式化输出」页的当前文本"));
+    let copy_all = gtk::Button::with_label("⧉ 复制全部卡片");
+    copy_all.set_tooltip_text(Some("复制当前全部结果卡片内容（含档案与当前状态）"));
+    let export = gtk::Button::with_label("💾 导出");
+    export.set_tooltip_text(Some("把当前格式化输出保存为文件"));
+    for button in [&favorite, &history, &copy, &copy_all, &export] {
+        button.add_css_class("tool-btn");
+        toolbar.append(button);
+    }
+    view_result.append(&toolbar);
+
+    let notebook = gtk::Notebook::new(); notebook.set_hexpand(true); notebook.set_vexpand(true);
+    // 结果卡片三种布局：单列（详情）/ 网格（对比浏览）/ 紧凑列表（速览）；由布局切换器实时切换。
+    let cards = gtk::Box::new(gtk::Orientation::Vertical, 14);
+    // 网格布局用均分列宽的 Grid：FlowBox 按最宽子件的自然宽度分列，换行标签会把列撑满，
+    // 网格会退化成单列；Grid 的均分列与自然宽度无关，2 列稳定成立。
+    let cards_grid = gtk::Grid::new();
+    cards_grid.set_column_homogeneous(true);
+    cards_grid.set_column_spacing(12); cards_grid.set_row_spacing(12);
+    let cards_compact = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    let card_area = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let card_page = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    let layout_bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let layout_label = gtk::Label::new(Some("卡片布局"));
+    layout_label.add_css_class("dim-label"); layout_label.set_valign(gtk::Align::Center);
+    let layout = gtk::DropDown::from_strings(&["单列", "网格", "紧凑列表"]);
+    layout.set_selected(0); layout.set_valign(gtk::Align::Center);
+    layout.set_tooltip_text(Some("三种布局信息一致，仅排布不同"));
+    layout_bar.append(&layout_label); layout_bar.append(&layout);
+    card_page.append(&layout_bar);
+    let card_scroll = scrolled(&card_area);
+    // 结果区画布不再拉满：内容贴顶；滚动窗铺 panel-card 底色，剩余空间即卡片内留白
+    // （2026-12-06 用户反馈「下方一大片空白」）。
+    card_scroll.add_css_class("panel-card");
+    card_scroll.set_margin_top(6);
+    card_page.append(&card_scroll);
+    card_area.append(&cards);
+    // 初始空态：首次抽卡前给出明确引导，避免结果区空白虚空。
+    let empty_hint = gtk::Label::new(Some("还没有抽卡结果：在右上角选择创作工程，然后在左侧选择抽卡目的或素材分类，点左下方「随机抽卡」开始。"));
+    empty_hint.add_css_class("empty-state"); empty_hint.set_wrap(true);
+    cards.append(&empty_hint);
+    notebook.append_page(&card_page, Some(&gtk::Label::new(Some("灵感卡片"))));
+    let output = gtk::TextView::builder().editable(false).monospace(true)
+        .wrap_mode(gtk::WrapMode::WordChar).build();
+    let output_scroll = scrolled(&output);
+    notebook.append_page(&output_scroll, Some(&gtk::Label::new(Some("格式化输出"))));
+    view_result.append(&notebook);
+    view_stack.add_named(&view_result, Some("result"));
+
+    // —— 历史视图：本页内浏览全部/仅收藏历史，支持原结果查看、重抽、备注与删除（行内确认）。
+    let view_history = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    let history_header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let history_section = gtk::Label::new(Some("抽卡历史"));
+    history_section.add_css_class("section-title"); history_section.set_halign(gtk::Align::Start);
+    history_section.set_hexpand(true);
+    let history_back = gtk::Button::with_label("← 返回结果");
+    history_back.add_css_class("btn-soft"); history_back.set_valign(gtk::Align::Center);
+    history_back.set_tooltip_text(Some("返回抽卡结果视图"));
+    history_header.append(&history_section); history_header.append(&history_back);
+    view_history.append(&history_header);
+    let history_all = gtk::ToggleButton::with_label("全部历史"); history_all.add_css_class("chip");
+    let history_fav = gtk::ToggleButton::with_label("仅收藏"); history_fav.add_css_class("chip");
+    history_all.set_active(true);
+    let history_filters = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    history_filters.append(&history_all); history_filters.append(&history_fav);
+    view_history.append(&history_filters);
+    let history_list = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    let history_hint = gtk::Label::new(Some("还没有历史记录：完成抽卡后，这里会显示每次抽卡的结果。"));
+    history_hint.add_css_class("empty-state"); history_hint.set_wrap(true);
+    history_list.append(&history_hint);
+    let history_scroll = scrolled(&history_list);
+    history_scroll.add_css_class("panel-card"); history_scroll.set_margin_top(6);
+    view_history.append(&history_scroll);
+    view_stack.add_named(&view_history, Some("history"));
+
+    let history_fav_only = Rc::new(std::cell::Cell::new(false));
+    ResultViews { view_stack, favorite, history, copy, copy_all, export, notebook, cards, cards_grid, cards_compact, layout, output, history_list, history_fav_only, card_area, history_back, history_all, history_fav }
+}
+
 /// 底部日志区 + 状态栏 + 拖拽调高（自 build() 切出的控件群；root 挂载在函数内完成，
 /// 返回值仅供 Ui 构造与回调挂接使用）。2026-12-07（规则 22 控件群第二刀）。
 #[allow(clippy::type_complexity)]
@@ -577,99 +697,9 @@ pub fn build(app: &gtk::Application) {
     config.append(&action_bar);
     paned.set_start_child(Some(&config));
 
-// 视图栈：抽卡结果 / 抽卡历史，同页内切换，不弹窗。
-    let view_stack = gtk::Stack::new();
-    view_stack.set_hexpand(true); view_stack.set_vexpand(true);
-    view_stack.set_transition_type(gtk::StackTransitionType::Crossfade);
-
-    // —— 结果视图：顶部是对当前结果的操作工具条，中间卡片/文本双视图。
-    let view_result = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    let result_section = gtk::Label::new(Some("抽卡结果"));
-    result_section.add_css_class("section-title"); result_section.set_halign(gtk::Align::Start);
-    view_result.append(&result_section);
-    // 工具条收敛为「对当前抽卡结果的操作」；素材库入口统一在顶部「词条管理」导航卡，不再两处重复。
-    let toolbar = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    let favorite = gtk::Button::with_label("★ 收藏"); favorite.set_sensitive(false);
-    favorite.set_tooltip_text(Some("收藏 / 取消收藏当前结果"));
-    let history = gtk::Button::with_label("🕘 历史");
-    history.set_tooltip_text(Some("在本页查看抽卡历史，可按仅收藏过滤并复现"));
-    let copy = gtk::Button::with_label("📋 复制");
-    copy.set_tooltip_text(Some("复制「格式化输出」页的当前文本"));
-    let copy_all = gtk::Button::with_label("⧉ 复制全部卡片");
-    copy_all.set_tooltip_text(Some("复制当前全部结果卡片内容（含档案与当前状态）"));
-    let export = gtk::Button::with_label("💾 导出");
-    export.set_tooltip_text(Some("把当前格式化输出保存为文件"));
-    for button in [&favorite, &history, &copy, &copy_all, &export] {
-        button.add_css_class("tool-btn");
-        toolbar.append(button);
-    }
-    view_result.append(&toolbar);
-
-    let notebook = gtk::Notebook::new(); notebook.set_hexpand(true); notebook.set_vexpand(true);
-    // 结果卡片三种布局：单列（详情）/ 网格（对比浏览）/ 紧凑列表（速览）；由布局切换器实时切换。
-    let cards = gtk::Box::new(gtk::Orientation::Vertical, 14);
-    // 网格布局用均分列宽的 Grid：FlowBox 按最宽子件的自然宽度分列，换行标签会把列撑满，
-    // 网格会退化成单列；Grid 的均分列与自然宽度无关，2 列稳定成立。
-    let cards_grid = gtk::Grid::new();
-    cards_grid.set_column_homogeneous(true);
-    cards_grid.set_column_spacing(12); cards_grid.set_row_spacing(12);
-    let cards_compact = gtk::Box::new(gtk::Orientation::Vertical, 4);
-    let card_area = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    let card_page = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    let layout_bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let layout_label = gtk::Label::new(Some("卡片布局"));
-    layout_label.add_css_class("dim-label"); layout_label.set_valign(gtk::Align::Center);
-    let layout = gtk::DropDown::from_strings(&["单列", "网格", "紧凑列表"]);
-    layout.set_selected(0); layout.set_valign(gtk::Align::Center);
-    layout.set_tooltip_text(Some("三种布局信息一致，仅排布不同"));
-    layout_bar.append(&layout_label); layout_bar.append(&layout);
-    card_page.append(&layout_bar);
-    let card_scroll = scrolled(&card_area);
-    // 结果区画布不再拉满：内容贴顶；滚动窗铺 panel-card 底色，剩余空间即卡片内留白
-    // （2026-12-06 用户反馈「下方一大片空白」）。
-    card_scroll.add_css_class("panel-card");
-    card_scroll.set_margin_top(6);
-    card_page.append(&card_scroll);
-    card_area.append(&cards);
-    // 初始空态：首次抽卡前给出明确引导，避免结果区空白虚空。
-    let empty_hint = gtk::Label::new(Some("还没有抽卡结果：在右上角选择创作工程，然后在左侧选择抽卡目的或素材分类，点左下方「随机抽卡」开始。"));
-    empty_hint.add_css_class("empty-state"); empty_hint.set_wrap(true);
-    cards.append(&empty_hint);
-    notebook.append_page(&card_page, Some(&gtk::Label::new(Some("灵感卡片"))));
-    let output = gtk::TextView::builder().editable(false).monospace(true)
-        .wrap_mode(gtk::WrapMode::WordChar).build();
-    let output_scroll = scrolled(&output);
-    notebook.append_page(&output_scroll, Some(&gtk::Label::new(Some("格式化输出"))));
-    view_result.append(&notebook);
-    view_stack.add_named(&view_result, Some("result"));
-
-    // —— 历史视图：本页内浏览全部/仅收藏历史，支持原结果查看、重抽、备注与删除（行内确认）。
-    let view_history = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    let history_header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let history_section = gtk::Label::new(Some("抽卡历史"));
-    history_section.add_css_class("section-title"); history_section.set_halign(gtk::Align::Start);
-    history_section.set_hexpand(true);
-    let history_back = gtk::Button::with_label("← 返回结果");
-    history_back.add_css_class("btn-soft"); history_back.set_valign(gtk::Align::Center);
-    history_back.set_tooltip_text(Some("返回抽卡结果视图"));
-    history_header.append(&history_section); history_header.append(&history_back);
-    view_history.append(&history_header);
-    let history_all = gtk::ToggleButton::with_label("全部历史"); history_all.add_css_class("chip");
-    let history_fav = gtk::ToggleButton::with_label("仅收藏"); history_fav.add_css_class("chip");
-    history_all.set_active(true);
-    let history_filters = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    history_filters.append(&history_all); history_filters.append(&history_fav);
-    view_history.append(&history_filters);
-    let history_list = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    let history_hint = gtk::Label::new(Some("还没有历史记录：完成抽卡后，这里会显示每次抽卡的结果。"));
-    history_hint.add_css_class("empty-state"); history_hint.set_wrap(true);
-    history_list.append(&history_hint);
-    let history_scroll = scrolled(&history_list);
-    history_scroll.add_css_class("panel-card"); history_scroll.set_margin_top(6);
-    view_history.append(&history_scroll);
-    view_stack.add_named(&view_history, Some("history"));
-
-    paned.set_end_child(Some(&view_stack));
+    // 结果/历史视图群——见 build_result_views()
+    let views = build_result_views();
+    paned.set_end_child(Some(&views.view_stack));
     // Paned 位置必须在两个子件都挂载后设置：先设再加子件会被 GTK4 分配逻辑重置为默认比例。
     paned.set_position(352);
 
@@ -700,7 +730,7 @@ pub fn build(app: &gtk::Application) {
     let last_draw = Rc::new(RefCell::new(None));
     let scenes = Rc::new(RefCell::new(Vec::new()));
     let ui = Rc::new(Ui { window: window.clone(), server, token, conn_btn: connect.clone(), category_flow, categories, catalog, limits,
-        count, format, seed, tag_filter, category_fields: Rc::new(RefCell::new(Vec::new())), status, cards, cards_grid, cards_compact, card_area, layout: layout.clone(), output, last_draw, favorite: favorite.clone(), scenes, active_pending_id: Rc::new(RefCell::new(None)),
+    count, format, seed, tag_filter, category_fields: Rc::new(RefCell::new(Vec::new())), status, cards: views.cards.clone(), cards_grid: views.cards_grid.clone(), cards_compact: views.cards_compact.clone(), card_area: views.card_area.clone(), layout: views.layout.clone(), output: views.output.clone(), last_draw, favorite: views.favorite.clone(), scenes, active_pending_id: Rc::new(RefCell::new(None)),
         purpose_section_title: purpose_section_title.clone(), purpose_groups: purpose_groups.clone(),
         settings_slot: settings_slot.clone(), settings_built: Rc::new(std::cell::Cell::new(false)),
         conn_status_label: gtk::Label::new(None), settings_status: gtk::Label::new(None),
@@ -726,8 +756,8 @@ pub fn build(app: &gtk::Application) {
         active_project: Rc::new(RefCell::new(None)),
         project_ids: Rc::new(RefCell::new(Vec::new())), project_pending_select: Rc::new(RefCell::new(None)),
         purposes_cache: Rc::new(RefCell::new(Vec::new())),
-        stack: stack.clone(), tab_draw: tab_draw.clone(), tab_manage: tab_manage.clone(), view_stack: view_stack.clone(),
-        history_list: history_list.clone(), history_fav_only: Rc::new(std::cell::Cell::new(false)), manage_slot: manage_slot.clone(), manage_built: Rc::new(std::cell::Cell::new(false)),
+        stack: stack.clone(), tab_draw: tab_draw.clone(), tab_manage: tab_manage.clone(), view_stack: views.view_stack.clone(),
+        history_list: views.history_list.clone(), history_fav_only: views.history_fav_only.clone(), manage_slot: manage_slot.clone(), manage_built: Rc::new(std::cell::Cell::new(false)),
         projects_cache: Rc::new(RefCell::new(Vec::new())),
         new_project_name: gtk::Entry::new(),
         project_label: project_label.clone(),
@@ -774,13 +804,13 @@ pub fn build(app: &gtk::Application) {
     }});
     random.connect_clicked({ let ui = ui.clone(); move |_| draw_random(&ui) });
     draw.connect_clicked({ let ui = ui.clone(); move |_| draw_cards(&ui) });
-    layout.connect_selected_notify({ let ui = ui.clone(); move |_| {
+    views.layout.connect_selected_notify({ let ui = ui.clone(); move |_| {
         apply_card_layout(&ui);
         if let Some(response) = ui.last_draw.borrow().clone() { render_cards(&ui, &response); }
         let name = ["单列", "网格", "紧凑列表"][ui.layout.selected().min(2) as usize];
         ui.status.set_text(&format!("已切换到{name}布局；信息内容不变。"));
     }});
-    copy_all.connect_clicked({ let ui = ui.clone(); move |_| {
+    views.copy_all.connect_clicked({ let ui = ui.clone(); move |_| {
         let Some(response) = ui.last_draw.borrow().clone() else {
             ui.status.set_text("复制失败：请先完成一次抽卡。");
             return;
@@ -788,11 +818,11 @@ pub fn build(app: &gtk::Application) {
         let text = response.groups.iter().map(|group| group_text(&ui, group)).collect::<Vec<_>>().join("\n\n");
         copy_text(&ui, &text, "已复制全部卡片内容（含档案与当前状态）到剪贴板。");
     }});
-    favorite.connect_clicked({ let ui = ui.clone(); move |_| toggle_favorite(&ui) });
-    history.connect_clicked({ let ui = ui.clone(); move |_| show_history(&ui) });
-    history_back.connect_clicked({ let ui = ui.clone(); move |_| ui.view_stack.set_visible_child_name("result") });
-    for (button, favorite_only) in [(&history_all, false), (&history_fav, true)] {
-        let ui = ui.clone(); let all = history_all.clone(); let fav = history_fav.clone();
+    views.favorite.connect_clicked({ let ui = ui.clone(); move |_| toggle_favorite(&ui) });
+    views.history.connect_clicked({ let ui = ui.clone(); move |_| show_history(&ui) });
+    views.history_back.connect_clicked({ let ui = ui.clone(); move |_| ui.view_stack.set_visible_child_name("result") });
+    for (button, favorite_only) in [(&views.history_all, false), (&views.history_fav, true)] {
+        let ui = ui.clone(); let all = views.history_all.clone(); let fav = views.history_fav.clone();
         button.connect_clicked(move |_| {
             all.set_active(!favorite_only);
             fav.set_active(favorite_only);
@@ -822,7 +852,7 @@ pub fn build(app: &gtk::Application) {
     // 初始渲染：连接前缓存为空（显空态引导），连接后 load_projects → refresh_project_context 会重建。
     render_project_label(&ui);
 
-    copy.connect_clicked({ let ui = ui.clone(); move |_| {
+    views.copy.connect_clicked({ let ui = ui.clone(); move |_| {
         let text = ui.output.buffer().text(&ui.output.buffer().start_iter(), &ui.output.buffer().end_iter(), false);
         if text.trim().is_empty() {
             ui.status.set_text("暂无格式化输出，请先完成一次抽卡。");
@@ -831,7 +861,7 @@ pub fn build(app: &gtk::Application) {
         if let Some(display) = gdk::Display::default() { display.clipboard().set_text(text.as_str()); }
         ui.status.set_text("已复制格式化输出。");
     }});
-    export.connect_clicked({ let ui = ui.clone(); move |_| export_output(&ui) });
+    views.export.connect_clicked({ let ui = ui.clone(); move |_| export_output(&ui) });
     connect_service(&ui);
     // 临时离屏截图钩子（0.4.0 视觉验收，验收后删除）：设置 MUSE_UI_CAPTURE=<输出目录> 时，
     // 启动后等待服务端数据装载，依次切换页面渲染 PNG，完成后自动退出进程。
