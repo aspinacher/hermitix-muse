@@ -18,6 +18,7 @@
 //! 组内并集/组间交集）；不含联网补全与生成回退（离线无生成能力）。
 
 pub mod prefs;
+pub mod prefs_apply;
 pub mod tags;
 
 use crate::AppliedPreference;
