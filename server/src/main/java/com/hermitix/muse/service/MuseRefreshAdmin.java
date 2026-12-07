@@ -49,6 +49,14 @@ final class MuseRefreshAdmin {
     private static String safeMessage(RuntimeException failure) {
         String message = failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage();
         return message.length() > 160 ? message.substring(0, 160) : message;
+    }
+
+    String normalizeQuery(String query) {
+        if (query == null) return "";
+        int max = setting("online.query.max.length");
+        String clean = query.trim();
+        if (clean.length() > max) throw new IllegalArgumentException("联网补全关键词最多 " + max + " 个字符");
+        return clean;
     }
 
     synchronized Map<String, Instant> refreshTimes() { return refreshTimes; }

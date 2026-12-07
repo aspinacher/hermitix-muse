@@ -108,7 +108,7 @@ public final class MuseService implements AutoCloseable {
 
     public List<Map<String, Object>> categories() { return categories("local"); }
     public List<Map<String, Object>> categories(String userId) {
-        String owner = normalizeUser(userId);
+        String owner = MuseServiceSupport.normalizeUser(userId);
         List<Map<String, Object>> result = new ArrayList<>();
         for (MuseCategory category : catalog.categories()) {
             Map<String, Object> item = new LinkedHashMap<>();
@@ -127,7 +127,7 @@ public final class MuseService implements AutoCloseable {
 
     /** 桌面端启动元数据：数据库分类列表 + 全部业务配置（键 → 当前值）+ 分类档案字段定义（V11）。 */
     public Map<String, Object> bootstrap(String userId) {
-        normalizeUser(userId);
+        MuseServiceSupport.normalizeUser(userId);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("categories", categories(userId));
         result.put("settings", catalog.settings());
@@ -155,7 +155,7 @@ public final class MuseService implements AutoCloseable {
     // ---- 项目归属（Project 1:N Purpose，强归属；归档冻结） ----
 
     public List<Map<String, Object>> projects(String userId) {
-        String owner = normalizeUser(userId);
+        String owner = MuseServiceSupport.normalizeUser(userId);
         List<Map<String, Object>> result = new ArrayList<>();
         int limit = setting("project.list.limit.max");
         for (MuseProject project : repository.mapper(MuseProjectMapper.class).listByOwner(owner, limit)) {
@@ -165,7 +165,7 @@ public final class MuseService implements AutoCloseable {
     }
 
     public Map<String, Object> createProject(MuseProjectInput input, String userId) {
-        String owner = normalizeUser(userId);
+        String owner = MuseServiceSupport.normalizeUser(userId);
         String name = projectName(input);
         String description = projectDescription(input);
         MuseProjectMapper mapper = repository.mapper(MuseProjectMapper.class);
@@ -189,7 +189,7 @@ public final class MuseService implements AutoCloseable {
     }
 
     public Map<String, Object> updateProject(String id, MuseProjectInput input, String userId) {
-        String owner = normalizeUser(userId);
+        String owner = MuseServiceSupport.normalizeUser(userId);
         MuseProjectMapper mapper = repository.mapper(MuseProjectMapper.class);
         MuseProject project = requireProject(id, owner);
         requireActiveProject(project, "修改项目");
@@ -222,7 +222,7 @@ public final class MuseService implements AutoCloseable {
     }
 
     private Map<String, Object> changeProjectStatus(String id, String userId, String status, String action) {
-        String owner = normalizeUser(userId);
+        String owner = MuseServiceSupport.normalizeUser(userId);
         MuseProjectMapper mapper = repository.mapper(MuseProjectMapper.class);
         MuseProject project = requireProject(id, owner);
         if (mapper.updateStatus(id, owner, status, LocalDateTime.now()) != 1) {
@@ -288,7 +288,7 @@ public final class MuseService implements AutoCloseable {
 
     /** 列出当前用户的抽卡目的（含词条 ID 列表），供桌面端动态构建选择器。 */
     public List<Map<String, Object>> purposes(String userId) {
-        String owner = normalizeUser(userId);
+        String owner = MuseServiceSupport.normalizeUser(userId);
         List<Map<String, Object>> result = new ArrayList<>();
         int limit = setting("purpose.list.limit.max");
         for (MusePurpose purpose : repository.mapper(MusePurposeMapper.class).listByOwner(owner, limit)) {
@@ -309,9 +309,8 @@ public final class MuseService implements AutoCloseable {
 
     Map<String, String> categoryLabels(List<MuseCategory> categories) { return historyAdmin.categoryLabels(categories); }
 
-
     public Map<String, Object> createPurpose(MusePurposeInput input, String userId) {
-        String owner = normalizeUser(userId);
+        String owner = MuseServiceSupport.normalizeUser(userId);
         MuseProject project = requireActiveProject(input == null ? null : input.projectId(), owner);
         List<String> terms = validatedTerms(input, owner);
         String name = purposeName(input);
@@ -339,7 +338,7 @@ public final class MuseService implements AutoCloseable {
     }
 
     public Map<String, Object> updatePurpose(String id, MusePurposeInput input, String userId) {
-        String owner = normalizeUser(userId);
+        String owner = MuseServiceSupport.normalizeUser(userId);
         MusePurposeMapper mapper = repository.mapper(MusePurposeMapper.class);
         MusePurpose existing = requirePurpose(id, owner);
         MuseProject project = requireActiveProject(existing.getProjectId(), owner);
@@ -369,7 +368,7 @@ public final class MuseService implements AutoCloseable {
     }
 
     public void deletePurpose(String id, String userId) {
-        String owner = normalizeUser(userId);
+        String owner = MuseServiceSupport.normalizeUser(userId);
         MusePurpose existing = requirePurpose(id, owner);
         requireActiveProject(existing.getProjectId(), owner);
         MusePurposeMapper mapper = repository.mapper(MusePurposeMapper.class);
@@ -504,12 +503,6 @@ public final class MuseService implements AutoCloseable {
 
     List<MuseMaterial> allMaterials(String categoryId, String owner) { return materialAdmin.allMaterials(categoryId, owner); }
 
-
-    private <T> T readJson(String value, Class<T> type) {
-        try { return json.readValue(value, type); }
-        catch (Exception failure) { throw new IllegalStateException("偏好配置解析失败", failure); }
-    }
-
     private void requireAccessibleMaterial(String id, String owner) {
         MuseMaterial material = repository.mapper(MuseMaterialMapper.class).findById(id);
         if (material == null || ("custom".equals(material.getSource())
@@ -521,7 +514,7 @@ public final class MuseService implements AutoCloseable {
     public Map<String, Object> refresh(List<String> categoryIds, String query, int limit) {
         List<MuseCategory> categories = categoryIds == null || categoryIds.isEmpty()
                 ? catalog.categories() : validateCategories(categoryIds);
-        String cleanQuery = normalizeQuery(query);
+        String cleanQuery = refreshAdmin.normalizeQuery(query);
         int capped = Math.max(1, Math.min(setting("materials.refresh.limit.max"), limit));
         List<MuseRefreshAdmin.RefreshOutcome> outcomes = refreshInParallel(categories, cleanQuery, capped, true);
         List<Map<String, Object>> details = new ArrayList<>();
@@ -545,7 +538,7 @@ public final class MuseService implements AutoCloseable {
 
     public MuseDrawResult draw(MuseDrawRequest request, String userId) {
         if (request == null) throw new IllegalArgumentException("请求体不能为空");
-        String owner = normalizeUser(userId);
+        String owner = MuseServiceSupport.normalizeUser(userId);
         String purposeId = request.purposeId() == null || request.purposeId().isBlank()
                 ? null : request.purposeId().trim();
         boolean directCategories = request.categories() != null && !request.categories().isEmpty();
@@ -601,7 +594,7 @@ public final class MuseService implements AutoCloseable {
         }
         String format = request.format() == null || request.format().isBlank() ? "markdown" : request.format().trim().toLowerCase(Locale.ROOT);
         if (!Set.of("markdown", "json", "text").contains(format)) throw new IllegalArgumentException("输出格式仅支持 markdown、json、text");
-        String query = normalizeQuery(request.query());
+        String query = refreshAdmin.normalizeQuery(request.query());
         List<String> warnings = new ArrayList<>();
         if (request.online()) {
             for (MuseRefreshAdmin.RefreshOutcome outcome : refreshInParallel(categories, query, Math.max(12, request.count()), false)) {
@@ -683,8 +676,8 @@ public final class MuseService implements AutoCloseable {
         MuseDraw history = new MuseDraw();
         history.setId(id);
         history.setUserId(owner);
-        history.setCategoriesJson(writeJson(categories.stream().map(MuseCategory::id).toList()));
-        history.setGroupsJson(writeJson(groups));
+        history.setCategoriesJson(MuseServiceSupport.writeJson(json, categories.stream().map(MuseCategory::id).toList()));
+        history.setGroupsJson(MuseServiceSupport.writeJson(json, groups));
         history.setFormat(format);
         history.setContent(content);
         history.setSeed(seed);
@@ -699,32 +692,25 @@ public final class MuseService implements AutoCloseable {
             snapshot.put("name", purpose.getName());
             snapshot.put("categories", categories.stream().map(MuseCategory::id).toList());
             snapshot.put("terms", repository.mapper(MusePurposeMapper.class).listTermIds(purposeId));
-            history.setPurposeSnapshotJson(writeJson(snapshot));
+            history.setPurposeSnapshotJson(MuseServiceSupport.writeJson(json, snapshot));
         }
         if (!appliedPreferences.isEmpty()) {
             Map<String, Object> prefSnapshot = new LinkedHashMap<>();
             prefSnapshot.put("preferences", appliedPreferences);
-            history.setPrefSnapshotJson(writeJson(prefSnapshot));
+            history.setPrefSnapshotJson(MuseServiceSupport.writeJson(json, prefSnapshot));
         }
         history.setCreatedAt(createdAt);
         repository.mapper(MuseDrawMapper.class).insert(history);
         return new MuseDrawResult(id, groups, format, content, List.copyOf(warnings), createdAt, seed,
                 false, null, history.getAlgorithm(), fingerprint, purposeId,
-                history.getPurposeSnapshotJson() == null ? null : readJson(history.getPurposeSnapshotJson()),
-                history.getPrefSnapshotJson() == null ? null : readJson(history.getPrefSnapshotJson()),
+                history.getPurposeSnapshotJson() == null ? null : MuseServiceSupport.readJson(json, history.getPurposeSnapshotJson()),
+                history.getPrefSnapshotJson() == null ? null : MuseServiceSupport.readJson(json, history.getPrefSnapshotJson()),
                 List.copyOf(appliedPreferences));
     }
 
     int setting(String key) { return catalog.settingInt(key); }
 
-
-
-
     List<MuseMaterial> enabledMaterials(String categoryId, String owner) { return materialAdmin.enabledMaterials(categoryId, owner); }
-
-
-
-
 
     /** 目录指纹（CLI S3 oracle 与服务端共用同一公式，包私有可见供测试夹具调用）。 */
     static String catalogFingerprint(List<MuseCategory> categories, Map<String, List<MuseMaterial>> pools) {
@@ -768,49 +754,15 @@ public final class MuseService implements AutoCloseable {
         }
         return result;
     }
-    private String normalizeQuery(String query) {
-        if (query == null) return "";
-        int max = setting("online.query.max.length");
-        String clean = query.trim();
-        if (clean.length() > max) throw new IllegalArgumentException("联网检索关键词最多 " + max + " 个字符");
-        return clean;
-    }
-    private static String normalizeUser(String userId) {
-        if (userId == null || userId.isBlank()) return "local";
-        String clean = userId.trim();
-        if (clean.length() > 64) throw new IllegalArgumentException("用户 ID 最多 64 个字符");
-        return clean;
-    }
-    private static String safeMessage(RuntimeException failure) {
-        String message = failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage();
-        return message.length() > 160 ? message.substring(0, 160) : message;
-    }
 
-
-
-    private String writeJson(Object value) {
-        try { return json.writeValueAsString(value); }
-        catch (Exception failure) { throw new IllegalStateException("抽卡历史序列化失败", failure); }
-    }
-    private Object readJson(String value) {
-        try { return json.readValue(value, new TypeReference<Object>() { }); }
-        catch (Exception failure) { throw new IllegalStateException("抽卡历史解析失败", failure); }
-    }
 
     // ---- 抽卡采样（均匀/加权）委托 MuseDrawSampler（2026-12-07 拆出，规则 22）----
 
-    static List<MuseMaterial> uniformTake(MuseCategory category, List<MuseMaterial> sortedPool, RandomGenerator random, int count) {
-        return MuseDrawSampler.uniformTake(category, sortedPool, random, count);
-    }
+    static List<MuseMaterial> uniformTake(MuseCategory c, List<MuseMaterial> pool, RandomGenerator r, int n) { return MuseDrawSampler.uniformTake(c, pool, r, n); }
 
-    static List<MuseMaterial> weightedSample(List<MuseMaterial> pool, double[] weights, int count, RandomGenerator random) {
-        return MuseDrawSampler.weightedSample(pool, weights, count, random);
-    }
+    static List<MuseMaterial> weightedSample(List<MuseMaterial> pool, double[] w, int n, RandomGenerator r) { return MuseDrawSampler.weightedSample(pool, w, n, r); }
 
-    static String preferenceAwareFingerprint(List<MuseCategory> categories, Map<String, List<MuseMaterial>> pools, List<Map<String, Object>> applied) {
-        return MuseDrawSampler.preferenceAwareFingerprint(categories, pools, applied);
-    }
-
+    static String preferenceAwareFingerprint(List<MuseCategory> cs, Map<String, List<MuseMaterial>> pools, List<Map<String, Object>> applied) { return MuseDrawSampler.preferenceAwareFingerprint(cs, pools, applied); }
 
     private static boolean isDuplicateKey(RuntimeException failure) {
         Throwable cursor = failure;
@@ -833,10 +785,7 @@ public final class MuseService implements AutoCloseable {
 
     synchronized Map<String, Instant> refreshTimes() { return refreshAdmin.refreshTimes(); }
 
-    private List<MuseRefreshAdmin.RefreshOutcome> refreshInParallel(List<MuseCategory> categories,
-            String query, int limit, boolean force) {
-        return refreshAdmin.refreshInParallel(categories, query, limit, force);
-    }
+    private List<MuseRefreshAdmin.RefreshOutcome> refreshInParallel(List<MuseCategory> categories, String query, int limit, boolean force) { return refreshAdmin.refreshInParallel(categories, query, limit, force); }
 
     @Override public void close() { executor.shutdownNow(); }
 }
