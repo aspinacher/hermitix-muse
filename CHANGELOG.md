@@ -6,6 +6,7 @@
 
 ### 变更
 
+- **GTK4 弃用 API 清零（重构 P0-1）**：FileChooserDialog/FileChooserNative 族 14 处全部迁到 `gtk::FileDialog` 异步 API（导出抽卡结果/导入词条/导出词条三处）；取消语义显式化（Err(Cancelled) 静默无副作用），落盘失败路径保留；desktop clippy deprecated **23→0**；正反案例四层证据（编译 0 弃用/parse_import_file 6 单测/三页渲染字节级零回归/门禁六步全 0）；弹窗交互目视待用户侧（屏幕锁定）；交接 §161。
 
 - **数据卫生三模式脚本就绪（§127）**：`scripts/data-hygiene.ps1`（DryRun/-CleanSmoke/-OnlyEncodingPref）——快照前置自检（三重门）、显式目标规则（乱码偏好=??或快照 id / 冒烟目的=冒*）、删偏好先于删目的、收口重拉计数；DryRun 实测与 §86 挂起清单逐条对上。执行权在用户（三选一一词即动）。
 - **测试计数一手核验与纠错（§125/§126）**：oracle 计数修正为真实口径「两族各 1080、合计 2160 组」（夹具 vectorCount + 生成器 VECTOR_COUNT + Rust 回放三源）——原文档「7080（draw 2160 + preference 4920）」系三族时代总数被错误拆分，含 round 6 引入错误的回退；E2E「七通道」改「六通道」（组合通道随功能下线移除）。矩阵全部计数类声称自此有一手证据。
