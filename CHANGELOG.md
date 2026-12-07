@@ -6,6 +6,7 @@
 
 ### 变更
 
+- **P3 CLI 首拆**：抽卡离线执行域 → `crates/muse-cli/src/draw_offline.rs`（385 行）；**commands.rs 1276 → 939 行（wc -l）**；usage 等 6 个母文件助手提 pub(crate)；36 CLI 测试+门禁六步全 0；报数口径新增 git status 预核；交接 §191。
 - **P3 外移刀 —— ui.rs 规则22 达标**：四个 build_* 函数按归属外移（topbar/log→ui_shell、views→新 ui_views.rs、purpose→ui_purpose）；**ui.rs 990 → 685 行（wc -l）**；回应协同路线复核（函数化≠变小→外移才真降）；clippy 干净、8/8、门禁六步全 0；交接 §190。
 - **P3 build() 第四刀**：抽卡目的卡（分组卡 A）→ `build_purpose_card()` + `PurposeCard` 构件包（12 字段）；挂载行留 build()；ui.rs 968→990；VCS 重做纪律本轮生效（一次触坑一轮全绿）；clippy 干净、8/8、门禁六步全 0；交接 §189。
 - **P3 build() 第三刀**：结果/历史视图群 → `build_result_views()` + `ResultViews` 构件包（18 字段）；**build() 主体 570 → 366 行**；引用改写走「枚举清单→逐行精确替换」；两次文本手术事故均从 VCS 干净重做（教训升级：第二次修复必须从 VCS 重来）；clippy 干净、8/8、门禁六步全 0；交接 §188。
