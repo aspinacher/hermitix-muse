@@ -212,6 +212,84 @@ pub(crate) struct Ui {
     pub(crate) responsive: Responsive,
 }
 
+/// 抽卡目的卡（分组卡 A）：目的 chips 区 + 管理目的折叠面板（列表/编辑/停用/删除/新建）。
+/// 2026-12-07 自 build() 切出（规则 22 控件群第四刀）——返回 PurposeCard 构件包。
+struct PurposeCard {
+    purpose_section_title: gtk::Label,
+    purpose_groups: gtk::Box,
+    purpose_revealer: gtk::Revealer,
+    purpose_name: gtk::Entry,
+    purpose_terms: gtk::Box,
+    purpose_status: gtk::Label,
+    purpose_manage_toggle: gtk::Button,
+    purpose_manage_revealer: gtk::Revealer,
+    purpose_manage_list: gtk::Box,
+    purpose_save_btn: gtk::Button,
+    manage_new: gtk::Button,
+    purpose_section: gtk::Box,
+}
+
+fn build_purpose_card() -> PurposeCard {
+    // 抽卡目的区（0.4.0）：项目已在右上角选择，页面不再重复项目名——只列当前工程下的
+    // 抽卡目的（按当前工程静默过滤），点选 chip 即按该目的抽卡（与分类勾选互斥）。
+    // 管理目的面板（项目工作台移除后迁入抽卡页，2026-12-06）：默认收起的折叠面板，
+    // 承载目的列表 + 行内编辑/停用/删除 + 新建表单（原项目工作台职责）。
+    let purpose_manage_toggle = gtk::Button::with_label("管理目的 ▾");
+    let purpose_manage_revealer = gtk::Revealer::new();
+    let purpose_manage_list = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    let purpose_revealer = gtk::Revealer::new();
+    let purpose_name = gtk::Entry::new();
+    let purpose_terms = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    let purpose_save_btn = gtk::Button::with_label("保存目的");
+    let purpose_status = gtk::Label::new(None);
+    let purpose_section = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    purpose_section.add_css_class("purpose-subpanel");
+    let purpose_section_head = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let purpose_section_title = gtk::Label::new(Some("抽卡目的"));
+    purpose_section_title.add_css_class("config-label"); purpose_section_title.set_halign(gtk::Align::Start);
+    purpose_section_title.set_hexpand(true);
+    purpose_section_head.append(&purpose_section_title);
+    purpose_manage_toggle.add_css_class("tool-btn");
+    purpose_manage_toggle.set_tooltip_text(Some("管理当前工程下的抽卡目的：新建、编辑、停用、删除"));
+    purpose_section_head.append(&purpose_manage_toggle);
+    let purpose_groups = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    purpose_section.append(&purpose_section_head); purpose_section.append(&purpose_groups);
+    purpose_manage_revealer.set_transition_type(gtk::RevealerTransitionType::SlideDown);
+    purpose_manage_revealer.set_reveal_child(false);
+    let manage_body = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    manage_body.add_css_class("panel-card");
+    let manage_new = gtk::Button::with_label("＋ 新建目的");
+    manage_new.add_css_class("btn-soft");
+    manage_new.set_tooltip_text(Some("为当前工程新建抽卡目的：勾选词条集合后保存"));
+    manage_new.set_halign(gtk::Align::Start);
+    manage_body.append(&manage_new);
+    manage_body.append(&purpose_manage_list);
+    purpose_revealer.set_transition_type(gtk::RevealerTransitionType::SlideDown);
+    purpose_revealer.set_reveal_child(false);
+    let purpose_form = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    purpose_form.add_css_class("panel-card");
+    purpose_name.set_width_chars(10);
+    purpose_name.set_hexpand(true);
+    purpose_form.append(&purpose_name);
+    let terms_scroll = gtk::ScrolledWindow::new();
+    terms_scroll.set_child(Some(&purpose_terms));
+    terms_scroll.set_min_content_height(150);
+    terms_scroll.set_max_content_height(240);
+    terms_scroll.set_width_request(240);
+    purpose_form.append(&terms_scroll);
+    purpose_save_btn.add_css_class("btn-primary");
+    purpose_form.append(&purpose_save_btn);
+    purpose_status.set_text("勾选至少一个词条后保存；重复勾选不会生效。");
+    purpose_status.set_wrap(true); purpose_status.set_max_width_chars(24); purpose_status.set_halign(gtk::Align::Start);
+    purpose_form.append(&purpose_status);
+    purpose_revealer.set_child(Some(&purpose_form));
+    manage_body.append(&purpose_revealer);
+    purpose_manage_revealer.set_child(Some(&manage_body));
+    purpose_section.append(&purpose_manage_revealer);
+
+    PurposeCard { purpose_section_title, purpose_groups, purpose_revealer, purpose_name, purpose_terms, purpose_status, purpose_manage_toggle, purpose_manage_revealer, purpose_manage_list, purpose_save_btn, manage_new, purpose_section }
+}
+
 /// 结果/历史视图群的构件包（build_result_views 返回载体；Ui 构造取字段，回调按字段引用）。
 /// 2026-12-07 自 build() 切出（规则 22 控件群第三刀）。
 struct ResultViews {
@@ -510,64 +588,9 @@ pub fn build(app: &gtk::Application) {
     config_section.add_css_class("section-title"); config_section.set_halign(gtk::Align::Start);
     config_body.append(&config_section);
 
-    // 抽卡目的区（0.4.0）：项目已在右上角选择，页面不再重复项目名——只列当前工程下的
-    // 抽卡目的（按当前工程静默过滤），点选 chip 即按该目的抽卡（与分类勾选互斥）。
-    // 管理目的面板（项目工作台移除后迁入抽卡页，2026-12-06）：默认收起的折叠面板，
-    // 承载目的列表 + 行内编辑/停用/删除 + 新建表单（原项目工作台职责）。
-    let purpose_manage_toggle = gtk::Button::with_label("管理目的 ▾");
-    let purpose_manage_revealer = gtk::Revealer::new();
-    let purpose_manage_list = gtk::Box::new(gtk::Orientation::Vertical, 4);
-    let purpose_revealer = gtk::Revealer::new();
-    let purpose_name = gtk::Entry::new();
-    let purpose_terms = gtk::Box::new(gtk::Orientation::Vertical, 4);
-    let purpose_save_btn = gtk::Button::with_label("保存目的");
-    let purpose_status = gtk::Label::new(None);
-    let purpose_section = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    purpose_section.add_css_class("purpose-subpanel");
-    let purpose_section_head = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    let purpose_section_title = gtk::Label::new(Some("抽卡目的"));
-    purpose_section_title.add_css_class("config-label"); purpose_section_title.set_halign(gtk::Align::Start);
-    purpose_section_title.set_hexpand(true);
-    purpose_section_head.append(&purpose_section_title);
-    purpose_manage_toggle.add_css_class("tool-btn");
-    purpose_manage_toggle.set_tooltip_text(Some("管理当前工程下的抽卡目的：新建、编辑、停用、删除"));
-    purpose_section_head.append(&purpose_manage_toggle);
-    let purpose_groups = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    purpose_section.append(&purpose_section_head); purpose_section.append(&purpose_groups);
-    purpose_manage_revealer.set_transition_type(gtk::RevealerTransitionType::SlideDown);
-    purpose_manage_revealer.set_reveal_child(false);
-    let manage_body = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    manage_body.add_css_class("panel-card");
-    let manage_new = gtk::Button::with_label("＋ 新建目的");
-    manage_new.add_css_class("btn-soft");
-    manage_new.set_tooltip_text(Some("为当前工程新建抽卡目的：勾选词条集合后保存"));
-    manage_new.set_halign(gtk::Align::Start);
-    manage_body.append(&manage_new);
-    manage_body.append(&purpose_manage_list);
-    purpose_revealer.set_transition_type(gtk::RevealerTransitionType::SlideDown);
-    purpose_revealer.set_reveal_child(false);
-    let purpose_form = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    purpose_form.add_css_class("panel-card");
-    purpose_name.set_width_chars(10);
-    purpose_name.set_hexpand(true);
-    purpose_form.append(&purpose_name);
-    let terms_scroll = gtk::ScrolledWindow::new();
-    terms_scroll.set_child(Some(&purpose_terms));
-    terms_scroll.set_min_content_height(150);
-    terms_scroll.set_max_content_height(240);
-    terms_scroll.set_width_request(240);
-    purpose_form.append(&terms_scroll);
-    purpose_save_btn.add_css_class("btn-primary");
-    purpose_form.append(&purpose_save_btn);
-    purpose_status.set_text("勾选至少一个词条后保存；重复勾选不会生效。");
-    purpose_status.set_wrap(true); purpose_status.set_max_width_chars(24); purpose_status.set_halign(gtk::Align::Start);
-    purpose_form.append(&purpose_status);
-    purpose_revealer.set_child(Some(&purpose_form));
-    manage_body.append(&purpose_revealer);
-    purpose_manage_revealer.set_child(Some(&manage_body));
-    purpose_section.append(&purpose_manage_revealer);
-    config_body.append(&purpose_section);
-
+    // 抽卡目的卡——见 build_purpose_card()
+    let purpose_card = build_purpose_card();
+        config_body.append(&purpose_card.purpose_section);
     // 分组卡 B「词条偏好」（V9）：服务端偏好的列表与启用开关；「＋ 偏好」展开页内表单（无弹窗）。
     // 独立成卡：偏好表单字段多，与抽卡参数分离避免左栏视觉混杂。
     let group_pref = gtk::Box::new(gtk::Orientation::Vertical, 8);
@@ -731,7 +754,7 @@ pub fn build(app: &gtk::Application) {
     let scenes = Rc::new(RefCell::new(Vec::new()));
     let ui = Rc::new(Ui { window: window.clone(), server, token, conn_btn: connect.clone(), category_flow, categories, catalog, limits,
     count, format, seed, tag_filter, category_fields: Rc::new(RefCell::new(Vec::new())), status, cards: views.cards.clone(), cards_grid: views.cards_grid.clone(), cards_compact: views.cards_compact.clone(), card_area: views.card_area.clone(), layout: views.layout.clone(), output: views.output.clone(), last_draw, favorite: views.favorite.clone(), scenes, active_pending_id: Rc::new(RefCell::new(None)),
-        purpose_section_title: purpose_section_title.clone(), purpose_groups: purpose_groups.clone(),
+        purpose_section_title: purpose_card.purpose_section_title.clone(), purpose_groups: purpose_card.purpose_groups.clone(),
         settings_slot: settings_slot.clone(), settings_built: Rc::new(std::cell::Cell::new(false)),
         conn_status_label: gtk::Label::new(None), settings_status: gtk::Label::new(None),
         pref_rounds: gtk::SpinButton::with_range(1.0, 20.0, 1.0),
@@ -747,8 +770,8 @@ pub fn build(app: &gtk::Application) {
         connection_summary: Rc::new(RefCell::new(String::new())),
         active_purpose_id: Rc::new(RefCell::new(None)),
         // 项目上下文（P1）：当前工程 = 抽卡的一级语境；purpose_* 表单件迁至项目页工作区组装，此处先占位。
-        purpose_revealer, purpose_name,
-        purpose_terms, purpose_status,
+        purpose_revealer: purpose_card.purpose_revealer.clone(), purpose_name: purpose_card.purpose_name.clone(),
+        purpose_terms: purpose_card.purpose_terms.clone(), purpose_status: purpose_card.purpose_status.clone(),
         pref_revealer, pref_summary_label: pref_label.clone(), pref_card_revealer, pref_purpose, pref_purpose_ids: Rc::new(RefCell::new(Vec::new())),
         pref_scope: pref_scope.clone(), pref_category: pref_category.clone(), pref_category_ids: Rc::new(RefCell::new(Vec::new())), pref_mode: pref_mode.clone(),
         pref_name, pref_terms, pref_tags_include, pref_tags_exclude, pref_boost, pref_decay, pref_cap,
@@ -761,10 +784,10 @@ pub fn build(app: &gtk::Application) {
         projects_cache: Rc::new(RefCell::new(Vec::new())),
         new_project_name: gtk::Entry::new(),
         project_label: project_label.clone(),
-        purpose_manage_toggle, purpose_manage_revealer, purpose_manage_list,
+        purpose_manage_toggle: purpose_card.purpose_manage_toggle.clone(), purpose_manage_revealer: purpose_card.purpose_manage_revealer.clone(), purpose_manage_list: purpose_card.purpose_manage_list.clone(),
         workspace_scenes: Rc::new(RefCell::new(Vec::new())),
         purpose_editing: Rc::new(RefCell::new(None)),
-        purpose_save_btn,
+        purpose_save_btn: purpose_card.purpose_save_btn.clone(),
         purpose_delete_armed: Rc::new(RefCell::new(None)),
         bar_status, log_toggle: log_toggle.clone(), log_panel, log_view, log_count, log_revealer, logs, log_open, log_height,
         responsive: Responsive::start(&window) });
@@ -841,7 +864,7 @@ pub fn build(app: &gtk::Application) {
         ui.purpose_manage_toggle.set_label(if next { "收起管理 ▴" } else { "管理目的 ▾" });
         if next { render_purpose_manage_list(&ui); }
     }});
-    manage_new.connect_clicked({ let ui = ui.clone(); move |_| {
+    purpose_card.manage_new.connect_clicked({ let ui = ui.clone(); move |_| {
         if ui.active_project.borrow().is_none() {
             ui.purpose_status.set_text("请先在「设置」页新建创作工程，再定义抽卡目的。");
             return;
