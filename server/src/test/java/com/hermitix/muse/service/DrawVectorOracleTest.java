@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 用服务端真实代码路径（{@link MuseService#uniformTake} + {@link MuseService#catalogFingerprint}；
  * S4 追加 {@link MusePreferenceResolver#resolve} + {@link MuseService#weightedSample} +
  * {@link MuseService#chainFor} + {@link MuseService#preferenceAwareFingerprint} +
- * {@link MuseService#weightClamps}）生成两组 ≥1000 向量：
+ * {@link MusePreferenceAdmin#weightClamps}）生成两组 ≥1000 向量：
  * <ul>
  *   <li>{@code evals/draw-vectors.json}——均匀路径 java-random-v1；</li>
  *   <li>{@code evals/preference-draw-vectors.json}——偏好链路径 java-random-v1/-w1
@@ -36,7 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *   <li>appearance = {@code a-<id>}、background 同规则仅当池序号 % 5 == 0（非 null 分支）；</li>
  *   <li>updatedAt 固定 {@code 2026-01-01T00:00:01}。</li>
  *   <li>偏好 raw 输入（selector/params/priority/createdAt）原样进向量，权重钳制由 Rust 侧
- *       以同一 {@link MuseService#weightClamps} 口径应用（服务端生成侧同样调用）；</li>
+ *       以同一 {@link MusePreferenceAdmin#weightClamps} 口径应用（服务端生成侧同样调用）；</li>
  *   <li>settings 固定 {@code weightMin=0.1, weightMax=10.0, capMax=100.0}（现网口径），warnOnFallback 交替。</li>
  * </ul>
  *
@@ -499,7 +499,7 @@ final class DrawVectorOracleTest {
         return raw;
     }
 
-    /** raw → Loaded（权重钳制走服务端共用 {@link MuseService#weightClamps}，与 parsePreference 同口径）。 */
+    /** raw → Loaded（权重钳制走服务端共用 {@link MusePreferenceAdmin#weightClamps}，与 parsePreference 同口径）。 */
     private static MusePreferenceResolver.Loaded loadedFrom(Map<String, Object> raw) {
         @SuppressWarnings("unchecked")
         Map<String, Object> selector = (Map<String, Object>) raw.get("selector");
@@ -523,7 +523,7 @@ final class DrawVectorOracleTest {
         Double cap = params.get("cap") == null ? null : ((Number) params.get("cap")).doubleValue();
         boolean strict = params.get("strict") == null || (Boolean) params.get("strict");
         boolean union = "union".equals(params.get("combine"));
-        MuseService.WeightClamps clamps = MuseService.weightClamps(
+        MusePreferenceAdmin.WeightClamps clamps = MusePreferenceAdmin.weightClamps(
                 boost == null ? 1.0 : boost, decay == null ? 1.0 : decay,
                 cap == null ? PREF_CAP_MAX : cap, PREF_WEIGHT_MIN, PREF_WEIGHT_MAX, PREF_CAP_MAX);
         return new MusePreferenceResolver.Loaded(
