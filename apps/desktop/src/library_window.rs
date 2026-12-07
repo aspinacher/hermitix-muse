@@ -622,41 +622,48 @@ fn input_from(library: &LibraryUi) -> MaterialInput {
 }
 // ---- 词条批量导入导出（V14）----
 
-/// 导入文件选择：非模态原生对话框，确认后读文件解析（兼容导出文件与导入请求体两种形态）再请求服务端。
+/// 导入文件选择：FileDialog 异步打开（GTK4 4.10 起 FileChooserNative 弃用，风险册 R3）；
+/// 确认后读文件解析（兼容导出文件与导入请求体两种形态）再请求服务端。
+/// 取消 = 回调收到 Err(Cancelled)：静默返回（反例：取消无副作用、不触发任何导入动作）。
 fn choose_import_file(library: &LibraryUi) {
-    let dialog = gtk::FileChooserNative::new(
-        Some("导入自定义词条"), Some(&library.root.window), gtk::FileChooserAction::Open,
-        Some("导入"), Some("取消"));
+    let dialog = gtk::FileDialog::new();
+    dialog.set_title("导入自定义词条");
+    dialog.set_accept_label(Some("导入"));
     let json_filter = gtk::FileFilter::new();
     json_filter.set_name(Some("词条 JSON 文件 (*.json)"));
     json_filter.add_pattern("*.json");
-    dialog.add_filter(&json_filter);
-    dialog.connect_response({ let library = library.clone(); move |dialog, response| {
-        if response == gtk::ResponseType::Accept {
-            if let Some(path) = dialog.file().and_then(|file| file.path()) {
-                import_from(&library, &path);
+    let filters = gtk::gio::ListStore::new::<gtk::FileFilter>();
+    filters.append(&json_filter);
+    dialog.set_filters(Some(&filters));
+    dialog.open(Some(&library.root.window), gtk::gio::Cancellable::NONE, {
+        let library = library.clone();
+        move |result| {
+            if let Ok(file) = result {
+                if let Some(path) = file.path() {
+                    import_from(&library, &path);
+                }
             }
         }
-    }});
-    dialog.show();
+    });
 }
-
-/// 导出文件选择：默认文件名 hermitix-muse-materials.json；按当前分类筛选过滤导出范围。
+/// 导出文件选择：FileDialog 异步保存（弃用迁移同导入）；默认文件名 hermitix-muse-materials.json。
+/// 取消 = 回调收到 Err(Cancelled)：静默返回（反例：取消无副作用、不触发任何导出动作）。
 fn choose_export_file(library: &LibraryUi) {
-    let dialog = gtk::FileChooserNative::new(
-        Some("导出自定义词条"), Some(&library.root.window), gtk::FileChooserAction::Save,
-        Some("导出"), Some("取消"));
-    dialog.set_current_name("hermitix-muse-materials.json");
-    dialog.connect_response({ let library = library.clone(); move |dialog, response| {
-        if response == gtk::ResponseType::Accept {
-            if let Some(path) = dialog.file().and_then(|file| file.path()) {
-                export_to(&library, &path);
+    let dialog = gtk::FileDialog::new();
+    dialog.set_title("导出自定义词条");
+    dialog.set_accept_label(Some("导出"));
+    dialog.set_initial_name(Some("hermitix-muse-materials.json"));
+    dialog.save(Some(&library.root.window), gtk::gio::Cancellable::NONE, {
+        let library = library.clone();
+        move |result| {
+            if let Ok(file) = result {
+                if let Some(path) = file.path() {
+                    export_to(&library, &path);
+                }
             }
         }
-    }});
-    dialog.show();
+    });
 }
-
 /// 解析导入文件：兼容 {items:[...]}（导入请求体）与 {kind,version,items:[...]}（本软件导出文件）
 /// 两种形态——只提取 items 数组，条目内未知字段（如导出条目的 id）由 serde 默认忽略。
 fn parse_import_file(text: &str) -> Result<MaterialImportPayload, String> {

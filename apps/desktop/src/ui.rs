@@ -2870,35 +2870,44 @@ fn export_output(ui: &Ui) {
         return;
     }
     let format = ui.last_draw.borrow().as_ref().map(|item| item.format).unwrap_or_else(|| selected_format(ui));
-    let dialog = gtk::FileChooserDialog::new(Some("导出抽卡结果"), Some(&ui.window), gtk::FileChooserAction::Save,
-        &[("取消", gtk::ResponseType::Cancel), ("保存", gtk::ResponseType::Accept)]);
-    dialog.set_current_name(match format {
+    // GTK4 4.10 起 FileChooserDialog 弃用（风险册 R3）→ FileDialog 异步 API（save 回调在主上下文执行）。
+    // 取消 = Cancelled 错误：静默返回、不留状态栏污点（反例：取消无副作用）；落盘失败才走状态栏+日志。
+    let dialog = gtk::FileDialog::new();
+    dialog.set_title("导出抽卡结果");
+    dialog.set_accept_label(Some("保存"));
+    dialog.set_initial_name(Some(match format {
         OutputFormat::Markdown => "muse-result.md",
         OutputFormat::Json => "muse-result.json",
         OutputFormat::Text => "muse-result.txt",
-    });
-    dialog.connect_response({
+    }));
+    dialog.save(Some(&ui.window), gtk::gio::Cancellable::NONE, {
         let ui = ui.clone();
-        move |dialog, response| {
-            if response == gtk::ResponseType::Accept {
-                if let Some(path) = dialog.file().and_then(|file| file.path()) {
-                    let text = ui.output.buffer().text(&ui.output.buffer().start_iter(), &ui.output.buffer().end_iter(), false);
-                    match std::fs::write(&path, text.as_bytes()) {
-                        Ok(_) => {
-                            ui.status.set_text(&format!("已导出：{}", path.display()));
-                            append_log(&ui, LogLevel::Success, &format!("已导出抽卡结果：{}", path.display()));
-                        }
-                        Err(error) => {
-                            ui.status.set_text(&format!("导出失败：{error}"));
-                            append_log(&ui, LogLevel::Error, &format!("导出失败：{error}"));
+        move |result| {
+            match result {
+                Ok(file) => {
+                    if let Some(path) = file.path() {
+                        let text = ui.output.buffer().text(&ui.output.buffer().start_iter(), &ui.output.buffer().end_iter(), false);
+                        match std::fs::write(&path, text.as_bytes()) {
+                            Ok(_) => {
+                                ui.status.set_text(&format!("已导出：{}", path.display()));
+                                append_log(&ui, LogLevel::Success, &format!("已导出抽卡结果：{}", path.display()));
+                            }
+                            Err(error) => {
+                                ui.status.set_text(&format!("导出失败：{error}"));
+                                append_log(&ui, LogLevel::Error, &format!("导出失败：{error}"));
+                            }
                         }
                     }
                 }
+                Err(error) => {
+                    if !error.matches(gtk::gio::IOErrorEnum::Cancelled) {
+                        ui.status.set_text(&format!("导出失败：{error}"));
+                        append_log(&ui, LogLevel::Error, &format!("导出失败：{error}"));
+                    }
+                }
             }
-            dialog.close();
         }
     });
-    dialog.present();
 }
 fn selected_format(ui: &Ui) -> OutputFormat {
     match ui.format.selected() { 1 => OutputFormat::Json, 2 => OutputFormat::Text, _ => OutputFormat::Markdown }
