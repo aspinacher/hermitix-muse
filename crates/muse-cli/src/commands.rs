@@ -169,6 +169,7 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
         check_offline_command(&cli)?;
     }
     match &cli.command {
+        Command::Completions { .. } => unreachable!("completions handled in main"),
         Command::Health => {
             let client = build_client(&resolved(&cli, &config))?;
             match client.health() {
@@ -376,6 +377,7 @@ fn check_offline_command(cli: &Cli) -> Result<(), CommandError> {
         Command::Materials(_) => Some("素材读写需要服务端"),
         Command::Favorites(_) => Some("收藏需要服务端"),
         Command::Refresh(_) => Some("联网补全需要服务端"),
+        Command::Completions { .. } => None,
     };
     match rejection {
         Some(reason) => Err(CommandError::usage(format!(

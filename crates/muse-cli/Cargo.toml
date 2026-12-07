@@ -15,3 +15,4 @@ serde_json.workspace = true
 muse-core.workspace = true
 muse-client.workspace = true
 clap = { version = "4", features = ["derive", "env"] }
+clap_complete = "4"

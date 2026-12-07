@@ -15,9 +15,19 @@ use clap::Parser;
 use cli::Cli;
 use config::MuseConfig;
 use std::process::ExitCode;
+use clap::CommandFactory;
+use cli::Command;
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+
+    // shell 补全（不需要配置文件，提前返回）
+    if let Command::Completions { shell } = cli.command {
+        let mut cmd = Cli::command();
+        let bin_name = cmd.get_name().to_string();
+        clap_complete::generate(shell, &mut cmd, bin_name, &mut std::io::stdout());
+        return ExitCode::SUCCESS;
+    }
     let config_path = cli
         .config
         .clone()

@@ -53,6 +53,12 @@ pub enum Command {
     Refresh(RefreshArgs),
     /// profile 配置管理（~/.muse/config.toml）
     Config(ConfigArgs),
+    /// 生成 shell 补全脚本（bash/zsh/fish/elvish——优秀 CLI 标配）
+    Completions {
+        /// 目标 shell
+        #[arg(value_enum)]
+        shell: clap_complete::Shell,
+    },
 }
 
 #[derive(Debug, Args)]
