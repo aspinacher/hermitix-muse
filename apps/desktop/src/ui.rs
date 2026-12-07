@@ -212,15 +212,10 @@ pub(crate) struct Ui {
     pub(crate) responsive: Responsive,
 }
 
-pub fn build(app: &gtk::Application) {
-    install_css(crate::prefs::UiPrefs::load().theme.as_deref() == Some("dark"));
-    let window = gtk::ApplicationWindow::builder()
-        .application(app).title("Hermitix Muse")
-        .default_width(1280).default_height(860).build();
-    let root = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    root.set_margin_top(10); root.set_margin_bottom(10);
-    root.set_margin_start(14); root.set_margin_end(14);
-
+/// 顶栏 + 页签 + 当前工程行 + 设置入口（0.4.0 IA）：只创建控件不挂 root，
+/// 挂载顺序由 build() 决定（root.append 在组装处）。2026-12-07 自 build() 切出（规则 22 控件群）。
+#[allow(clippy::type_complexity)]
+fn build_topbar_tabs() -> (gtk::Box, gtk::Entry, gtk::PasswordEntry, gtk::Button, gtk::Box, gtk::Button, gtk::Button, gtk::Label, gtk::Button) {
     // 顶栏（重设计）：左 = 应用身份；右 = [项目切换 MenuButton][⚙ 设置]。
     // 服务连接与新建工程迁入「设置」页（应用级配置与抽卡主流程分离，0.4.0 IA）：
     // 顶栏只保留一级语境（当前工程）与应用设置入口，不再收纳表单。
@@ -232,8 +227,7 @@ pub fn build(app: &gtk::Application) {
     title.add_css_class("topbar-title"); title.set_halign(gtk::Align::Start);
     brand.append(&title);
     topbar.append(&brand);
-    root.append(&topbar);
-
+    
     // 服务连接表单（迁入设置页）：控件在此创建、启动即参与自动连接（client(ui) 读其值），
     // 但父容器挂载在设置页构建时完成（GTK 允许延迟挂载），顶栏不再承载。
     let server = gtk::Entry::new();
@@ -243,7 +237,7 @@ pub fn build(app: &gtk::Application) {
     token.set_text("muse-dev-token"); token.set_show_peek_icon(true);
     token.set_tooltip_text(Some("服务端 MUSE_API_TOKEN"));
     let connect = gtk::Button::with_label("连接服务"); connect.add_css_class("btn-soft");
-
+    
     // 页面导航（0.4.0 去侧栏）：只有两个主入口——灵感抽卡（主流程）与词条管理（数据维护），
     // 收成顶栏下方一行页签（0.4.0 去侧栏）：灵感抽卡 + 词条管理两个主入口。
     // （工程切换器与项目工作台已于 2026-12-06 按用户要求移除）
@@ -252,7 +246,6 @@ pub fn build(app: &gtk::Application) {
     let tab_draw = page_tab_item("✨", "灵感抽卡");
     let tab_manage = page_tab_item("📚", "词条管理");
     for tab in [&tab_draw, &tab_manage] { page_tabs.append(tab); }
-    root.append(&page_tabs);
     // 当前工程行（顶栏右上角，纯文本）：工程切换器与项目工作台已按用户要求移除——
     // 顶栏只常驻显示当前工程名（启动自动选中首个未归档工程；新建工程在设置页）。
     let project_label = gtk::Label::new(Some("载入中…"));
@@ -264,6 +257,21 @@ pub fn build(app: &gtk::Application) {
     settings_btn.add_css_class("topbar-toggle"); settings_btn.set_valign(gtk::Align::Center);
     settings_btn.set_tooltip_text(Some("打开设置：服务连接与新建创作工程"));
     topbar.append(&settings_btn);
+    (topbar, server, token, connect, page_tabs, tab_draw, tab_manage, project_label, settings_btn)
+}
+
+pub fn build(app: &gtk::Application) {
+    install_css(crate::prefs::UiPrefs::load().theme.as_deref() == Some("dark"));
+    let window = gtk::ApplicationWindow::builder()
+        .application(app).title("Hermitix Muse")
+        .default_width(1280).default_height(860).build();
+    let root = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    root.set_margin_top(10); root.set_margin_bottom(10);
+    root.set_margin_start(14); root.set_margin_end(14);
+
+    // 顶栏 + 页签 + 当前工程行（0.4.0 IA）——见 build_topbar_tabs()
+    let (topbar, server, token, connect, page_tabs, tab_draw, tab_manage, project_label, settings_btn) = build_topbar_tabs();
+    root.append(&topbar);
     // 主页面栈：抽卡页（立即构建）+ 其余页（首次进入时惰性装配）。
     let stack = gtk::Stack::new();
     stack.set_hexpand(true); stack.set_vexpand(true);
