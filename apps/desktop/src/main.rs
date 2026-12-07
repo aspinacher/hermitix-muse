@@ -4,6 +4,7 @@ use gtk::prelude::*;
 use gtk::glib;
 
 mod ui;
+mod ui_css;
 mod library_window;
 mod history_window;
 mod prefs;
