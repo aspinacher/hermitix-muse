@@ -10,29 +10,24 @@ use muse_core::{
         offline_purpose_categories,
         tags::{apply_tag_filter, resolve_tag_filter, TagIndex},
         prefs::{
-            narrow_preferences, offline_preference_select, parse_preference, LoadedPref,
-            PreferenceRow, PreferenceSettings,
+            narrow_preferences, offline_preference_select, parse_preference, LoadedPref, PreferenceSettings,
         },
         OfflineCategory, OfflineDraw, OfflineError,
     },
-    Bootstrap, DrawRequest, HistoryPatch, Material, MaterialInput, Purpose, RefreshRequest,
-    Tag,
+    Bootstrap, Purpose,
 };
-use muse_client::{MuseClient, MuseClientError};
 use crate::commands::{api_error, build_client, label_map, resolve_human_json_format, resolved, CommandError};
-use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
 
 use crate::cache::BootstrapCache;
 use crate::cli::{
-    Cli, Command, ConfigSetArgs, DrawsArgs, FavoritesCommand, MaterialsCommand,
+    Cli, DrawsArgs,
 };
-use crate::config::{mask_token, MuseConfig, Profile, Resolved, UsageError};
+use crate::config::MuseConfig;
 use crate::output::{
-    render_delete, render_draw, render_draw_offline, render_draw_offline_json, render_draws,
+    render_draw_offline, render_draw_offline_json, render_draws,
     render_envelope,
-    render_history_toggle, render_material, render_materials, render_refresh, request_format,
     CliFormat,
 };
 
