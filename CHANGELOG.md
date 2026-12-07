@@ -6,6 +6,7 @@
 
 ### 变更
 
+- **P3 Java 收口刀 —— MuseService 规则22 达标**：通用工具群 → `MuseServiceSupport`（39 行静态类）；**MuseService 841 → 791 行（wc -l，七刀累计 1790→791，-56%）**；Java 侧 7 协作者+1 工具类全部 <440 行；server 118 测试+门禁六步全 0；交接 §185。
 - **P3 Java 收官两拆**：采样助手群 → `MuseDrawSampler`（76 行，oracle 夹具字节级回放为行为保持活证据）、联网补全集群 → `MuseRefreshAdmin`（133 行）；**MuseService 935 → 841 行（wc -l，六刀累计 1790→841）**；测试夹具改包级访问器（不再反射私有字段）；server 118 测试+门禁六步全 0；交接 §184。
 - **P3 Java 第四拆**：历史域 → MuseHistoryAdmin（112 行）；enabledMaterials 归位 material admin；MuseService 1277 → 935 行（wc -l，四刀累计 1790→935）；server 118 测试+门禁六步全 0；两条方法教训已入（拆后扫边界残留、新 admin 助手清单对照）；交接 §183。
 - **P3 Java 第三拆 + 规则23 合规**：素材域 303 行 → `MuseMaterialAdmin`（387 行，双锚法七段一次切对）；**MuseService 1277 → 994 行（wc -l，三刀累计 1790→994）**；`docs/数据资料/数据资料索引-2026-12-07.md`（2,261B 四段）补齐数据资料族三层结构；server 118 测试+门禁六步全 0；交接 §182。
