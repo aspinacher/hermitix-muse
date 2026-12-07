@@ -25,12 +25,8 @@ use crate::cli::{
     Cli, DrawsArgs,
 };
 use crate::config::MuseConfig;
-use crate::output::{
-    render_draw_offline, render_draw_offline_json, render_draws,
-    render_envelope,
-    CliFormat,
-};
-
+use crate::output::{render_draws, render_envelope, CliFormat};
+use crate::output_offline::{render_draw_offline, render_draw_offline_json};
 pub const EXIT_OK: i32 = 0;
 pub const EXIT_USAGE: i32 = 2;
 pub const EXIT_CONNECTION: i32 = 3;

@@ -5,6 +5,7 @@ mod cli;
 mod commands;
 mod draw_offline;
 mod run_admin;
+mod output_offline;
 mod config;
 mod output;
 #[cfg(test)]
