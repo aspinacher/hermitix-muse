@@ -18,6 +18,7 @@
 
 ### 变更
 
+- **死代码清零 + clippy --all-targets 全绿**：删 5 处拆分残留死代码（残 PurposeCard/capture_popover/workspace_scenes/PROJECTS_WIDE_BREAKPOINT/notebook 字段）；修 #[cfg(test)] 迁移丢失（tests 曾编入正常 bin）与 5 处孤儿指针 doc；三 crate --all-targets 0 警告 0 错误；门禁六步全 0。
 - **变更记录分层归档（规则22⑪）**：CHANGELOG 策展为四节摘要（50.8KB→3.9KB）+ 两卷归档（开发期明细 75KB / 0.1.0-0.3.0 22KB）；开发交接 §1-§164 分卷归档（母 48KB）；双索引登记。
 - **代码尺寸治理（规则22）全量达标**：六超限文件全部 ≤800 行（MuseService 1790→791 / ui.rs 3038→685 / commands 1276→651 / offline-prefs 1253→571 / output 1008→605 / library_window 999→772），新增 14 个职责模块；完整拆分轨迹见 `docs/方案文档/重构拆分方法-2026-12-07.md`，逐刀明细见归档《变更记录-0.4.0-开发期完整明细.md》。
 - **文档尺寸治理（规则22）**：三份超限文档按章拆分达标（原型/需求/方案）；CHANGELOG 与开发交接设告警线并分层归档（本文件结构即 22⑪ 分层态）。
