@@ -6,6 +6,7 @@
 
 ### 变更
 
+- **全仓 unused-import 清零**：三 rust crate clippy 全 clean（clippy --fix + 精准恢复测试专用/跨 crate use——自动化修复曾误删 test 目标所需项，已用 cargo test --no-run 三 crate 逐个验证）；全测试回归 8+36+30+3+3 绿；门禁六步全 0。
 - **P3 桌面最后刀 —— muse 代码侧规则22 全量达标**：词条库导入/导出域 + tests mod → `library_import_export.rs`（243 行）；**library_window.rs 999 → 772 行（wc -l）**；六超限文件全部 ≤800（791/685/651/571/605/772），新模块 12 个全达标；super 指向 crate 根的 use 语义坑记入；8/8+门禁六步全 0；交接 §196。
 - **P3 CLI 第三拆 —— output.rs 规则22 达标**：离线渲染域 + 10 项专属测试 → `crates/muse-cli/src/output_offline.rs`（452 行）；**output.rs 1008 → 605 行（wc -l）**；门禁 --all-targets 两次抓出测试 helper 隐形耦合（单 crate cargo test 漏检）；36 CLI 测试+门禁六步全 0；交接 §195。
 - **P3 muse-core 首拆 —— offline/prefs.rs 规则22 达标**：偏好应用域 + 9 项专属测试 → `offline/prefs_apply.rs`（790 行）；**offline/prefs.rs 1253 → 571 行（wc -l）**；re-export 保 oracle_vectors 旧路径兼容（偏好向量回放=行为保持活证据）；muse-core 全测试+门禁六步全 0；交接 §194。
