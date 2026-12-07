@@ -212,6 +212,90 @@ pub(crate) struct Ui {
     pub(crate) responsive: Responsive,
 }
 
+/// 底部日志区 + 状态栏 + 拖拽调高（自 build() 切出的控件群；root 挂载在函数内完成，
+/// 返回值仅供 Ui 构造与回调挂接使用）。2026-12-07（规则 22 控件群第二刀）。
+#[allow(clippy::type_complexity)]
+fn build_log_area(root: &gtk::Box, window: &gtk::ApplicationWindow) -> (Rc<std::cell::Cell<bool>>, Rc<std::cell::Cell<i32>>, Rc<RefCell<Vec<LogEntry>>>, gtk::TextView, gtk::Label, gtk::Button, gtk::Revealer, gtk::Label, gtk::Button, gtk::Box) {
+    // 底部日志区：主内容之下、状态栏之上。折叠 = 状态栏小按钮切 Revealer（内容保留）；
+    // 调高 = 日志面板顶部手柄拖拽（GtkGestureDrag，夹取 LOG_MIN_HEIGHT..窗口 3/5）。
+    let log_open = Rc::new(std::cell::Cell::new(false));
+    let log_height = Rc::new(std::cell::Cell::new(LOG_DEFAULT_HEIGHT));
+    let logs = Rc::new(RefCell::new(Vec::new()));
+    let log_view = gtk::TextView::new();
+    log_view.set_editable(false);
+    log_view.set_cursor_visible(false);
+    log_view.set_wrap_mode(gtk::WrapMode::WordChar);
+    log_view.add_css_class("log-view");
+    let log_buffer = log_view.buffer();
+    // 创建四级日志配色标签（create_tag 双参直返 Option<TextTag>；&str 隐式转 &dyn ToValue）。
+    for (tag, color) in [("log-info", "5A6480"), ("log-success", "0B6464"), ("log-warn", "B45309"), ("log-error", "B42318")] {
+        let _ = log_buffer.create_tag(Some(tag), &[("foreground", &color)]);
+    }
+    let log_scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .vscrollbar_policy(gtk::PolicyType::Automatic)
+        .hexpand(true).vexpand(true).child(&log_view).build();
+    // 拖拽手柄：常驻可见的细条（居中糖果条暗示可拖拽），拖拽只改高度、不触发布局重排。
+    let grip = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    grip.add_css_class("log-grip");
+    grip.set_height_request(10);
+    grip.set_cursor_from_name(Some("ns-resize"));
+    grip.set_tooltip_text(Some("拖拽调整日志区高度"));
+    let log_head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let log_title = gtk::Label::new(Some("运行日志"));
+    log_title.add_css_class("config-label"); log_title.set_halign(gtk::Align::Start);
+    let log_count = gtk::Label::new(Some("共 0 条"));
+    log_count.add_css_class("dim-label");
+    let log_clear = gtk::Button::with_label("清空");
+    log_clear.add_css_class("tool-btn");
+    log_clear.set_tooltip_text(Some("清空当前日志缓冲（不影响抽卡历史与库内数据）"));
+    log_head.append(&log_title); log_head.append(&log_count); log_head.append(&log_clear);
+    log_title.set_hexpand(true);
+    let log_panel = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    log_panel.add_css_class("logpanel");
+    log_panel.set_height_request(LOG_DEFAULT_HEIGHT);
+    log_panel.append(&grip); log_panel.append(&log_head); log_panel.append(&log_scroll);
+    let log_revealer = gtk::Revealer::new();
+    log_revealer.set_transition_type(gtk::RevealerTransitionType::SlideUp);
+    log_revealer.set_reveal_child(false);
+    log_revealer.set_child(Some(&log_panel));
+    root.append(&log_revealer);
+    
+    // 底部状态栏：左=常驻状态摘要（单行省略号），右=日志折叠小按钮（展开/收起文案明确）。
+    let statusbar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    statusbar.add_css_class("statusbar");
+    let bar_status = gtk::Label::new(Some("就绪：启动后自动连接本地服务"));
+    bar_status.add_css_class("statusbar-text"); bar_status.set_halign(gtk::Align::Start);
+    bar_status.set_hexpand(true); bar_status.set_max_width_chars(96);
+    bar_status.set_ellipsize(pango::EllipsizeMode::End);
+    let log_toggle = gtk::Button::new();
+    log_toggle.add_css_class("tool-btn");
+    log_toggle.set_label("▸ 展开日志（0）");
+    log_toggle.set_tooltip_text(Some("展开/收起运行日志；收起后内容保留。展开后拖拽日志区顶部手柄可调整高度。"));
+    statusbar.append(&bar_status); statusbar.append(&log_toggle);
+    root.append(&statusbar);
+    
+    // 手柄拖拽调高：offset_y 为自拖拽起点的累计位移；基准取当前分配高度（收起态回退记忆高度）。
+    let drag = gtk::GestureDrag::new();
+    {
+        let panel_for_drag = log_panel.clone();
+        let height_for_drag = log_height.clone();
+        let window_for_drag = window.clone();
+        let last_offset = Rc::new(std::cell::Cell::new(0.0f64));
+        drag.connect_drag_update(move |_, _, offset_y| {
+            let delta = offset_y - last_offset.get();
+            last_offset.set(offset_y);
+            let base = panel_for_drag.height().max(height_for_drag.get());
+            let ceiling = (window_for_drag.height().max(600) * 3 / 5).max(LOG_MIN_HEIGHT + 60);
+            let target = (base + delta as i32).clamp(LOG_MIN_HEIGHT, ceiling);
+            height_for_drag.set(target);
+            panel_for_drag.set_height_request(target);
+        });
+    }
+    grip.add_controller(drag);
+    (log_open, log_height, logs, log_view, log_count, log_clear, log_revealer, bar_status, log_toggle, log_panel)
+}
+
 /// 顶栏 + 页签 + 当前工程行 + 设置入口（0.4.0 IA）：只创建控件不挂 root，
 /// 挂载顺序由 build() 决定（root.append 在组装处）。2026-12-07 自 build() 切出（规则 22 控件群）。
 #[allow(clippy::type_complexity)]
@@ -280,83 +364,9 @@ pub fn build(app: &gtk::Application) {
     // 内容区：页签之下全宽页面栈（去侧栏后抽卡页双栏获得完整宽度）。
     root.append(&stack);
 
-    // 底部日志区：主内容之下、状态栏之上。折叠 = 状态栏小按钮切 Revealer（内容保留）；
-    // 调高 = 日志面板顶部手柄拖拽（GtkGestureDrag，夹取 LOG_MIN_HEIGHT..窗口 3/5）。
-    let log_open = Rc::new(std::cell::Cell::new(false));
-    let log_height = Rc::new(std::cell::Cell::new(LOG_DEFAULT_HEIGHT));
-    let logs = Rc::new(RefCell::new(Vec::new()));
-    let log_view = gtk::TextView::new();
-    log_view.set_editable(false);
-    log_view.set_cursor_visible(false);
-    log_view.set_wrap_mode(gtk::WrapMode::WordChar);
-    log_view.add_css_class("log-view");
-    let log_buffer = log_view.buffer();
-    // 创建四级日志配色标签（create_tag 双参直返 Option<TextTag>；&str 隐式转 &dyn ToValue）。
-    for (tag, color) in [("log-info", "5A6480"), ("log-success", "0B6464"), ("log-warn", "B45309"), ("log-error", "B42318")] {
-        let _ = log_buffer.create_tag(Some(tag), &[("foreground", &color)]);
-    }
-    let log_scroll = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .vscrollbar_policy(gtk::PolicyType::Automatic)
-        .hexpand(true).vexpand(true).child(&log_view).build();
-    // 拖拽手柄：常驻可见的细条（居中糖果条暗示可拖拽），拖拽只改高度、不触发布局重排。
-    let grip = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    grip.add_css_class("log-grip");
-    grip.set_height_request(10);
-    grip.set_cursor_from_name(Some("ns-resize"));
-    grip.set_tooltip_text(Some("拖拽调整日志区高度"));
-    let log_head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let log_title = gtk::Label::new(Some("运行日志"));
-    log_title.add_css_class("config-label"); log_title.set_halign(gtk::Align::Start);
-    let log_count = gtk::Label::new(Some("共 0 条"));
-    log_count.add_css_class("dim-label");
-    let log_clear = gtk::Button::with_label("清空");
-    log_clear.add_css_class("tool-btn");
-    log_clear.set_tooltip_text(Some("清空当前日志缓冲（不影响抽卡历史与库内数据）"));
-    log_head.append(&log_title); log_head.append(&log_count); log_head.append(&log_clear);
-    log_title.set_hexpand(true);
-    let log_panel = gtk::Box::new(gtk::Orientation::Vertical, 4);
-    log_panel.add_css_class("logpanel");
-    log_panel.set_height_request(LOG_DEFAULT_HEIGHT);
-    log_panel.append(&grip); log_panel.append(&log_head); log_panel.append(&log_scroll);
-    let log_revealer = gtk::Revealer::new();
-    log_revealer.set_transition_type(gtk::RevealerTransitionType::SlideUp);
-    log_revealer.set_reveal_child(false);
-    log_revealer.set_child(Some(&log_panel));
-    root.append(&log_revealer);
-
-    // 底部状态栏：左=常驻状态摘要（单行省略号），右=日志折叠小按钮（展开/收起文案明确）。
-    let statusbar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    statusbar.add_css_class("statusbar");
-    let bar_status = gtk::Label::new(Some("就绪：启动后自动连接本地服务"));
-    bar_status.add_css_class("statusbar-text"); bar_status.set_halign(gtk::Align::Start);
-    bar_status.set_hexpand(true); bar_status.set_max_width_chars(96);
-    bar_status.set_ellipsize(pango::EllipsizeMode::End);
-    let log_toggle = gtk::Button::new();
-    log_toggle.add_css_class("tool-btn");
-    log_toggle.set_label("▸ 展开日志（0）");
-    log_toggle.set_tooltip_text(Some("展开/收起运行日志；收起后内容保留。展开后拖拽日志区顶部手柄可调整高度。"));
-    statusbar.append(&bar_status); statusbar.append(&log_toggle);
-    root.append(&statusbar);
-
-    // 手柄拖拽调高：offset_y 为自拖拽起点的累计位移；基准取当前分配高度（收起态回退记忆高度）。
-    let drag = gtk::GestureDrag::new();
-    {
-        let panel_for_drag = log_panel.clone();
-        let height_for_drag = log_height.clone();
-        let window_for_drag = window.clone();
-        let last_offset = Rc::new(std::cell::Cell::new(0.0f64));
-        drag.connect_drag_update(move |_, _, offset_y| {
-            let delta = offset_y - last_offset.get();
-            last_offset.set(offset_y);
-            let base = panel_for_drag.height().max(height_for_drag.get());
-            let ceiling = (window_for_drag.height().max(600) * 3 / 5).max(LOG_MIN_HEIGHT + 60);
-            let target = (base + delta as i32).clamp(LOG_MIN_HEIGHT, ceiling);
-            height_for_drag.set(target);
-            panel_for_drag.set_height_request(target);
-        });
-    }
-    grip.add_controller(drag);
+    // 日志区 + 状态栏 + 拖拽调高——见 build_log_area()
+    let (log_open, log_height, logs, log_view, log_count, log_clear, log_revealer, bar_status, log_toggle, log_panel) =
+        build_log_area(&root, &window);
 
     // 主体：左侧配置侧栏（次级区域）+ 右侧抽卡结果（视觉焦点），拖拽中缝可再分配宽度。
     let paned = gtk::Paned::new(gtk::Orientation::Horizontal);
