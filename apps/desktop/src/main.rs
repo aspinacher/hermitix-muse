@@ -5,6 +5,7 @@ use gtk::glib;
 
 mod ui;
 mod ui_css;
+mod ui_layout;
 mod library_window;
 mod history_window;
 mod prefs;
