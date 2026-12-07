@@ -384,4 +384,9 @@ final class MuseMaterialAdmin {
     List<MuseMaterial> allMaterials(String categoryId, String owner) {
         return repository.mapper(MuseMaterialMapper.class).listAccessibleAll(categoryId, owner);
     }
+    /** 抽卡装载池：与全量池同可见域，但过滤 status='DISABLED'（V12 停用词条不参与抽卡）。 */
+    List<MuseMaterial> enabledMaterials(String categoryId, String owner) {
+        return repository.mapper(MuseMaterialMapper.class).listAccessibleEnabled(categoryId, owner);
+    }
+
 }
