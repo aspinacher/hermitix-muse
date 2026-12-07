@@ -1166,6 +1166,8 @@ pub fn build(app: &gtk::Application) {
             ("draw", "page-draw"), ("manage", "page-manage"),
             ("settings", "page-settings"),
         ];
+        // 窄窗复核复用同一页序（先 clone，steps 本身随后被宽屏循环按值消耗）。
+        let narrow_steps: Vec<(&'static str, &'static str)> = steps.clone();
         let mut at: u64 = 2500; // 首页等待：bootstrap + 分类渲染 + 项目/目的装载
         for (page, file) in steps {
             let ui_act = capture_ui.clone();
@@ -1191,8 +1193,45 @@ pub fn build(app: &gtk::Application) {
                 glib::ControlFlow::Break
             });
         }
-        // 末张落图后再留 500ms 余量，确认写盘完成才退出。
-        glib::timeout_add_local(std::time::Duration::from_millis(at + 500), || {
+        // 窄窗复核（W-11：ADA-01/02 无截断）：宽屏三页落图后把窗口收窄到 700×860，
+        // 等响应式 Paned 切轴（阈值 880）稳定后按同页序再抓一遍 → page-*-narrow.png。
+                        let ui_narrow = capture_ui.clone();
+        let win_narrow = capture_window.clone();
+        let dir_narrow = out_dir.clone();
+        {
+            let win_resize = win_narrow.clone();
+            glib::timeout_add_local(std::time::Duration::from_millis(at + 500), move || {
+                win_resize.set_default_size(700, 860);
+                glib::ControlFlow::Break
+            });
+        }
+        let mut nat: u64 = at + 1700;
+        for (page, file) in narrow_steps {
+            let ui_act2 = ui_narrow.clone();
+            glib::timeout_add_local(std::time::Duration::from_millis(nat), move || {
+                show_page(&ui_act2, page);
+                glib::ControlFlow::Break
+            });
+            nat += 1200;
+            let ui_shot2 = ui_narrow.clone();
+            let win_shot2 = win_narrow.clone();
+            let dir_shot2 = dir_narrow.clone();
+            glib::timeout_add_local(std::time::Duration::from_millis(nat), move || {
+                let result = {
+                    capture_png(&win_shot2, &dir_shot2.join(format!("{file}-narrow.png")))
+                };
+                match result {
+                    Ok(()) => append_log(&ui_shot2, LogLevel::Info, &format!("窄屏截图完成：{file}-narrow.png")),
+                    Err(error) => {
+                        eprintln!("[muse-capture] {file}-narrow.png failed: {error}");
+                        append_log(&ui_shot2, LogLevel::Warn, &format!("窄屏截图失败：{error}"));
+                    }
+                }
+                glib::ControlFlow::Break
+            });
+        }
+        // 末张（窄）落图后再留 500ms 余量，确认写盘完成才退出。
+        glib::timeout_add_local(std::time::Duration::from_millis(nat + 500), || {
             std::process::exit(0);
         });
     }
