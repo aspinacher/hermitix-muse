@@ -1,3 +1,4 @@
+use crate::library_import_export::{choose_import_file, choose_export_file, import_from, export_to, parse_import_file};
 use crate::run_bg;
 use crate::ui::{LogLevel, Ui};
 use crate::ui_archive::archive_fields;
@@ -15,35 +16,36 @@ const CARDS_PER_ROW: i32 = 3;
 /// 词条管理页状态：筛选与分页参数常驻控件（切换布局不重建、不重查），
 /// `current` 为当前页数据快照，三种布局（列表/卡片/表格）共用同一份数据渲染。
 #[derive(Clone)]
-struct LibraryUi {
-    root: Ui,
+pub(crate) struct LibraryUi {
+    pub(crate) root: Ui,
     category: gtk::DropDown,      // 0 = 全部分类；其余与 catalog 一一对应
     status_filter: gtk::DropDown, // 全部 / 启用 / 停用
     sort: gtk::DropDown,          // 最新优先 / 名称升序
-    search: gtk::Entry,
+    pub(crate) search: gtk::Entry,
     size: gtk::DropDown,          // 每页条数（选项来自 bootstrap 的 materials.page.size.*）
     list: gtk::Box,               // 列表视图容器（置于 ScrolledWindow 内）
     cards: gtk::Grid,             // 卡片视图容器（3 列均匀网格）
     table: gtk::Box,              // 表格视图容器（表头独立常驻，仅数据行刷新）
-    page_prev: gtk::Button,
-    page_next: gtk::Button,
-    page_info: gtk::Label,
-    name: gtk::Entry,
-    summary: gtk::TextView,
-    tags: gtk::Entry,
-    archive_box: gtk::Box,
-    archives: Rc<RefCell<Vec<(String, String, gtk::Entry)>>>,
-    confirm: gtk::Box,
-    form_revealer: gtk::Revealer,
-    form_title: gtk::Label,
-    status: gtk::Label,
-    feedback: gtk::Label,
-    selected: Rc<RefCell<Option<String>>>,
-    current: Rc<RefCell<Vec<Material>>>,
-    page: Rc<Cell<u32>>,
-    total: Rc<Cell<u64>>,
-    size_options: Rc<RefCell<Vec<u32>>>,
-    catalog_labels: Rc<RefCell<Vec<String>>>,
+    pub(crate) page_prev: gtk::Button,
+    pub(crate) page_next: gtk::Button,
+    pub(crate) page_info: gtk::Label,
+    pub(crate) name: gtk::Entry,
+    pub(crate) summary: gtk::TextView,
+    pub(crate) tags: gtk::Entry,
+    pub(crate) archive_box: gtk::Box,
+    pub(crate) archives: Rc<RefCell<Vec<(String, String, gtk::Entry)>>>,
+    pub(crate) confirm: gtk::Box,
+    pub(crate) form_revealer: gtk::Revealer,
+    pub(crate) form_title: gtk::Label,
+    pub(crate) status: gtk::Label,
+    pub(crate) feedback: gtk::Label,
+    pub(crate) selected: Rc<RefCell<Option<String>>>,
+    pub(crate) current: Rc<RefCell<Vec<Material>>>,
+    pub(crate) page: Rc<Cell<u32>>,
+    pub(crate) total: Rc<Cell<u64>>,
+    pub(crate) size_options: Rc<RefCell<Vec<u32>>>,
+    pub(crate) catalog_labels: Rc<RefCell<Vec<String>>>,
+
 }
 
 thread_local! {
@@ -302,7 +304,7 @@ pub(crate) fn refresh_page() {
     });
 }
 
-fn load(library: &LibraryUi) {
+pub(crate) fn load(library: &LibraryUi) {
     let client = match client(&library.root) {
         Ok(value) => value,
         Err(error) => { library.status.set_text(&error); library.feedback.set_text(&format!("✘ {error}")); return; }
@@ -625,156 +627,6 @@ fn input_from(library: &LibraryUi) -> MaterialInput {
 }
 // ---- 词条批量导入导出（V14）----
 
-/// 导入文件选择：FileDialog 异步打开（GTK4 4.10 起 FileChooserNative 弃用，风险册 R3）；
-/// 确认后读文件解析（兼容导出文件与导入请求体两种形态）再请求服务端。
-/// 取消 = 回调收到 Err(Cancelled)：静默返回（反例：取消无副作用、不触发任何导入动作）。
-fn choose_import_file(library: &LibraryUi) {
-    let dialog = gtk::FileDialog::new();
-    dialog.set_title("导入自定义词条");
-    dialog.set_accept_label(Some("导入"));
-    let json_filter = gtk::FileFilter::new();
-    json_filter.set_name(Some("词条 JSON 文件 (*.json)"));
-    json_filter.add_pattern("*.json");
-    let filters = gtk::gio::ListStore::new::<gtk::FileFilter>();
-    filters.append(&json_filter);
-    dialog.set_filters(Some(&filters));
-    dialog.open(Some(&library.root.window), gtk::gio::Cancellable::NONE, {
-        let library = library.clone();
-        move |result| {
-            if let Ok(file) = result {
-                if let Some(path) = file.path() {
-                    import_from(&library, &path);
-                }
-            }
-        }
-    });
-}
-/// 导出文件选择：FileDialog 异步保存（弃用迁移同导入）；默认文件名 hermitix-muse-materials.json。
-/// 取消 = 回调收到 Err(Cancelled)：静默返回（反例：取消无副作用、不触发任何导出动作）。
-fn choose_export_file(library: &LibraryUi) {
-    let dialog = gtk::FileDialog::new();
-    dialog.set_title("导出自定义词条");
-    dialog.set_accept_label(Some("导出"));
-    dialog.set_initial_name(Some("hermitix-muse-materials.json"));
-    dialog.save(Some(&library.root.window), gtk::gio::Cancellable::NONE, {
-        let library = library.clone();
-        move |result| {
-            if let Ok(file) = result {
-                if let Some(path) = file.path() {
-                    export_to(&library, &path);
-                }
-            }
-        }
-    });
-}
-/// 解析导入文件：兼容 {items:[...]}（导入请求体）与 {kind,version,items:[...]}（本软件导出文件）
-/// 两种形态——只提取 items 数组，条目内未知字段（如导出条目的 id）由 serde 默认忽略。
-fn parse_import_file(text: &str) -> Result<MaterialImportPayload, String> {
-    let value: serde_json::Value = serde_json::from_str(text)
-        .map_err(|error| format!("文件不是有效 JSON：{error}"))?;
-    let items = value.get("items")
-        .ok_or_else(|| "文件缺少 items 字段：不是本软件导出的词条文件".to_string())?;
-    serde_json::from_value(serde_json::json!({ "items": items }))
-        .map_err(|error| format!("词条数据无法解析：{error}"))
-}
-
-/// 导入执行：读文件与解析（数百 KB 级）在主线程完成，仅 HTTP 走后台；完成后刷新当前视图。
-fn import_from(library: &LibraryUi, path: &std::path::Path) {
-    let text = match std::fs::read_to_string(path) {
-        Ok(value) => value,
-        Err(error) => {
-            library.feedback.set_text(&format!("✘ 导入失败：无法读取文件：{error}"));
-            append_log(&library.root, LogLevel::Error, &format!("词条导入读文件失败：{error}"));
-            return;
-        }
-    };
-    let payload = match parse_import_file(&text) {
-        Ok(value) => value,
-        Err(message) => {
-            library.feedback.set_text(&format!("✘ 导入失败：{message}"));
-            append_log(&library.root, LogLevel::Error, &format!("词条导入文件解析失败：{message}"));
-            return;
-        }
-    };
-    if payload.items.is_empty() {
-        library.feedback.set_text("✘ 导入失败：文件不含任何词条。");
-        return;
-    }
-    let client = match client(&library.root) {
-        Ok(value) => value,
-        Err(error) => { library.feedback.set_text(&format!("✘ 导入失败：{error}")); return; }
-    };
-    let total = payload.items.len();
-    library.status.set_text(&format!("正在导入 {total} 条词条…"));
-    run_bg(move || client.import_materials(&payload), {
-        let library = library.clone();
-        move |result: Result<MaterialImportResult, _>| match result {
-            Ok(data) => {
-                library.feedback.set_text(&format!(
-                    "✔ 导入完成：提交 {} 条，新增 {} 条，同名跳过 {} 条，失败 {} 条。",
-                    data.total, data.imported, data.skipped, data.failed));
-                set_bar_status(&library.root, &format!(
-                    "词条导入：新增 {} / 跳过 {} / 失败 {}", data.imported, data.skipped, data.failed));
-                append_log(&library.root, LogLevel::Success, &format!(
-                    "词条批量导入完成：提交 {} 条，新增 {}，同名跳过 {}，失败 {}",
-                    data.total, data.imported, data.skipped, data.failed));
-                for error in data.errors.iter().take(10) {
-                    append_log(&library.root, LogLevel::Warn,
-                        &format!("导入失败明细 #{}「{}」：{}", error.index, error.name, error.reason));
-                }
-                if data.errors.len() > 10 {
-                    append_log(&library.root, LogLevel::Warn,
-                        &format!("其余 {} 条失败明细见服务端响应（日志仅展示前 10 条）", data.errors.len() - 10));
-                }
-                load(&library);
-            }
-            Err(error) => {
-                library.feedback.set_text(&format!("✘ 导入失败：{error}"));
-                library.status.set_text(&format!("导入失败：{error}"));
-                append_log(&library.root, LogLevel::Error, &format!("词条批量导入失败：{error}"));
-            }
-        }
-    });
-}
-
-/// 导出执行：服务端只导出当前用户自定义词条（含停用，不含内置与联网缓存）；
-/// 拉取在后台完成，序列化与落盘（数百 KB 级）在主线程回调完成。
-fn export_to(library: &LibraryUi, path: &std::path::Path) {
-    let client = match client(&library.root) {
-        Ok(value) => value,
-        Err(error) => { library.feedback.set_text(&format!("✘ 导出失败：{error}")); return; }
-    };
-    let category = selected_category_filter(library);
-    library.status.set_text("正在导出自定义词条…");
-    run_bg(move || client.export_materials(category.as_deref()), {
-        let library = library.clone(); let path = path.to_path_buf();
-        move |result: Result<MaterialExport, _>| match result {
-            Ok(data) => {
-                let count = data.items.len();
-                let outcome = serde_json::to_string_pretty(&data)
-                    .map_err(|error| format!("序列化失败：{error}"))
-                    .and_then(|body| std::fs::write(&path, body).map_err(|error| format!("写入失败：{error}")));
-                match outcome {
-                    Ok(_) => {
-                        library.feedback.set_text(&format!("✔ 导出完成：{count} 条自定义词条已写入 {}。", path.display()));
-                        set_bar_status(&library.root, &format!("词条导出：{count} 条"));
-                        append_log(&library.root, LogLevel::Success,
-                            &format!("词条批量导出：{count} 条 → {}", path.display()));
-                    }
-                    Err(message) => {
-                        library.feedback.set_text(&format!("✘ 导出失败：{message}"));
-                        append_log(&library.root, LogLevel::Error, &format!("词条导出落盘失败：{message}"));
-                    }
-                }
-            }
-            Err(error) => {
-                library.feedback.set_text(&format!("✘ 导出失败：{error}"));
-                library.status.set_text(&format!("导出失败：{error}"));
-                append_log(&library.root, LogLevel::Error, &format!("词条批量导出失败：{error}"));
-            }
-        }
-    });
-}
 
 /// 按当前所选分类重建档案输入行：标题与顺序来自服务端 category_fields（ui::archive_fields），
 /// 「当前状态」hint 为用户自填说明（留空即未提供，系统不会代填）。
@@ -818,7 +670,7 @@ fn clear_form(library: &LibraryUi) {
     library.status.set_text("已清空表单，将创建新词条。");
 }
 /// 分类筛选值：下拉第 0 项 = 全部分类（None）；其余与 bootstrap catalog 一一对应。
-fn selected_category_filter(library: &LibraryUi) -> Option<String> {
+pub(crate) fn selected_category_filter(library: &LibraryUi) -> Option<String> {
     let index = library.category.selected() as usize;
     if index == 0 { return None; }
     library.root.catalog.borrow().get(index - 1).map(|category| category.id.clone())
@@ -918,81 +770,4 @@ fn scrolled<W: IsA<gtk::Widget>>(widget: &W, expand: bool) -> gtk::ScrolledWindo
     gtk::ScrolledWindow::builder().hexpand(true).vexpand(expand).child(widget).build()
 }
 fn clear_list(container: &gtk::Box) { while let Some(child) = container.first_child() { container.remove(&child); } }
-fn clear_grid(grid: &gtk::Grid) { while let Some(child) = grid.first_child() { grid.remove(&child); } }
-
-#[cfg(test)]
-mod tests {
-    use super::parse_import_file;
-
-    /// 最小合法词条（六必填 + tags；档案字段可选）。
-    fn item(name: &str) -> String {
-        format!(
-            "{{\"category\":\"character\",\"name\":\"{name}\",\"summary\":\"一段不少于二十字的摘要文本，用于导入校验。\",\"tags\":[\"原型\"]}}"
-        )
-    }
-
-    #[test]
-    fn parses_import_request_shape() {
-        // 导入请求体形态 {items:[...]}：直接解析出条目。
-        let text = format!("{{\"items\":[{}]}}", item("甲"));
-        let payload = parse_import_file(&text).expect("请求体形态应可解析");
-        assert_eq!(payload.items.len(), 1);
-        assert_eq!(payload.items[0].name, "甲");
-        assert_eq!(payload.items[0].category, "character");
-    }
-
-    #[test]
-    fn parses_export_file_shape_ignoring_unknown_fields() {
-        // 本软件导出文件形态 {kind,version,items:[...]}：kind/version 与条目内的 id 均被忽略。
-        let mut entry: serde_json::Value =
-            serde_json::from_str(&item("乙")).expect("测试词条应为合法 JSON");
-        entry
-            .as_object_mut()
-            .unwrap()
-            .insert("id".to_string(), serde_json::json!("ignored"));
-        let text =
-            serde_json::json!({ "kind": "muse-materials", "version": "1", "items": [entry] })
-                .to_string();
-        let payload = parse_import_file(&text).expect("导出文件形态应可解析");
-        assert_eq!(payload.items.len(), 1);
-        assert_eq!(payload.items[0].name, "乙");
-    }
-
-    #[test]
-    fn rejects_invalid_json() {
-        let error = parse_import_file("{ not json").expect_err("坏 JSON 必须报错");
-        assert!(
-            error.contains("文件不是有效 JSON"),
-            "错误文案应指明 JSON 无效：{error}"
-        );
-    }
-
-    #[test]
-    fn rejects_missing_items() {
-        let error = parse_import_file("{\"kind\":\"x\"}").expect_err("缺 items 必须报错");
-        assert!(
-            error.contains("缺少 items"),
-            "错误文案应指明缺 items：{error}"
-        );
-    }
-
-    #[test]
-    fn rejects_items_with_wrong_field_types() {
-        // items 内字段类型错误（summary 是数字）→ serde 解析失败。
-        let text = "{\"items\":[{\"category\":\"character\",\"name\":\"丙\",\"summary\":123,\"tags\":[]}]}";
-        let error = parse_import_file(text).expect_err("字段类型错误必须报错");
-        assert!(
-            error.contains("词条数据无法解析"),
-            "错误文案应指明数据不可解析：{error}"
-        );
-    }
-
-    #[test]
-    fn archive_fields_are_optional() {
-        // 档案六字段缺省合法（serde default）——预埋/历史文件不因缺档案被拒。
-        let payload = parse_import_file(&format!("{{\"items\":[{}]}}", item("丁")))
-            .expect("缺档案字段应可解析");
-        assert!(payload.items[0].appearance.is_none());
-        assert!(payload.items[0].current_status.is_none());
-    }
-}
+fn clear_grid(grid: &gtk::Grid) { while let Some(child) = grid.first_child() { grid.remove(&child); } }

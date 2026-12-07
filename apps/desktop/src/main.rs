@@ -13,6 +13,7 @@ mod ui_draw;
 mod ui_shell;
 mod ui_views;
 mod ui_archive;
+mod library_import_export;
 mod library_window;
 mod history_window;
 mod prefs;
