@@ -2358,6 +2358,7 @@ fn load_preferences(ui: &Rc<Ui>) {
                     }
                     let delete = gtk::Button::with_label("删");
                     delete.add_css_class("tool-btn");
+                    delete.set_tooltip_text(Some("删除该偏好（两步确认）"));
                     delete.set_widget_name(&preference.id);
                     {
                         let ui = ui.clone();
