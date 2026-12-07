@@ -1,5 +1,5 @@
 ﻿//! 布局基础设施：响应式 Paned（窄窗纵堆）+ 离屏截图渲染（开发期验收钩子）。
-//! 2026-12-17 自 ui.rs 拆出（规则 22：单文件 ≤800 行）；ui.rs 经
+//! 2026-12-07 自 ui.rs 拆出（规则 22：单文件 ≤800 行）；ui.rs 经
 //! `use crate::ui_layout::{Responsive, capture_png};` 引用，原位置留指针。
 
 use std::cell::RefCell;
