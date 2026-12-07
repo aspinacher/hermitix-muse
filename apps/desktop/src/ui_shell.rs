@@ -1,0 +1,415 @@
+﻿//! 外壳与连接域：UI 基础设施（labeled/scrolled/页签/日志面板/状态栏/分类 helper）+
+//! 服务连接、bootstrap 装载、工程上下文与设置页工程创建。2026-12-07 自 ui.rs 拆出（规则 22）。
+//! ui.rs 经 `use crate::ui_shell::*;` 引用；原位置留指针。
+
+use std::rc::Rc;
+
+use gtk::prelude::*;
+use crate::run_bg;
+use gtk::gdk;
+use muse_client::MuseClient;
+use crate::ui::{append_archives, LogEntry, LOG_DEFAULT_HEIGHT, LOG_MIN_HEIGHT, LOG_RING_MAX, Ui};
+use crate::ui::LogLevel;
+use crate::ui_settings::{build_settings_page};
+use crate::ui_draw::refresh_favorite_button;
+use crate::ui_purpose::{refresh_purpose_chips, render_draw_purposes, render_purpose_manage_list, sync_active_purpose_to_project};
+use crate::ui_settings::render_settings_server_list;
+use muse_core::{Bootstrap, Health};
+use crate::ui::Limits;
+use crate::ui_prefs::load_preferences;
+use crate::ui_settings::apply_ui_prefs;
+use crate::ui_css::install_css;
+
+pub(crate) fn labeled<W: gtk::prelude::IsA<gtk::Widget>>(text: &str, widget: &W) -> gtk::Box {
+    let container = gtk::Box::new(gtk::Orientation::Horizontal, 5);
+    container.append(&gtk::Label::new(Some(text))); container.append(widget);
+    container
+}
+pub(crate) fn scrolled<W: gtk::prelude::IsA<gtk::Widget>>(widget: &W) -> gtk::ScrolledWindow {
+    gtk::ScrolledWindow::builder().hexpand(true).vexpand(true).child(widget).build()
+}
+/// 页签行按钮工厂（0.4.0 去侧栏）：图标 + 标题一行胶囊，激活态实底白字。
+pub(crate) fn page_tab_item(icon: &str, title: &str) -> gtk::Button {
+    let button = gtk::Button::new();
+    button.add_css_class("page-tab");
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    row.set_halign(gtk::Align::Center);
+    let icon_label = gtk::Label::new(Some(icon));
+    icon_label.add_css_class("page-tab-icon");
+    let title_label = gtk::Label::new(Some(title));
+    title_label.add_css_class("page-tab-title");
+    row.append(&icon_label); row.append(&title_label);
+    button.set_child(Some(&row));
+    button
+}
+/// 页签激活态（0.4.0 去侧栏）：当前页实底高亮，其余常态。
+pub(crate) fn set_tab_active(tab: &gtk::Button, active: bool) {
+    if active { tab.add_css_class("page-tab--active"); } else { tab.remove_css_class("page-tab--active"); }
+}
+pub(crate) fn show_page(ui: &Ui, name: &str) {
+    ui.stack.set_visible_child_name(name);
+    set_tab_active(&ui.tab_draw, name == "draw");
+    set_tab_active(&ui.tab_manage, name == "manage");
+    set_bar_status(ui, match name {
+        "manage" => "词条管理 · 维护词条、筛选与批量状态",
+        "settings" => "设置 · 服务连接与新建创作工程",
+        _ => "灵感抽卡 · 选分类与目的，随机组合抽取灵感",
+    });
+    if name == "manage" {
+        if !ui.manage_built.get() {
+            ui.manage_slot.append(&crate::library_window::build_page(ui));
+            ui.manage_built.set(true);
+        }
+        crate::library_window::refresh_page();
+    }
+    if name == "settings" {
+        if !ui.settings_built.get() {
+            let ui_rc = std::rc::Rc::new(ui.clone());
+            build_settings_page(&ui_rc);
+            ui.settings_built.set(true);
+        }
+    }
+}
+
+/// 设置页（0.4.0 IA）：应用级配置 = 服务连接 + 新建工程。两块表单分别自顶栏（服务连接）
+/// 与项目工作台（创建卡）迁入——顶栏只留一级语境与设置入口，工作台只做管理。惰性装配。
+/// 设置页域（四卡+本机偏好）已拆至 ui_settings.rs（规则 22 尺寸治理）；use 见文件头。
+
+/// 响应式 Paned 与离屏截图已拆至 ui_layout.rs（规则 22 尺寸治理）；use 见文件头。
+pub(crate) fn client(ui: &Ui) -> Result<MuseClient, String> {
+    MuseClient::new(ui.server.text().to_string(), ui.token.text().to_string()).map_err(|e| e.to_string())
+}
+
+/// 追加一条界面日志：写入环形缓冲 → 全量重渲染 → 同步日志标题条数与折叠按钮文案。
+/// level 只影响行配色与语气；消息内容由调用方给出（服务端原文或操作摘要）。
+pub(crate) fn append_log(ui: &Ui, level: LogLevel, message: &str) {
+    let time = match glib::DateTime::now_local() {
+        Ok(now) => now.format("%H:%M:%S").map(|text| text.to_string()).unwrap_or_default(),
+        Err(_) => String::new(),
+    };
+    {
+        let mut logs = ui.logs.borrow_mut();
+        logs.push(LogEntry { time, level, message: message.to_string() });
+        let excess = logs.len().saturating_sub(LOG_RING_MAX);
+        if excess > 0 { logs.drain(..excess); }
+    }
+    render_logs(ui);
+    let count = ui.logs.borrow().len();
+    ui.log_count.set_text(&format!("共 {count} 条"));
+    let toggle_label = if ui.log_open.get() { "▾ 收起日志".to_string() } else { format!("▸ 展开日志（{count}）") };
+    ui.log_toggle.set_label(&toggle_label);
+}
+/// 全量重渲染日志文本（环形截断后保持视图与缓冲一致），滚动停在最新一行。
+pub(crate) fn render_logs(ui: &Ui) {
+    let buffer = ui.log_view.buffer();
+    buffer.set_text("");
+    for entry in ui.logs.borrow().iter() {
+        let (label, tag) = match entry.level {
+            LogLevel::Info => ("INFO", "log-info"),
+            LogLevel::Success => ("OK  ", "log-success"),
+            LogLevel::Warn => ("WARN", "log-warn"),
+            LogLevel::Error => ("ERR ", "log-error"),
+        };
+        let offset = buffer.char_count();
+        let mut iter = buffer.end_iter();
+        buffer.insert(&mut iter, &format!("{} [{}] {}\n", entry.time, label, entry.message));
+        let start = buffer.iter_at_offset(offset);
+        let end = buffer.end_iter();
+        let _ = buffer.apply_tag_by_name(tag, &start, &end);
+    }
+    let mut end = buffer.end_iter();
+    ui.log_view.scroll_to_iter(&mut end, 0.0, true, 0.0, 1.0);
+}
+/// 日志区折叠/展开：Revealer 滑动过渡（界面流畅）；展开时恢复记忆高度（夹取区间内）；
+/// 收起后面板隐藏但缓冲保留，展开即回显。open=None 时取反当前态（按钮行为）。
+pub(crate) fn toggle_log_panel(ui: &Ui, open: Option<bool>) {
+    let next = open.unwrap_or(!ui.log_open.get());
+    ui.log_open.set(next);
+    ui.log_revealer.set_reveal_child(next);
+    if next {
+        let ceiling = (ui.window.height().max(600) * 3 / 5).max(LOG_MIN_HEIGHT + 60);
+        let height = ui.log_height.get().clamp(LOG_MIN_HEIGHT, ceiling);
+        ui.log_height.set(height);
+        ui.log_panel.set_height_request(height);
+    }
+    let count = ui.logs.borrow().len();
+    let toggle_label = if next { "▾ 收起日志".to_string() } else { format!("▸ 展开日志（{count}）") };
+    ui.log_toggle.set_label(&toggle_label);
+    set_bar_status(ui, if next { "日志区已展开：拖拽顶部手柄调整高度，折叠后内容保留" } else { "日志区已收起：日志内容保留，可随时展开" });
+}
+/// 状态栏左侧常驻摘要：连接态 / 当前页 / 最近操作的单一展示位（单行超长省略）。
+/// 状态栏文案：连接摘要常驻前缀（已连接 {服务名} · {地址} / 未连接），其后跟本次操作/页面状态。
+pub(crate) fn set_bar_status(ui: &Ui, text: &str) {
+    let summary = ui.connection_summary.borrow();
+    let composed = if summary.is_empty() { text.to_string() } else { format!("{summary}｜{text}") };
+    ui.bar_status.set_text(&composed);
+}
+pub(crate) fn selected_categories(ui: &Ui) -> Vec<String> {
+    ui.categories.borrow().iter().filter(|(_, button)| button.is_active()).map(|(id, _)| id.clone()).collect()
+}
+/// 标签筛选输入解析（V11）：逗号/顿号分隔，trim 去空；去重保序（同标签重复输入只生效一次）。
+pub(crate) fn parse_tag_filter(ui: &Ui) -> Vec<String> {
+    let mut tags: Vec<String> = Vec::new();
+    for tag in ui.tag_filter.text().split([',', '，', '、']).map(str::trim).filter(|tag| !tag.is_empty()) {
+        if !tags.iter().any(|existing| existing == tag) { tags.push(tag.to_string()); }
+    }
+    tags
+}
+/// 分类显示名：来自 bootstrap 的数据库分类；未知分类回退为 ID 本身。
+pub(crate) fn category_display(ui: &Ui, id: &str) -> String {
+    ui.catalog.borrow().iter().find(|category| category.id == id)
+        .map(|category| category.label.clone())
+        .unwrap_or_else(|| id.to_string())
+}
+pub(crate) fn category_icon(ui: &Ui, id: &str) -> String {
+    ui.catalog.borrow().iter().find(|category| category.id == id)
+        .map(|category| category.icon.clone())
+        .unwrap_or_else(|| "✦".to_string())
+}
+/// 分类内容属性：fiction 用人设六档案标题，其余（real）用写实六档案标题；未知分类回退 real。
+pub(crate) fn category_kind(ui: &Ui, id: &str) -> String {
+    ui.catalog.borrow().iter().find(|category| category.id == id)
+        .map(|category| if category.content_kind.is_empty() { "real".to_string() } else { category.content_kind.clone() })
+        .unwrap_or_else(|| "real".to_string())
+}
+
+pub(crate) fn load_projects(ui: &Rc<Ui>) {
+    let client = match client(ui) { Ok(value) => value, Err(error) => { ui.status.set_text(&error); return; } };
+    run_bg(move || client.projects(), {
+        let ui = ui.clone();
+        move |result: Result<Vec<muse_core::Project>, _>| match result {
+            Ok(projects) => {
+                *ui.project_ids.borrow_mut() = projects.iter().map(|p| (p.id.clone(), p.name.clone())).collect();
+                // 同步缓存：当前工程行 Popover 的工程列表与项目页共用 projects_cache（连接即装，不依赖先进工作台）。
+                *ui.projects_cache.borrow_mut() = projects.clone();
+                let pending = ui.project_pending_select.borrow_mut().take();
+                // D6 归档即冻结语境：语境延续分支与自动选择分支都不落 ARCHIVED 工程——
+                // 当前工程在他端被归档后重载时强制退出语境，而不是继续带着已冻结工程抽卡。
+                let chosen = pending.as_deref()
+                    .and_then(|id| projects.iter().position(|project| project.id == id))
+                    .or_else(|| ui.active_project.borrow().as_ref()
+                        .and_then(|(id, _)| projects.iter().position(|project| &project.id == id && project.status != "ARCHIVED")))
+                    .or_else(|| projects.iter().position(|project| project.status != "ARCHIVED"));
+                match chosen {
+                    Some(position) => {
+                        let project = projects[position].clone();
+                        *ui.active_project.borrow_mut() = Some((project.id.clone(), project.name.clone()));
+                    }
+                    None => {
+                        *ui.active_project.borrow_mut() = None;
+                    }
+                }
+                sync_active_purpose_to_project(&ui);
+                refresh_project_context(&ui);
+                refresh_purpose_chips(&ui);
+            }
+            Err(error) => ui.status.set_text(&format!("项目加载失败：{error}")),
+        }
+    });
+}
+
+/// 刷新当前工程呈现（切换器移除后）：① 顶栏当前工程名；② 抽卡页目的 chips（按当前工程过滤）。
+/// 无工程 → 顶栏与目的区都给明确引导（抽卡必有工程），不静默放空。
+/// 无工程 → 上下文行与目的分区都给明确引导（Q3 抽卡必有工程），不静默放空。
+pub(crate) fn refresh_project_context(ui: &Rc<Ui>) {
+    render_project_label(ui);
+    render_draw_purposes(ui);
+}
+
+/// 顶栏当前工程渲染（纯文本标签：工程切换器已按用户要求移除，2026-12-06）：
+/// 有工程 → 「工程名 · N 个目的」；无工程 → 「尚未选择工程」（引导去设置页新建）。
+pub(crate) fn render_project_label(ui: &Rc<Ui>) {
+    match ui.active_project.borrow().clone() {
+        Some((_, name)) => {
+            let count = ui.purposes_cache.borrow().iter()
+                .filter(|purpose| purpose.project_id.as_deref() == ui.active_project.borrow().as_ref().map(|(id, _)| id.as_str()))
+                .count();
+            ui.project_label.set_text(&format!("{name} · {count} 个目的"));
+        }
+        None => ui.project_label.set_text("尚未选择工程"),
+    }
+}
+
+
+
+/// 抽卡目的域的管理面板（列表/新建/编辑/停用/删除）已拆至 ui_purpose.rs（规则 22 尺寸治理）。
+
+
+
+pub(crate) fn create_project_page(ui: &Rc<Ui>) {
+    let name = ui.new_project_name.text().trim().to_string();
+    if name.is_empty() { ui.settings_status.set_text("项目名称不能为空。"); return; }
+    let client = match client(ui) { Ok(value) => value, Err(error) => { ui.settings_status.set_text(&error); return; } };
+    let input = muse_core::ProjectInput { name: name.clone(), description: None };
+    run_bg(move || client.create_project(&input), {
+        let ui = ui.clone();
+        move |result: Result<muse_core::Project, _>| match result {
+            Ok(project) => {
+                ui.new_project_name.set_text("");
+                ui.settings_status.set_text(&format!("项目「{}」已创建并设为当前工程；在抽卡页目的的「管理目的」面板为它配置词条集合。", project.name));
+                append_log(&ui, LogLevel::Success, &format!("项目「{}」已创建", project.name));
+                *ui.project_pending_select.borrow_mut() = Some(project.id.clone());
+                load_projects(&ui);
+                load_purposes(&ui);
+            }
+            Err(error) => {
+                ui.settings_status.set_text(&format!("项目创建失败：{error}"));
+                append_log(&ui, LogLevel::Error, &format!("项目创建失败：{error}"));
+            }
+        }
+    });
+}
+
+
+
+
+
+
+/// 装载抽卡目的（P1）：拉取全量目的 → 缓存 → 按当前工程过滤渲染抽卡页 chips（项目上下文由 load_projects 维护）。
+pub(crate) fn load_purposes(ui: &Rc<Ui>) {
+    let purposes_client = match client(ui) { Ok(value) => value, Err(error) => { ui.status.set_text(&error); return; } };
+    run_bg(move || purposes_client.purposes(), {
+        let ui = ui.clone();
+        move |result: Result<Vec<muse_core::Purpose>, _>| match result {
+            Ok(purposes) => {
+                *ui.purposes_cache.borrow_mut() = purposes.clone();
+                render_draw_purposes(&ui);
+                if ui.purpose_manage_revealer.reveals_child() { render_purpose_manage_list(&ui); }
+                // 侧栏「当前工程 · N 个目的」读 purposes_cache：load_projects/load_purposes 并行异步，
+                // 若 projects 先完成，侧栏会按当时空缓存渲染 0——purposes 后到后必须回刷（§60 竞态修复）。
+                render_project_label(&ui);
+            }
+            Err(error) => ui.status.set_text(&format!("目的加载失败：{error}")),
+        }
+    });
+}
+
+/// 抽卡页「抽卡目的」子面板渲染（0.4.0 回归抽卡页）：只列当前工程（创作工程）下的目的，
+/// 纵向 chips 按名称排序；标题动态标注项目范围（「抽卡目的 · {项目名}」）——目的归属哪个工程
+/// 一眼可辨；无项目/无目的时分别引导（不静默放行无归属抽卡）。
+/// 抽卡目的域的 chips/表单/保存已拆至 ui_purpose.rs（规则 22 尺寸治理）；use 见文件头。
+
+// ---- 词条偏好（V9）：列表 / 启用切换 / 删除 / 页内表单保存 ----
+
+/// 词条偏好域已拆至 ui_prefs.rs（规则 22 尺寸治理）；use 见文件头。
+/// 用 bootstrap 数据重建分类 chips 并应用业务上限。
+pub(crate) fn apply_bootstrap(ui: &Ui, bootstrap: &Bootstrap) {
+    *ui.catalog.borrow_mut() = bootstrap.categories.clone();
+    *ui.category_fields.borrow_mut() = bootstrap.category_fields.clone();
+    // 业务设置快照：设置页「服务端业务配置（只读）」的数据源。
+    *ui.bootstrap_settings.borrow_mut() = bootstrap.settings.iter()
+        .map(|(key, value)| (key.clone(), *value)).collect();
+    if ui.settings_built.get() { render_settings_server_list(ui); }
+    // 首次连接回填本机保存的抽卡默认值（重连不覆盖用户手动改动）。
+    apply_ui_prefs(ui);
+    while let Some(child) = ui.category_flow.first_child() { ui.category_flow.remove(&child); }
+    ui.categories.borrow_mut().clear();
+    for (index, category) in bootstrap.categories.iter().enumerate() {
+        let button = gtk::ToggleButton::with_label(&format!("{} {}", category.icon, category.label));
+        button.set_active(index < 3);
+        button.add_css_class("chip");
+        button.set_tooltip_text(Some(&format!("{}；内置 {}，联网缓存 {}",
+            category.description, category.builtin_count, category.cached_count)));
+        button.connect_toggled({
+            let ui = ui.clone();
+            move |toggled| {
+                if toggled.is_active() && ui.active_purpose_id.borrow().is_some() {
+                    *ui.active_purpose_id.borrow_mut() = None;
+                    for other in ui.scenes.borrow().iter() { if other.is_active() { other.set_active(false); } }
+                    ui.status.set_text("已切换到按分类抽卡；如需按目的抽卡请重新选择目的。");
+                }
+            }
+        });
+        ui.category_flow.insert(&button, -1);
+        ui.categories.borrow_mut().push((category.id.clone(), button));
+    }
+    let max_count = bootstrap.settings.get("draw.count.max").copied().unwrap_or(20).max(1) as f64;
+    ui.count.set_range(1.0, max_count);
+    if ui.count.value() > max_count { ui.count.set_value(max_count); }
+    // 标签筛选（V11）：上限来自服务端 draw.tags.max.count；0 = 服务端禁用，输入框置灰并说明原因。
+    let max_tags = bootstrap.settings.get("draw.tags.max.count").copied().unwrap_or(0).max(0) as u32;
+    let tag_tooltip = if max_tags > 0 {
+        format!("多标签筛选取交集（同时具有全部标签）；最多 {max_tags} 个，逗号或顿号分隔。与抽卡目的互斥。")
+    } else {
+        "标签筛选已被服务端禁用（draw.tags.max.count = 0）。".to_string()
+    };
+    ui.tag_filter.set_sensitive(max_tags > 0);
+    ui.tag_filter.set_tooltip_text(Some(tag_tooltip.as_str()));
+    *ui.limits.borrow_mut() = Limits {
+        max_categories: bootstrap.settings.get("draw.categories.max").copied().unwrap_or(8).max(1) as u32,
+        min_count: bootstrap.settings.get("draw.count.min").copied().unwrap_or(1).max(1) as u32,
+        max_count: max_count as u32,
+        max_tags,
+        page_size_default: bootstrap.settings.get("materials.page.size.default").copied().unwrap_or(20).clamp(1, 2000) as u32,
+        page_size_max: bootstrap.settings.get("materials.page.size.max").copied().unwrap_or(200).clamp(1, 2000) as u32,
+    };
+}
+pub(crate) fn connect_service(ui: &Rc<Ui>) {
+    let client = match client(ui) { Ok(value) => value, Err(error) => { ui.status.set_text(&error); return; } };
+    ui.status.set_text("正在连接独立 Muse 服务…");
+    append_log(ui, LogLevel::Info, &format!("正在连接 {} …", ui.server.text()));
+    // 健康检查与 bootstrap 同批完成：/health 的 service 名供状态栏与设置页常驻显示
+    // （状态栏左侧常驻「已连接 {服务名} · {地址}」，用户随时知道当前连的是哪台服务）。
+    run_bg(move || {
+        client.health().and_then(|health| client.bootstrap().map(|bootstrap| (health, bootstrap)))
+    }, {
+        let ui = ui.clone();
+        move |result: Result<(Health, Bootstrap), _>| match result {
+            Ok((health, bootstrap)) => {
+                let count = bootstrap.categories.len();
+                let name = if health.service.trim().is_empty() { "hermitix-muse".to_string() } else { health.service.clone() };
+                *ui.service_name.borrow_mut() = Some(name.clone());
+                let detail = format!("{name} · {} · 健康 {}", ui.server.text(), health.status);
+                *ui.connection_detail.borrow_mut() = detail.clone();
+                *ui.connection_summary.borrow_mut() = format!("已连接 {name} · {}", ui.server.text());
+                ui.conn_status_label.set_text(&format!("当前连接：{detail}"));
+                apply_bootstrap(&ui, &bootstrap);
+                load_projects(&ui);
+                load_purposes(&ui);
+                load_preferences(&ui);
+                ui.status.set_text(&format!("连接成功：{} 个素材分类就绪；当前工程见顶栏右上角，选目的或分类后点左下方「随机抽卡」开始。", count));
+                set_bar_status(&ui, "灵感抽卡：连接成功，分类与素材池就绪");
+                append_log(&ui, LogLevel::Success, &format!("连接成功：{} 个素材分类就绪（服务 {}，设置键与档案字段定义已下发）", count, name));
+            }
+            Err(error) => {
+                *ui.service_name.borrow_mut() = None;
+                *ui.connection_detail.borrow_mut() = String::new();
+                *ui.connection_summary.borrow_mut() = "未连接".to_string();
+                ui.conn_status_label.set_text(&format!("未连接：{error}"));
+                ui.status.set_text(&format!("连接失败：{error}"));
+                set_bar_status(&ui, "请检查服务地址与令牌后重试");
+                append_log(&ui, LogLevel::Error, &format!("连接失败：{error}"));
+            }
+        }
+    });
+}
+
+pub(crate) fn attach_context_menu(
+    target: &impl gtk::prelude::IsA<gtk::Widget>,
+    items: Vec<(&'static str, Rc<dyn Fn()>)>,
+) {
+    let menu = gtk::Popover::new();
+    menu.set_parent(target);
+    menu.set_autohide(true);
+    menu.set_position(gtk::PositionType::Bottom);
+    let menu_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    menu_box.add_css_class("context-menu");
+    for (label, action) in items {
+        let item = gtk::Button::with_label(label);
+        item.add_css_class("context-menu-item");
+        item.set_has_frame(false);
+        let menu_for_item = menu.clone();
+        item.connect_clicked(move |_| { menu_for_item.popdown(); action(); });
+        menu_box.append(&item);
+    }
+    menu.set_child(Some(&menu_box));
+    let gesture = gtk::GestureClick::new();
+    gesture.set_button(3); // 仅右键
+    gesture.connect_pressed(move |_, _, x, y| {
+        menu.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+        menu.popup();
+    });
+    target.add_controller(gesture);
+}
+
+

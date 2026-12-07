@@ -1,5 +1,11 @@
 //! 界面主题样式表（浅色 APP_CSS / 深色 DARK_APP_CSS）——2026-12-07 自 ui.rs 拆出（规则 22：单文件 ≤800 行）。
 //! 母文件 ui.rs 经 `use crate::ui_css::{APP_CSS, DARK_APP_CSS};` 引用；主题热替换见 ui.rs 的 install_css。
+
+use std::cell::RefCell;
+use gtk::gdk;
+use gtk::prelude::*;
+use crate::ui::CSS_PROVIDER;
+
 pub(crate) const APP_CSS: &str = "
 /* 配色体系（明亮分层）：背景 #F6F8FD 浅蓝白 / 面板 #FFFFFF / 主色靛蓝 #4C5FD7（灵感抽卡）/
    管理色青绿 #0E9E9E（词条管理）/ 强调暖琥珀 #D97706（收藏与提示）/ 文字墨 #1F2536、次级 #4E5872。 */
@@ -319,3 +325,20 @@ window { background-color: #12151C; }
 /* 工作区右栏：与左栏同色系面板，自身滚动，长目的列表不挤压左栏。 */
 .workspace-empty { color: #8A93A6; padding: 28px 12px; font-size: 12px; }
 ";
+
+/// 安装/切换界面主题：dark = 深色主题（DARK_APP_CSS），否则浅色（APP_CSS）。
+/// Provider 只注册一次，切换时替换其内容——所有控件按同一套 class 名即时换肤。
+pub(crate) fn install_css(dark: bool) {
+    CSS_PROVIDER.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let provider = slot.get_or_insert_with(|| {
+            let provider = gtk::CssProvider::new();
+            if let Some(display) = gdk::Display::default() {
+                gtk::style_context_add_provider_for_display(&display, &provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+            }
+            provider
+        });
+        // load_from_data 自 GTK4 4.12 起弃用 → load_from_string（纯 CSS 文本无内嵌 NUL，语义等价；主题热替换路径不变）
+        provider.load_from_string(if dark { DARK_APP_CSS } else { APP_CSS });
+    });
+}

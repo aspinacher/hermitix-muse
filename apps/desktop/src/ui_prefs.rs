@@ -7,7 +7,9 @@ use gtk::prelude::*;
 use crate::ui::LogLevel;
 
 use crate::run_bg;
-use crate::ui::{append_log, client, clear, Ui};
+use crate::ui_shell::{append_log, client};
+use crate::ui::Ui;
+use crate::ui::clear;
 /// 偏好归属目的下拉：全局哨兵 * + 服务端目的（label 带项目前缀，一个项目下可有多个目的）。
 pub(crate) fn refresh_pref_purposes(ui: &Rc<Ui>) {
     let project_names: std::collections::HashMap<String, String> = ui.project_ids.borrow().iter()

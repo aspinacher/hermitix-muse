@@ -8,7 +8,8 @@ use gtk::prelude::*;
 use crate::ui::LogLevel;
 
 use crate::run_bg;
-use crate::ui::{append_log, client, load_purposes, Ui};
+use crate::ui_shell::{append_log, client, load_purposes};
+use crate::ui::Ui;
 /// 从目的缓存按当前工程重渲染侧栏目的列表（切换项目/装载后即时联动，不重复请求）。
 pub(crate) fn refresh_purpose_chips(ui: &Rc<Ui>) {
     render_draw_purposes(ui);

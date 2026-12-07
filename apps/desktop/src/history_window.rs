@@ -1,5 +1,6 @@
 use crate::run_bg;
-use crate::ui::{client, Ui};
+use crate::ui::Ui;
+use crate::ui_shell::client;
 use crate::ui_draw::{render_response, replay_from_history, refresh_favorite_button};
 use gtk::prelude::*;
 use muse_core::{DrawResponse, HistoryPatch};
@@ -40,7 +41,7 @@ fn add_history_row(ui: &Ui, item: DrawResponse) {
     let row = gtk::Box::new(gtk::Orientation::Vertical, 6);
     set_margins(&row, 8);
     let categories = item.groups.first().map(|group| group.items.iter()
-        .map(|material| crate::ui::category_display(ui, &material.category)).collect::<Vec<_>>().join(" + "))
+        .map(|material| crate::ui_shell::category_display(ui, &material.category)).collect::<Vec<_>>().join(" + "))
         .unwrap_or_else(|| "无分类".into());
     let favorite = if item.favorite { "★" } else { "☆" };
     let fingerprint = if item.catalog_fingerprint.is_empty() { "旧版无指纹".into() }

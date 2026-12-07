@@ -11,8 +11,9 @@ use muse_client::MuseClient;
 use muse_core::{validate_draw, Bootstrap, Category, DrawGroup, DrawRequest, DrawResponse, Health, HistoryPatch, OutputFormat};
 use crate::history_window;
 use crate::run_bg;
-use crate::ui::{append_archives, append_log, archive_fields, archive_value, category_display, category_icon,
-    clear, client, parse_tag_filter, selected_categories, set_bar_status, LogLevel, Ui};
+use crate::ui::{append_archives, archive_fields, archive_value, clear, Ui};
+use crate::ui::LogLevel;
+use crate::ui_shell::{append_log, category_display, category_icon, client, parse_tag_filter, selected_categories, set_bar_status};
 
 pub(crate) fn draw_cards(ui: &Ui) {
     draw_cards_with_seed(ui, None, false);

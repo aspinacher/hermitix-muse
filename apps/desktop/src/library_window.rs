@@ -1,5 +1,7 @@
 use crate::run_bg;
-use crate::ui::{append_log, archive_fields, attach_context_menu, category_display, client, set_bar_status, LogLevel, Ui};
+use crate::ui::{archive_fields, LogLevel, Ui};
+use crate::ui_shell::{category_display};
+use crate::ui_shell::{append_log, attach_context_menu, client, set_bar_status};
 use gtk::prelude::*;
 use gtk::pango;
 use muse_core::{Material, MaterialExport, MaterialImportPayload, MaterialImportResult, MaterialInput, MaterialPage};
