@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+   <suppress>
+      <notes><![CDATA[
+   CVE-2026-0994 为 Python protobuf（ParseDict 递归绕过）的 DoS，Java protobuf-java 不受影响；
+   dependency-check 的 CPE 匹配（cpe:2.3:a:google:protobuf）不分语言，属误报。
+   protobuf-java 4.36.1 来自 mysql-connector-j 26.10.0 传递依赖，升级随驱动版本走。
+   2026-12-08 hermitix-muse 侧核（CVE 描述：A denial-of-service vulnerability exists in google.protobuf.json_format.ParseDict() in Python）。
+      ]]></notes>
+      <packageUrl regex="true">^pkg:maven/com\.google\.protobuf/protobuf-java@.*$</packageUrl>
+      <cve>CVE-2026-0994</cve>
+   </suppress>
+</suppressions>

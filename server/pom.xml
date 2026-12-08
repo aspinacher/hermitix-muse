@@ -46,6 +46,7 @@
                 <configuration>
                     <formats><format>HTML</format><format>JSON</format></formats>
                     <failBuildOnCVSS>9</failBuildOnCVSS>
+                    <suppressionFiles><suppressionFile>${project.basedir}/dependency-check-suppressions.xml</suppressionFile></suppressionFiles>
                     <nvdApiKey>${env.NVD_API_KEY}</nvdApiKey>
                     <analyzers>
                         <ossindexAnalyzer><enabled>false</enabled></ossindexAnalyzer>
