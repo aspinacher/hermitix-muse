@@ -23,7 +23,7 @@ pub(crate) fn run_materials(cli: &Cli, config: &MuseConfig, args: &crate::cli::M
     let client = build_client(&resolved)?;
     match &args.command {
         MaterialsCommand::List(list) => {
-            let format = resolve_human_json_format(list.format.as_ref(), &resolved)?;
+            let format = resolve_human_json_format(list.format.as_ref(), cli.output.as_ref(), &resolved)?;
             let (page, trace_id) = client
                 .materials_page_with_trace(
                     list.category.as_deref(),
@@ -44,7 +44,7 @@ pub(crate) fn run_materials(cli: &Cli, config: &MuseConfig, args: &crate::cli::M
             Ok(EXIT_OK)
         }
         MaterialsCommand::Create(write) => {
-            let format = resolve_human_json_format(write.format.as_ref(), &resolved)?;
+            let format = resolve_human_json_format(write.format.as_ref(), cli.output.as_ref(), &resolved)?;
             let (material, trace_id) = client.create_material_with_trace(&material_input(write)).map_err(api_error)?;
             let text = match format {
                 CliFormat::Human => render_material(&material),
@@ -54,7 +54,7 @@ pub(crate) fn run_materials(cli: &Cli, config: &MuseConfig, args: &crate::cli::M
             Ok(EXIT_OK)
         }
         MaterialsCommand::Update(update) => {
-            let format = resolve_human_json_format(update.write.format.as_ref(), &resolved)?;
+            let format = resolve_human_json_format(update.write.format.as_ref(), cli.output.as_ref(), &resolved)?;
             let (material, trace_id) = client.update_material_with_trace(&update.id, &material_input(&update.write)).map_err(api_error)?;
             let text = match format {
                 CliFormat::Human => render_material(&material),
@@ -64,7 +64,7 @@ pub(crate) fn run_materials(cli: &Cli, config: &MuseConfig, args: &crate::cli::M
             Ok(EXIT_OK)
         }
         MaterialsCommand::Delete { id, format } => {
-            let format = resolve_human_json_format(format.as_ref(), &resolved)?;
+            let format = resolve_human_json_format(format.as_ref(), cli.output.as_ref(), &resolved)?;
             let (deleted, trace_id) = client.delete_material_with_trace(id).map_err(api_error)?;
             let text = match format {
                 CliFormat::Human => render_delete(&deleted),
@@ -74,7 +74,7 @@ pub(crate) fn run_materials(cli: &Cli, config: &MuseConfig, args: &crate::cli::M
             Ok(EXIT_OK)
         }
         MaterialsCommand::Disable { id, format } => {
-            let format = resolve_human_json_format(format.as_ref(), &resolved)?;
+            let format = resolve_human_json_format(format.as_ref(), cli.output.as_ref(), &resolved)?;
             let (material, trace_id) = client.set_material_status_with_trace(id, false).map_err(api_error)?;
             let text = match format {
                 CliFormat::Human => render_material(&material),
@@ -84,7 +84,7 @@ pub(crate) fn run_materials(cli: &Cli, config: &MuseConfig, args: &crate::cli::M
             Ok(EXIT_OK)
         }
         MaterialsCommand::Enable { id, format } => {
-            let format = resolve_human_json_format(format.as_ref(), &resolved)?;
+            let format = resolve_human_json_format(format.as_ref(), cli.output.as_ref(), &resolved)?;
             let (material, trace_id) = client.set_material_status_with_trace(id, true).map_err(api_error)?;
             let text = match format {
                 CliFormat::Human => render_material(&material),
@@ -103,7 +103,7 @@ pub(crate) fn run_favorites(cli: &Cli, config: &MuseConfig, args: &crate::cli::F
         FavoritesCommand::Toggle { id, off, format } => {
             let resolved = resolved(cli, config);
             let client = build_client(&resolved)?;
-            let format = resolve_human_json_format(format.as_ref(), &resolved)?;
+            let format = resolve_human_json_format(format.as_ref(), cli.output.as_ref(), &resolved)?;
             let patch = HistoryPatch { favorite: Some(!off), note: None };
             let (updated, trace_id) = client.update_history_with_trace(id, &patch).map_err(api_error)?;
             let text = match format {
@@ -121,7 +121,7 @@ pub(crate) fn run_favorites(cli: &Cli, config: &MuseConfig, args: &crate::cli::F
 pub(crate) fn run_refresh(cli: &Cli, config: &MuseConfig, args: &crate::cli::RefreshArgs) -> Result<i32, CommandError> {
     let resolved = resolved(cli, config);
     let client = build_client(&resolved)?;
-    let format = resolve_human_json_format(args.format.as_ref(), &resolved)?;
+    let format = resolve_human_json_format(args.format.as_ref(), cli.output.as_ref(), &resolved)?;
     let categories: Vec<String> = args.categories.iter().map(|value| value.trim().to_string()).filter(|value| !value.is_empty()).collect();
     let request = RefreshRequest { categories, query: args.query.clone(), limit: args.limit };
     let (response, trace_id) = client.refresh_with_trace(&request).map_err(api_error)?;

@@ -326,7 +326,7 @@ pub(crate) fn write_out(out: Option<&std::path::Path>, text: &str, seed: i64) ->
 pub(crate) fn run_draws(cli: &Cli, config: &MuseConfig, args: &DrawsArgs, favorite_only: bool) -> Result<i32, CommandError> {
     let resolved = resolved(cli, config);
     let client = build_client(&resolved)?;
-    let format = resolve_human_json_format(args.format.as_ref(), &resolved)?;
+    let format = resolve_human_json_format(args.format.as_ref(), cli.output.as_ref(), &resolved)?;
     let limit = args.limit.unwrap_or(DISPLAY_HISTORY_LIMIT);
     let (items, trace_id) = client.history_filtered_with_trace(limit, favorite_only).map_err(api_error)?;
     let text = match format {

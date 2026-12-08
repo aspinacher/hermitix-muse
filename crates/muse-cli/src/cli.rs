@@ -28,6 +28,14 @@ pub struct Cli {
     /// --tags 标签筛选（S7，legacy 分类通道）同样需要五快照内的标签快照做名称 → ID 映射）
     #[arg(long, global = true)]
     pub offline: bool,
+    /// 全局输出格式（机器可读契约）：human=人读默认；json=任何命令都输出可解析 JSON（stdout），
+    /// 失败时 stderr 亦输出 JSON 错误对象（code/message/traceId/suggestion/exitCode）。
+    ///
+    /// 参数名用 `--output` 而非 `--format`：clap 的 global 参数与子命令同名会**共用同一个字段**
+    /// （子命令写 --format 也会落到全局字段），导致「全局 vs 子命令」的优先级无法区分。
+    /// 取名 `--output` 后两者各自独立：全局 `--output json` 覆盖子命令 `--format`（flag 覆盖惯例）。
+    #[arg(long, global = true, env = "MUSE_OUTPUT", value_parser = ["human", "json"])]
+    pub output: Option<String>,
     #[command(subcommand)]
     pub command: Command,
 }

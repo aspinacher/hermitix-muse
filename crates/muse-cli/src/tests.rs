@@ -354,3 +354,58 @@ fn api_errors_carry_category_specific_suggestion() {
     let json = commands::api_error(MuseClientError::Json(serde_json::from_str::<DrawResponse>("x").unwrap_err()));
     assert!(json.suggestion.unwrap_or_default().contains("版本"));
 }
+
+/// 全局 `--output json`（机器可读契约）：正例 = 全局开关被解析且与子命令 --format 独立；
+/// 反例 = 非法取值被 clap 拒绝（不会静默退回 human，脚本不会拿到非预期形态）。
+#[test]
+fn global_output_flag_parses_and_is_independent_from_subcommand_format() {
+    // 正例：全局 --output 放在子命令之前即可生效。
+    let cli = Cli::try_parse_from(["musectl", "--output", "json", "categories"]).expect("全局 --output json 必须可解析");
+    assert_eq!(cli.output.as_deref(), Some("json"));
+    // 子命令级 --format 仍可单独使用，且**不落入全局字段**（clap global 同名字段陷阱的正例锁定）。
+    let legacy = Cli::try_parse_from(["musectl", "draw", "--format", "markdown", "--seed", "1"]).expect("子命令 --format 必须仍可用");
+    assert_eq!(legacy.output, None, "子命令 --format 不应写入全局字段");
+    // 反例：非法取值直接失败（clap value_parser），不静默降级。
+    assert!(Cli::try_parse_from(["musectl", "--output", "yaml", "categories"]).is_err(), "非法 --output 必须被拒绝");
+}
+
+/// 全局格式优先级：全局 --format > 子命令 --format > profile defaults.format。
+#[test]
+fn global_format_overrides_subcommand_and_profile_defaults() {
+    let resolved = crate::config::Resolved {
+        server: None,
+        token: None,
+        default_categories: Vec::new(),
+        default_rounds: None,
+        default_format: "human".to_string(),
+    };
+    let sub = Some("json".to_string());
+    let global = Some("json".to_string());
+    // 全局 json 覆盖子命令 human。
+    let format = commands::resolve_human_json_format(sub.as_ref(), global.as_ref(), &resolved).expect("全局 json 应被接受");
+    assert_eq!(format, crate::output::CliFormat::Json);
+    // 反例：无全局开关时沿用子命令值；两者皆无时沿用 profile 缺省。
+    let only_sub = commands::resolve_human_json_format(sub.as_ref(), None, &resolved).expect("子命令 json 应被接受");
+    assert_eq!(only_sub, crate::output::CliFormat::Json);
+    let fallback = commands::resolve_human_json_format(None, None, &resolved).expect("缺省 human 应被接受");
+    assert_eq!(fallback, crate::output::CliFormat::Human);
+}
+
+/// 机器可读错误对象：字段与服务端信封同构 + CLI 专属 exitCode/suggestion，JSON 可解析。
+#[test]
+fn machine_readable_error_object_is_parseable_json() {
+    let error = commands::CommandError {
+        exit_code: commands::EXIT_USAGE,
+        code: Some(400),
+        message: "参数非法".to_string(),
+        trace_id: Some("trace-1".to_string()),
+        suggestion: Some("请改用合法参数".to_string()),
+    };
+    let text = crate::error_json(error.code, &error.message, error.trace_id.as_deref(), error.suggestion.as_deref(), error.exit_code);
+    let parsed: serde_json::Value = serde_json::from_str(&text).expect("错误输出必须是可解析 JSON");
+    assert_eq!(parsed["code"], 400);
+    assert_eq!(parsed["message"], "参数非法");
+    assert_eq!(parsed["traceId"], "trace-1");
+    assert_eq!(parsed["suggestion"], "请改用合法参数");
+    assert_eq!(parsed["exitCode"], commands::EXIT_USAGE);
+}

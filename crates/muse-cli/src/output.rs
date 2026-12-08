@@ -25,6 +25,20 @@ impl CliFormat {
         }
     }
 
+    /// 全局格式开关（机器可读契约）：human=人读默认；json=任何命令输出可解析 JSON。
+    /// 全局 --format 覆盖子命令级 --format（flag 覆盖惯例）：脚本只需在命令前写一次 `--format json`。
+    pub fn global(value: Option<&str>) -> Option<CliFormat> {
+        match value {
+            None => None,
+            Some(text) => CliFormat::parse(text),
+        }
+    }
+
+    /// 是否为机器可读模式（json）：决定 stdout 与 stderr 的输出形态。
+    pub fn is_machine_readable(self) -> bool {
+        matches!(self, CliFormat::Json)
+    }
+
     /// 列表类命令（draws/materials/favorites/refresh）仅支持 human|json：
     /// markdown/text 是 draw 的「服务端渲染文本透传」语义，列表响应没有服务端渲染文本，
     /// 不客户端二次造渲染源（单一渲染源原则）。

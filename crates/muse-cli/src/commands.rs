@@ -128,8 +128,15 @@ pub(crate) fn label_map(bootstrap: &Bootstrap) -> HashMap<String, String> {
 /// 非 draw 命令（列表/单结果）的格式解析：仅 human|json。
 /// markdown/text 是 draw 的「服务端渲染文本透传」语义——列表响应没有服务端渲染文本，
 /// 客户端不另造渲染源（单一渲染源原则）；profile defaults.format=markdown 时显式报错指引。
-pub(crate) fn resolve_human_json_format(args_format: Option<&String>, resolved: &Resolved) -> Result<CliFormat, CommandError> {
-    let value = args_format.map(String::as_str).unwrap_or(resolved.default_format.as_str());
+///
+/// 优先级：**全局 --format > 子命令 --format > profile defaults.format**（flag 覆盖惯例）：
+/// 脚本只需在命令前写一次 `--format json` 即可让所有列表/单结果命令输出机器可读。
+pub(crate) fn resolve_human_json_format(
+    args_format: Option<&String>,
+    global_format: Option<&String>,
+    resolved: &Resolved,
+) -> Result<CliFormat, CommandError> {
+    let value = global_format.map(String::as_str).or_else(|| args_format.map(String::as_str)).unwrap_or(resolved.default_format.as_str());
     CliFormat::parse_list(value)
         .ok_or_else(|| CommandError::usage(format!("该命令的 --format 仅支持 human|json（markdown/text 为 draw 服务端透传格式）：{value}")))
 }
@@ -155,13 +162,21 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
     if cli.offline {
         check_offline_command(&cli)?;
     }
+    // 全局 --format（机器可读契约）：human=人读默认；json=任何命令输出可解析 JSON。
+    // 全局开关覆盖子命令级 --format（flag 覆盖惯例）：脚本只需在命令前写一次 `--format json`。
+    let global_format = CliFormat::global(cli.output.as_deref());
+    let machine_readable = global_format.map(CliFormat::is_machine_readable).unwrap_or(false);
     match &cli.command {
         Command::Completions { .. } => unreachable!("completions handled in main"),
         Command::Health => {
             let client = build_client(&resolved(&cli, &config))?;
             match client.health() {
                 Ok(health) => {
-                    println!("{} ({})", health.status, health.service);
+                    if machine_readable {
+                        println!("{}", crate::output::render_envelope(&health, None));
+                    } else {
+                        println!("{} ({})", health.status, health.service);
+                    }
                     if health.status == "UP" {
                         Ok(EXIT_OK)
                     } else {
@@ -205,7 +220,12 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
             } else {
                 BootstrapCache::save(&bootstrap)?;
             }
-            println!("{message}");
+            if machine_readable {
+                // 机器可读契约：stdout 只出 JSON（脚本可 jq 直接消费），人读摘要进 data.message。
+                println!("{}", render_envelope(&serde_json::json!({ "message": message }), None));
+            } else {
+                println!("{message}");
+            }
             Ok(EXIT_OK)
         }
         Command::Categories => {
@@ -224,9 +244,20 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
                 .map(|category| (category.id.clone(), category.label.clone(), category.builtin_count, category.cached_count))
                 .collect();
             rows.sort_by(|a, b| a.0.cmp(&b.0));
-            println!("{:<28} {:<12} {:>8} {:>8}", "分类 id", "名称", "内置", "缓存");
-            for (id, label, builtin, cached) in rows {
-                println!("{id:<28} {label:<12} {builtin:>8} {cached:>8}");
+            if machine_readable {
+                // 机器可读：分类数组（id/label/builtinCount/cachedCount），字段名 camelCase 与契约一致。
+                let items: Vec<serde_json::Value> = rows
+                    .iter()
+                    .map(|(id, label, builtin, cached)| {
+                        serde_json::json!({ "id": id, "label": label, "builtinCount": builtin, "cachedCount": cached })
+                    })
+                    .collect();
+                println!("{}", render_envelope(&items, None));
+            } else {
+                println!("{:<28} {:<12} {:>8} {:>8}", "分类 id", "名称", "内置", "缓存");
+                for (id, label, builtin, cached) in rows {
+                    println!("{id:<28} {label:<12} {builtin:>8} {cached:>8}");
+                }
             }
             Ok(EXIT_OK)
         }
@@ -266,7 +297,7 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
             // 本地前置校验：分类直传/目的/标签通道走 validate_draw（六参校验链）+ 目的/标签互斥句，
             // 逐字节镜像服务端 400 文案。服务端仍会复校。
             validate_draw_params(&categories, purpose.as_deref(), count, &bootstrap, &tags)?;
-            let format = resolve_draw_format(args, &resolved, cli.offline)?;
+            let format = resolve_draw_format(args, cli.output.as_ref(), &resolved, cli.offline)?;
             // 偏好 ID（远程与离线共用同一清洗口径；缺省 None = 服务端/离线默认装载；
             let preference_ids = resolve_preference_ids(args)?;
 
@@ -505,8 +536,14 @@ fn validate_draw_params(
 }
 
 /// draw 输出格式解析；离线模式仅 human|json（markdown/text 为服务端渲染透传，不在离线口径内）。
-fn resolve_draw_format(args: &crate::cli::DrawArgs, resolved: &Resolved, offline: bool) -> Result<CliFormat, CommandError> {
-    let value = args.format.clone().unwrap_or_else(|| resolved.default_format.clone());
+/// 优先级：**全局 --format > 子命令 --format > profile defaults.format**（flag 覆盖惯例）。
+fn resolve_draw_format(
+    args: &crate::cli::DrawArgs,
+    global_format: Option<&String>,
+    resolved: &Resolved,
+    offline: bool,
+) -> Result<CliFormat, CommandError> {
+    let value = global_format.cloned().or_else(|| args.format.clone()).unwrap_or_else(|| resolved.default_format.clone());
     let format =
         CliFormat::parse(&value).ok_or_else(|| CommandError::usage(format!("未知输出格式：{value}（human|markdown|json|text）")))?;
     if offline && !matches!(format, CliFormat::Human | CliFormat::Json) {
