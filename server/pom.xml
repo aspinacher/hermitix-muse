@@ -39,6 +39,22 @@
           </transformers>
         </configuration></execution></executions>
       </plugin>
+            <plugin>
+                <groupId>org.owasp</groupId>
+                <artifactId>dependency-check-maven</artifactId>
+                <version>12.1.0</version>
+                <configuration>
+                    <formats><format>HTML</format><format>JSON</format></formats>
+                    <failBuildOnCVSS>9</failBuildOnCVSS>
+                    <nvdApiKey>${env.NVD_API_KEY}</nvdApiKey>
+                    <analyzers>
+                        <ossindexAnalyzer><enabled>false</enabled></ossindexAnalyzer>
+                        <retireJs><enabled>false</enabled></retireJs>
+                        <nodeAuditAnalyzer><enabled>false</enabled></nodeAuditAnalyzer>
+                        <yarnAuditAnalyzer><enabled>false</enabled></yarnAuditAnalyzer>
+                    </analyzers>
+                </configuration>
+            </plugin>
     </plugins>
   </build>
 </project>
