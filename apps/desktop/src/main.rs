@@ -18,6 +18,7 @@ mod ui_prefs;
 mod ui_purpose;
 mod ui_settings;
 mod ui_shell;
+mod ui_shortcuts;
 mod ui_views;
 
 fn main() -> glib::ExitCode {

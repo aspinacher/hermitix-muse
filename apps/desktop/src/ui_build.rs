@@ -538,6 +538,16 @@ pub(crate) fn build(app: &gtk::Application) {
         let ui = ui.clone();
         move |_| export_output(&ui)
     });
+    // 键盘快捷键 + 无障碍标签（单一动作表驱动，注册与提示永不失配）。
+    crate::ui_shortcuts::register(&ui);
+    crate::ui_shortcuts::describe(&draw, "draw-seed");
+    crate::ui_shortcuts::describe(&random, "draw-random");
+    crate::ui_shortcuts::describe(&views.favorite, "favorite");
+    crate::ui_shortcuts::describe(&views.copy, "copy");
+    crate::ui_shortcuts::describe(&views.export, "export");
+    crate::ui_shortcuts::describe(&tab_draw, "page-draw");
+    crate::ui_shortcuts::describe(&tab_manage, "page-manage");
+    crate::ui_shortcuts::describe(&settings_btn, "page-settings");
     connect_service(&ui);
     // 临时离屏截图钩子（0.4.0 视觉验收，验收后删除）：设置 MUSE_UI_CAPTURE=<输出目录> 时，
     // 启动后等待服务端数据装载，依次切换页面渲染 PNG，完成后自动退出进程。
