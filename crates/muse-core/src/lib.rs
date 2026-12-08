@@ -181,7 +181,7 @@ pub struct DrawRequest {
     pub preference_ids: Option<Vec<String>>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DrawResponse {
     pub id: String,
@@ -207,6 +207,10 @@ pub struct DrawResponse {
     /// 本次抽卡实际参与的偏好（分类槽位 × 全序展开）；无偏好时为空。
     #[serde(default)]
     pub applied_preferences: Vec<AppliedPreference>,
+    /// 抽卡理由（可解释性）：分类 id → 偏好 id → 该偏好命中的词条 id 列表；仅记有命中的条目。
+    /// 与 `applied_preferences` 平行且**不参与指纹计算**（catalog_fingerprint 口径不变）。
+    #[serde(default)]
+    pub draw_reasons: std::collections::HashMap<String, std::collections::HashMap<String, Vec<String>>>,
     /// 生效偏好快照（历史接口返回）；复现以快照为准。
     #[serde(default)]
     pub pref_snapshot: Option<serde_json::Value>,

@@ -26,7 +26,7 @@ public final class MusePreferenceResolver {
 
     /** 单条偏好在某分类槽位的生效记录；effect ∈ applied / ignored / no-op。 */
     public record Applied(String id, String name, String mode, String scope, String category,
-                          String effect, int matchedCount) { }
+                          String effect, int matchedCount, List<String> hitIds) { }
 
     /** 解析结果：变换后的池、权重表（weighted=false 时为 null）、生效记录与 warning。 */
     public record Outcome(List<MuseMaterial> pool, boolean weighted, double[] weights,
@@ -61,7 +61,7 @@ public final class MusePreferenceResolver {
                 for (Loaded dropped : nonStrict) {
                     active.remove(dropped);
                     applied.add(new Applied(dropped.id(), dropped.name(), dropped.mode(), dropped.scope(), categoryId,
-                            "ignored", 0));
+                            "ignored", 0, List.of()));
                     if (warnOnFallback) warnings.add("偏好「" + dropped.name() + "」因池不足已忽略（strict=false）");
                 }
             }
@@ -70,7 +70,7 @@ public final class MusePreferenceResolver {
                 whitelistApplied = true;
                 for (Loaded member : active) {
                     applied.add(new Applied(member.id(), member.name(), member.mode(), member.scope(), categoryId,
-                            "applied", hits(member, pool).size()));
+                            "applied", hits(member, pool).size(), List.copyOf(hits(member, pool))));
                 }
             }
         }
@@ -85,7 +85,7 @@ public final class MusePreferenceResolver {
             Set<String> hits = hits(exclude, pool);
             if (hits.isEmpty()) {
                 applied.add(new Applied(exclude.id(), exclude.name(), exclude.mode(), exclude.scope(), categoryId,
-                        "no-op", 0));
+                        "no-op", 0, List.of()));
                 continue;
             }
             List<MuseMaterial> reduced = new ArrayList<>(pool);
@@ -93,13 +93,13 @@ public final class MusePreferenceResolver {
             if (reduced.size() >= count) {
                 pool = reduced;
                 applied.add(new Applied(exclude.id(), exclude.name(), exclude.mode(), exclude.scope(), categoryId,
-                        "applied", hits.size()));
+                        "applied", hits.size(), List.copyOf(hits)));
             } else if (exclude.strict()) {
                 throw new IllegalArgumentException("排除偏好「" + exclude.name() + "」剔除 " + hits.size()
                         + " 条后仅剩 " + reduced.size() + " 条，不足 " + count + " 轮；请减少数量或放宽排除条件");
             } else {
                 applied.add(new Applied(exclude.id(), exclude.name(), exclude.mode(), exclude.scope(), categoryId,
-                        "ignored", hits.size()));
+                        "ignored", hits.size(), List.copyOf(hits)));
                 if (warnOnFallback) warnings.add("偏好「" + exclude.name() + "」因池不足已忽略（strict=false）");
             }
         }
@@ -120,7 +120,7 @@ public final class MusePreferenceResolver {
                 capAll = Math.min(capAll, pref.cap());
                 boolean differs = pref.boost() != 1.0 || pref.decay() != 1.0;
                 applied.add(new Applied(pref.id(), pref.name(), pref.mode(), pref.scope(), categoryId,
-                        differs ? "applied" : "no-op", hits.size()));
+                        differs ? "applied" : "no-op", hits.size(), List.copyOf(hits)));
             }
             boolean allEqual = true;
             for (int index = 0; index < pool.size(); index++) {
@@ -132,7 +132,7 @@ public final class MusePreferenceResolver {
         } else if (!weightPrefs.isEmpty()) {
             // 单条候选池无须权重；照常登记生效记录。
             for (Loaded pref : weightPrefs) {
-                applied.add(new Applied(pref.id(), pref.name(), pref.mode(), pref.scope(), categoryId, "no-op", 0));
+                applied.add(new Applied(pref.id(), pref.name(), pref.mode(), pref.scope(), categoryId, "no-op", 0, List.of()));
             }
         }
         return new Outcome(List.copyOf(pool), weighted, weights, List.copyOf(applied), List.copyOf(warnings),

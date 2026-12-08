@@ -678,6 +678,14 @@ components:
           type: array
           description: 本次抽卡实际参与的偏好（按分类槽位 × 全序展开）；空数组 = 无偏好参与
           items: { $ref: "#/components/schemas/AppliedPreference" }
+        drawReasons:
+          type: object
+          description: 抽卡理由（可解释性）：分类 id → 偏好 id → 该偏好命中的词条 id 列表；仅记有命中的条目。与 appliedPreferences 平行且不参与指纹计算（catalogFingerprint 口径不变）
+          additionalProperties:
+            type: object
+            additionalProperties:
+              type: array
+              items: { type: string }
         prefSnapshot: { type: object, nullable: true, description: 生效偏好快照（即时响应与历史接口均返回），复现以快照为准 }
         createdAt: { type: string, format: date-time }
     HistoryItemSchema:

@@ -355,6 +355,7 @@ mod tests {
             purpose_snapshot: None,
             applied_preferences: Vec::new(),
             pref_snapshot: None,
+            ..Default::default()
         };
         assert_eq!(render_draw(&response, CliFormat::Markdown, &labels(), false, &[], &[]), "# 服务端渲染");
         assert_eq!(render_draw(&response, CliFormat::Text, &labels(), false, &[], &[]), "# 服务端渲染");
@@ -378,6 +379,7 @@ mod tests {
             purpose_snapshot: None,
             applied_preferences: Vec::new(),
             pref_snapshot: None,
+            ..Default::default()
         };
         let text = render_draw(&response, CliFormat::Human, &labels(), true, &[], &[]);
         assert!(text.contains("catalogFingerprint: fp-1"));
@@ -411,6 +413,7 @@ mod tests {
                 matched_count: 1,
             }],
             pref_snapshot: None,
+            ..Default::default()
         };
         let with_prefs = render_draw(&response, CliFormat::Human, &labels(), true, &["p1".to_string(), "p2".to_string()], &[]);
         assert!(
@@ -450,6 +453,7 @@ mod tests {
             purpose_snapshot: None,
             applied_preferences: Vec::new(),
             pref_snapshot: None,
+            ..Default::default()
         }
     }
 

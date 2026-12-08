@@ -10,6 +10,7 @@ use crate::ui_shell::{append_log, category_display, category_icon, client, parse
 use gtk::gdk;
 use gtk::prelude::*;
 use muse_core::{validate_draw, DrawGroup, DrawRequest, DrawResponse, HistoryPatch, OutputFormat};
+use std::collections::HashMap;
 
 pub(crate) fn draw_cards(ui: &Ui) {
     draw_cards_with_seed(ui, None, false);
@@ -167,11 +168,33 @@ pub(crate) fn render_cards(ui: &Ui, response: &DrawResponse) {
         return;
     }
     for (index, group) in response.groups.iter().enumerate() {
-        ui.cards.append(&render_group_card(ui, group, false));
-        let grid_card = render_group_card(ui, group, true);
+        ui.cards.append(&render_group_card(ui, group, false, &response.draw_reasons, &response.applied_preferences));
+        let grid_card = render_group_card(ui, group, true, &response.draw_reasons, &response.applied_preferences);
         ui.cards_grid.attach(&grid_card, (index % 2) as i32, (index / 2) as i32, 1, 1);
         ui.cards_compact.append(&render_compact_row(ui, group));
     }
+}
+
+/// 抽卡理由（可解释性）：该词条命中了哪些偏好（按偏好名 + 命中数）。
+/// 数据源 `draw_reasons`（分类 id → 偏好 id → 命中词条 id 列表）；服务端只记有命中的条目，
+/// 故无理由的词条不显示该行（不编造理由）。
+fn reason_names(
+    reasons: &HashMap<String, HashMap<String, Vec<String>>>,
+    applied: &[muse_core::AppliedPreference],
+    category: &str,
+    material_id: &str,
+) -> Vec<String> {
+    let Some(by_preference) = reasons.get(category) else { return Vec::new() };
+    let mut names = Vec::new();
+    for (preference_id, hits) in by_preference {
+        if !hits.iter().any(|hit| hit == material_id) {
+            continue;
+        }
+        let label =
+            applied.iter().find(|pref| &pref.id == preference_id).map(|pref| pref.name.clone()).unwrap_or_else(|| preference_id.clone());
+        names.push(format!("{label}（命中 {} 条）", hits.len()));
+    }
+    names
 }
 /// 布局切换：card_area 只挂当前可见容器；数据容器保持独立，切换后按需重渲染。
 pub(crate) fn apply_card_layout(ui: &Ui) {
@@ -186,7 +209,13 @@ pub(crate) fn apply_card_layout(ui: &Ui) {
 }
 /// 结果卡（单列/网格共用）：外层 CSS 卡片 + 内层留白；头部「第 N 组」徽章、分类速览与本卡复制按钮；
 /// grid=true 时限制宽度以对齐网格列。
-pub(crate) fn render_group_card(ui: &Ui, group: &DrawGroup, grid: bool) -> gtk::Box {
+pub(crate) fn render_group_card(
+    ui: &Ui,
+    group: &DrawGroup,
+    grid: bool,
+    reasons: &HashMap<String, HashMap<String, Vec<String>>>,
+    applied: &[muse_core::AppliedPreference],
+) -> gtk::Box {
     let card = gtk::Box::new(gtk::Orientation::Vertical, 10);
     card.add_css_class("group-card");
     if grid {
@@ -255,6 +284,18 @@ pub(crate) fn render_group_card(ui: &Ui, group: &DrawGroup, grid: bool) -> gtk::
             block.append(&gtk::LinkButton::with_label(url, "查看来源"));
         }
         append_archives(ui, &block, item);
+        // 抽卡理由（可解释性）：该词条命中了哪些偏好；服务端只记有命中的条目，
+        // 无命中则不显示此行（不编造理由）。
+        let reasons_for_item = reason_names(reasons, applied, &item.category, &item.id);
+        if !reasons_for_item.is_empty() {
+            let reason = gtk::Label::new(Some(&format!("抽中理由：{}", reasons_for_item.join("、"))));
+            reason.set_halign(gtk::Align::Start);
+            reason.set_wrap(true);
+            reason.set_xalign(0.0);
+            reason.add_css_class("material-reason");
+            reason.set_tooltip_text(Some("该词条命中了下列偏好规则（偏好命中集合按服务端实际计算）"));
+            block.append(&reason);
+        }
         body.append(&block);
     }
     card.append(&body);
@@ -474,5 +515,52 @@ pub(crate) fn parse_seed(value: &str) -> SeedValue {
         SeedValue::Value(None)
     } else {
         value.parse::<i64>().map(Some).map(SeedValue::Value).unwrap_or(SeedValue::Invalid)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn applied(id: &str, name: &str) -> muse_core::AppliedPreference {
+        muse_core::AppliedPreference {
+            id: id.into(),
+            name: name.into(),
+            mode: "weight".into(),
+            scope: "global".into(),
+            category: "plant".into(),
+            effect: "applied".into(),
+            matched_count: 2,
+        }
+    }
+
+    /// 正例：命中偏好的词条能拿到偏好名与命中数。
+    #[test]
+    fn reason_names_lists_preferences_that_matched_the_item() {
+        let reasons: HashMap<String, HashMap<String, Vec<String>>> =
+            HashMap::from([("plant".to_string(), HashMap::from([("p1".to_string(), vec!["m1".to_string(), "m2".to_string()])]))]);
+        let applied_list = vec![applied("p1", "热度")];
+        let names = reason_names(&reasons, &applied_list, "plant", "m1");
+        assert_eq!(names, vec!["热度（命中 2 条）".to_string()]);
+    }
+
+    /// 反例：未命中的词条不得有理由（不编造理由）。
+    #[test]
+    fn reason_names_empty_for_unmatched_item_or_unknown_category() {
+        let reasons: HashMap<String, HashMap<String, Vec<String>>> =
+            HashMap::from([("plant".to_string(), HashMap::from([("p1".to_string(), vec!["m1".to_string()])]))]);
+        let applied_list = vec![applied("p1", "热度")];
+        assert!(reason_names(&reasons, &applied_list, "plant", "m-other").is_empty(), "未命中词条不得显示理由");
+        assert!(reason_names(&reasons, &applied_list, "animal", "m1").is_empty(), "分类不匹配不得显示理由");
+        assert!(reason_names(&HashMap::new(), &applied_list, "plant", "m1").is_empty(), "无理由数据不得显示理由");
+    }
+
+    /// 反例：偏好名缺失时回退为偏好 id（不丢信息，也不编造名称）。
+    #[test]
+    fn reason_names_fall_back_to_preference_id_when_name_unknown() {
+        let reasons: HashMap<String, HashMap<String, Vec<String>>> =
+            HashMap::from([("plant".to_string(), HashMap::from([("p9".to_string(), vec!["m1".to_string()])]))]);
+        let names = reason_names(&reasons, &[], "plant", "m1");
+        assert_eq!(names, vec!["p9（命中 1 条）".to_string()]);
     }
 }

@@ -625,6 +625,9 @@ public final class MuseService implements AutoCloseable {
         Map<String, List<MuseMaterial>> pools = new LinkedHashMap<>();
         Map<String, List<MuseMaterial>> selected = new LinkedHashMap<>();
         List<Map<String, Object>> appliedPreferences = new ArrayList<>();
+        // 抽卡理由（可解释性）：分类 id → 偏好 id → 该偏好命中的词条 id 列表。
+        // 与 appliedPreferences 平行，**不参与指纹计算**（指纹口径由 appliedPreferences 决定，oracle 向量不变）。
+        Map<String, Map<String, List<String>>> drawReasons = new LinkedHashMap<>();
         boolean anyWeighted = false;
         double weightMin = setting("preference.weight.min") / 1000.0;
         double weightMax = setting("preference.weight.max") / 1000.0;
@@ -651,6 +654,11 @@ public final class MuseService implements AutoCloseable {
                 warnings.addAll(outcome.warnings());
                 for (MusePreferenceResolver.Applied applied : outcome.applied()) {
                     appliedPreferences.add(appliedMap(applied));
+                    // 抽卡理由：分类 → 偏好 → 命中词条 id（仅记有命中的，空命中不入表，避免噪声）。
+                    if (!applied.hitIds().isEmpty()) {
+                        drawReasons.computeIfAbsent(category.id(), key -> new LinkedHashMap<>())
+                                .put(applied.id(), applied.hitIds());
+                    }
                 }
                 effective = new ArrayList<>(outcome.pool());
                 weighted = outcome.weighted();
@@ -719,7 +727,7 @@ public final class MuseService implements AutoCloseable {
                 false, null, history.getAlgorithm(), fingerprint, purposeId,
                 history.getPurposeSnapshotJson() == null ? null : MuseServiceSupport.readJson(json, history.getPurposeSnapshotJson()),
                 history.getPrefSnapshotJson() == null ? null : MuseServiceSupport.readJson(json, history.getPrefSnapshotJson()),
-                List.copyOf(appliedPreferences));
+                List.copyOf(appliedPreferences), drawReasons);
     }
 
     int setting(String key) { return catalog.settingInt(key); }

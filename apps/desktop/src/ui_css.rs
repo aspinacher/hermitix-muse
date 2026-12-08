@@ -95,6 +95,7 @@ window { background-color: #F6F8FD; }
 .material-name { font-size: 15px; font-weight: 700; color: #1F2536; }
 .material-summary { font-size: 13px; color: #2A3145; }
 .material-meta { font-size: 11px; color: #5A6480; }
+.material-reason { font-size: 11px; color: #7A5A24; background: #FFF6E5; padding: 3px 7px; border-radius: 4px; }
 .archive-block { border-left: 3px solid #8A9BEA; padding-left: 12px; }
 .archive-key { font-size: 11px; font-weight: 700; color: #4E5872; }
 .archive-value { font-size: 12px; color: #2A3145; }
@@ -255,6 +256,7 @@ window { background-color: #12151C; }
 .material-name { font-size: 15px; font-weight: 700; color: #EDF0F7; }
 .material-summary { font-size: 13px; color: #0E1119; }
 .material-meta { font-size: 11px; color: #8A93A6; }
+.material-reason { font-size: 11px; color: #E8C583; background: #33291A; padding: 3px 7px; border-radius: 4px; }
 .archive-block { border-left: 3px solid #7C8CF0; padding-left: 12px; }
 .archive-key { font-size: 11px; font-weight: 700; color: #A6AEC0; }
 .archive-value { font-size: 12px; color: #0E1119; }
