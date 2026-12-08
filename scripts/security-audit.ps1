@@ -39,11 +39,13 @@ Write-Host "=== [2/2] dependency-check（Java 依赖）==="
 $server = Join-Path $PSScriptRoot "..\server"
 $env:JAVA_HOME = "D:\SoftWare\jdk\jdk-25.0.5.1+2"
 Push-Location $server
-$mvnOut = & "D:\workspace\apache-maven-3.9.9\bin\mvn.cmd" -B dependency-check:check -DfailBuildOnCVSS=9 -Danalyzer.retirejs.enabled=false -Danalyzer.nodeaudit.enabled=false -Danalyzer.ossindex.enabled=false 2>&1 | Out-String
+$mvnOut = & "D:\workspace\apache-maven-3.9.9\bin\mvn.cmd" @('-B', 'dependency-check:check', '-DfailBuildOnCVSS=9', '-Danalyzer.retirejs.enabled=false', '-Danalyzer.nodeaudit.enabled=false', '-Danalyzer.ossindex.enabled=false') 2>&1 | Out-String
 Pop-Location
 $mvnFail = ($mvnOut -match "BUILD FAILURE")
 $rptJson = Join-Path $server "target\dependency-check-report.json"
-if (-not (Test-Path $rptJson)) {
+if ($mvnOut -notmatch "BUILD SUCCESS") {
+    Write-Host "  WARN: dependency-check 未成功完成（mvn 非 BUILD SUCCESS）——不读可能过期的旧报告，降级警告"
+} elseif (-not (Test-Path $rptJson)) {
     Write-Host "  WARN: 报告未生成（NVD 缓存未就绪或外部不可达）——降级警告不阻断"
 } else {
     $rpt = Get-Content $rptJson -Raw | ConvertFrom-Json
