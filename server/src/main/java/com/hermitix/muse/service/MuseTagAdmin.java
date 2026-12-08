@@ -59,7 +59,7 @@ final class MuseTagAdmin {
         try {
             mapper.insert(tag);
         } catch (RuntimeException failure) {
-            if (isDuplicateKey(failure)) throw new IllegalArgumentException("已存在同名标签: " + clean);
+            if (MuseServiceSupport.isDuplicateKey(failure)) throw new IllegalArgumentException("已存在同名标签: " + clean);
             throw failure;
         }
         return tag;
@@ -73,7 +73,7 @@ final class MuseTagAdmin {
         try {
             if (mapper.updateName(id.trim(), clean) != 1) throw new IllegalArgumentException("标签不存在: " + id);
         } catch (RuntimeException failure) {
-            if (isDuplicateKey(failure)) throw new IllegalArgumentException("已存在同名标签: " + clean);
+            if (MuseServiceSupport.isDuplicateKey(failure)) throw new IllegalArgumentException("已存在同名标签: " + clean);
             throw failure;
         }
         return mapper.findById(id.trim());
@@ -173,7 +173,7 @@ final class MuseTagAdmin {
         try {
             mapper.insert(tag);
         } catch (RuntimeException failure) {
-            if (isDuplicateKey(failure)) {
+            if (MuseServiceSupport.isDuplicateKey(failure)) {
                 MuseTag raced = mapper.findByName(name);
                 if (raced != null) return raced.getId();
             }
@@ -250,17 +250,4 @@ final class MuseTagAdmin {
         pool.removeIf(item -> !keep.contains(item.getId()));
     }
 
-    private static boolean isDuplicateKey(RuntimeException failure) {
-        Throwable cursor = failure;
-        while (cursor != null) {
-            if (cursor instanceof SQLException sql) {
-                String state = sql.getSQLState();
-                if ("23000".equals(state) || "23505".equals(state) || sql.getErrorCode() == 1062) return true;
-            }
-            String message = cursor.getMessage() == null ? "" : cursor.getMessage().toLowerCase(Locale.ROOT);
-            if (message.contains("duplicate entry") || message.contains("duplicate key") || message.contains("unique index")) return true;
-            cursor = cursor.getCause();
-        }
-        return false;
-    }
 }

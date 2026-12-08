@@ -182,7 +182,7 @@ public final class MuseService implements AutoCloseable {
         project.setUpdatedAt(project.getCreatedAt());
         try { mapper.insert(project); }
         catch (RuntimeException failure) {
-            if (isDuplicateKey(failure)) throw new IllegalArgumentException("项目名称已存在: " + name);
+            if (MuseServiceSupport.isDuplicateKey(failure)) throw new IllegalArgumentException("项目名称已存在: " + name);
             throw failure;
         }
         return projectApi(project);
@@ -205,7 +205,7 @@ public final class MuseService implements AutoCloseable {
         try {
             if (mapper.update(project) != 1) throw new IllegalArgumentException("项目不存在或无权修改: " + id);
         } catch (RuntimeException failure) {
-            if (isDuplicateKey(failure)) throw new IllegalArgumentException("项目名称已存在: " + name);
+            if (MuseServiceSupport.isDuplicateKey(failure)) throw new IllegalArgumentException("项目名称已存在: " + name);
             throw failure;
         }
         return projectApi(project);
@@ -336,7 +336,7 @@ public final class MuseService implements AutoCloseable {
                 return null;
             });
         } catch (RuntimeException failure) {
-            if (isDuplicateKey(failure)) throw new IllegalArgumentException("项目「" + project.getName() + "」下已存在同名抽卡目的: " + name);
+            if (MuseServiceSupport.isDuplicateKey(failure)) throw new IllegalArgumentException("项目「" + project.getName() + "」下已存在同名抽卡目的: " + name);
             throw failure;
         }
         return purposeApi(purpose);
@@ -371,7 +371,7 @@ public final class MuseService implements AutoCloseable {
                 return null;
             });
         } catch (RuntimeException failure) {
-            if (isDuplicateKey(failure)) throw new IllegalArgumentException("抽卡目的名称已存在: " + name);
+            if (MuseServiceSupport.isDuplicateKey(failure)) throw new IllegalArgumentException("抽卡目的名称已存在: " + name);
             throw failure;
         }
         return purposeApi(existing);
@@ -778,19 +778,7 @@ public final class MuseService implements AutoCloseable {
 
     static String preferenceAwareFingerprint(List<MuseCategory> cs, Map<String, List<MuseMaterial>> pools, List<Map<String, Object>> applied) { return MuseDrawSampler.preferenceAwareFingerprint(cs, pools, applied); }
 
-    private static boolean isDuplicateKey(RuntimeException failure) {
-        Throwable cursor = failure;
-        while (cursor != null) {
-            if (cursor instanceof SQLException sql) {
-                String state = sql.getSQLState();
-                if ("23000".equals(state) || "23505".equals(state) || sql.getErrorCode() == 1062) return true;
-            }
-            String message = cursor.getMessage() == null ? "" : cursor.getMessage().toLowerCase(Locale.ROOT);
-            if (message.contains("duplicate entry") || message.contains("duplicate key") || message.contains("unique index")) return true;
-            cursor = cursor.getCause();
-        }
-        return false;
-    }
+
 
     // ---- 联网补全并行刷新委托 MuseRefreshAdmin（2026-12-07 拆出，规则 22）----
 

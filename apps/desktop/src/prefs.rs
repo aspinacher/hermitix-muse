@@ -30,11 +30,22 @@ fn prefs_path() -> PathBuf {
 }
 
 impl UiPrefs {
-    /// 读取本地偏好；文件缺失/损坏一律按「未保存」处理（不阻塞启动，不报错）。
-    pub fn load() -> Self {
-        match std::fs::read_to_string(prefs_path()) {
-            Ok(text) => Self::decode(&text),
-            Err(_) => Self::default(),
+    /// 读取本地偏好并报告损坏：返回（偏好, 损坏原因）。文件不存在 ⇒ (缺省, None)；存在但非法 JSON ⇒ (缺省, 原因)。
+    ///
+    /// 注：**文件存在但损坏**不再静默当「未保存」——那会让用户已保存的默认值无声丢失（QLT-02 静默失败 0 例）；
+    /// 损坏信息在设置页提示（含「怎么办」），启动路径本身不阻塞。
+    pub fn load_checked() -> (Self, Option<String>) {
+        let path = prefs_path();
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return (Self::default(), None),
+            Err(error) => return (Self::default(), Some(format!("读取本机偏好失败（{}）：{error}", path.display()))),
+        };
+        match serde_json::from_str::<serde_json::Value>(&text) {
+            Ok(value) => (Self::from_value(&value), None),
+            Err(error) => {
+                (Self::default(), Some(format!("本机偏好文件已损坏（{}）：{error}；已按缺省启动，重新保存默认值可修复", path.display())))
+            }
         }
     }
 
@@ -66,11 +77,8 @@ impl UiPrefs {
         serde_json::to_string_pretty(&serde_json::Value::Object(payload)).unwrap_or_else(|_| "{}".to_string())
     }
 
-    /// 反序列化；非法 JSON 或字段类型不符按缺省处理（坏文件不阻塞启动）。
-    pub fn decode(text: &str) -> Self {
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
-            return Self::default();
-        };
+    /// 从已解析的 JSON 值取字段（字段类型不符按「未保存」处理）。
+    fn from_value(value: &serde_json::Value) -> Self {
         Self {
             default_rounds: value.get("defaultRounds").and_then(|item| item.as_u64()).map(|item| item as u32),
             default_format: value.get("defaultFormat").and_then(|item| item.as_str()).map(str::to_string),
@@ -97,7 +105,7 @@ mod tests {
     #[test]
     fn round_trip_keeps_saved_fields_and_omits_unset() {
         let prefs = UiPrefs { default_rounds: Some(7), default_format: Some("json".to_string()), default_layout: Some(2), theme: None };
-        let decoded = UiPrefs::decode(&prefs.encode());
+        let decoded = UiPrefs::from_value(&serde_json::from_str::<serde_json::Value>(&prefs.encode()).unwrap());
         assert_eq!(decoded, prefs);
         assert!(prefs.encode().contains("defaultRounds"));
 
@@ -106,16 +114,16 @@ mod tests {
         // 主题 round-trip：dark/light 落盘后可读回；未保存（None）不落盘。
         for theme in [Some("dark".to_string()), Some("light".to_string())] {
             let prefs = UiPrefs { default_rounds: None, default_format: None, default_layout: None, theme: theme.clone() };
-            assert_eq!(UiPrefs::decode(&prefs.encode()).theme, theme);
+            assert_eq!(UiPrefs::from_value(&serde_json::from_str::<serde_json::Value>(&prefs.encode()).unwrap()).theme, theme);
         }
         assert!(!UiPrefs::default().encode().contains("theme"), "未保存主题不应落盘");
         let encoded = partial.encode();
         assert!(!encoded.contains("defaultFormat"), "未保存字段不应落盘：{encoded}");
-        assert_eq!(UiPrefs::decode(&encoded), partial);
+        assert_eq!(UiPrefs::from_value(&serde_json::from_str::<serde_json::Value>(&encoded).unwrap()), partial);
 
         // 坏文件按缺省处理，不 panic
-        assert_eq!(UiPrefs::decode("{ 不是 json"), UiPrefs::default());
-        assert_eq!(UiPrefs::decode("{\"defaultRounds\": \"abc\"}").default_rounds, None);
+        assert_eq!(UiPrefs::from_value(&serde_json::json!({})), UiPrefs::default());
+        assert_eq!(UiPrefs::from_value(&serde_json::json!({ "defaultRounds": "abc" })).default_rounds, None);
     }
 
     #[test]
@@ -124,5 +132,37 @@ mod tests {
         assert_eq!(prefs.normalized_format(), None);
         let prefs = UiPrefs { default_format: Some("text".to_string()), ..UiPrefs::default() };
         assert_eq!(prefs.normalized_format(), Some("text"));
+    }
+
+    /// 损坏诊断（QLT-02 静默失败 0 例）：文件缺失=正常「未保存」，文件存在但非法=必须报损坏。
+    #[test]
+    fn missing_file_is_not_damage_but_corrupt_file_is_reported() {
+        let dir = std::env::temp_dir().join(format!("muse-ui-prefs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("创建测试目录");
+        let path = dir.join("ui-prefs.json");
+        std::env::set_var("MUSE_UI_PREFS_PATH", &path);
+
+        // 正例：文件不存在 ⇒ 未保存，不是损坏。
+        let (prefs, damage) = UiPrefs::load_checked();
+        assert_eq!(prefs, UiPrefs::default());
+        assert!(damage.is_none(), "文件不存在不应报损坏：{damage:?}");
+
+        // 反例：文件存在但内容非法 ⇒ 必须报损坏（不得静默当「未保存」）。
+        std::fs::write(&path, "{ 不是 json").expect("写坏文件");
+        let (prefs, damage) = UiPrefs::load_checked();
+        assert_eq!(prefs, UiPrefs::default());
+        let message = damage.expect("损坏文件必须给出诊断");
+        assert!(message.contains("损坏"), "诊断须说明损坏：{message}");
+        assert!(message.contains("重新保存默认值"), "诊断须给出怎么办：{message}");
+
+        // 修复后（重新保存合法内容）不再报损坏。
+        let valid = UiPrefs { default_rounds: Some(6), ..UiPrefs::default() };
+        valid.save().expect("保存修复");
+        let (prefs, damage) = UiPrefs::load_checked();
+        assert!(damage.is_none(), "修复后不应再报损坏：{damage:?}");
+        assert_eq!(prefs.default_rounds, Some(6));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

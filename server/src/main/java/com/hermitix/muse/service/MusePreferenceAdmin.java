@@ -53,20 +53,6 @@ final class MusePreferenceAdmin {
         return clean;
     }
 
-    private static boolean isDuplicateKey(RuntimeException failure) {
-        Throwable cursor = failure;
-        while (cursor != null) {
-            if (cursor instanceof SQLException sql) {
-                String state = sql.getSQLState();
-                if ("23000".equals(state) || "23505".equals(state) || sql.getErrorCode() == 1062) return true;
-            }
-            String message = cursor.getMessage() == null ? "" : cursor.getMessage().toLowerCase(Locale.ROOT);
-            if (message.contains("duplicate entry") || message.contains("duplicate key") || message.contains("unique index")) return true;
-            cursor = cursor.getCause();
-        }
-        return false;
-    }
-
     private Object readJson(String value) { return readJson(value, Object.class); }
     private <T> T readJson(String value, Class<T> type) {
         try { return json.readValue(value, type); }
@@ -76,7 +62,7 @@ final class MusePreferenceAdmin {
     private String writeJson(Object value) {
         try { return json.writeValueAsString(value); }
         catch (JsonProcessingException failure) { throw new IllegalStateException("配置 JSON 序列化失败", failure); }
-    }
+    }
     private static String ownerUser(String value) { return value == null || value.isBlank() ? "local" : value.trim(); }
 
     private void requireAccessibleMaterial(String id, String owner) {
@@ -118,7 +104,7 @@ final class MusePreferenceAdmin {
         try {
             mapper.insert(preference);
         } catch (RuntimeException failure) {
-            if (isDuplicateKey(failure)) throw new IllegalArgumentException("同一目的与范围内已存在同名偏好: " + preference.getName());
+            if (MuseServiceSupport.isDuplicateKey(failure)) throw new IllegalArgumentException("同一目的与范围内已存在同名偏好: " + preference.getName());
             throw failure;
         }
         return preferenceApi(preference);

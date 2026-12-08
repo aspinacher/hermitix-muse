@@ -137,6 +137,8 @@ pub(crate) struct Ui {
     pub(crate) settings_server_list: gtk::Box,
     /// 已保存的界面偏好（设置页读写；连接后回填抽卡页控件，见 apply_ui_prefs）。
     pub(crate) prefs: Rc<RefCell<crate::prefs::UiPrefs>>,
+    /// 本机偏好文件损坏诊断（QLT-02：静默失败 0 例——损坏必须让用户看见，而非静默当「未保存」）。
+    pub(crate) prefs_damage: Option<String>,
     /// 偏好是否已在本轮启动回填过（重连不覆盖用户手动改动）。
     pub(crate) prefs_applied: Rc<std::cell::Cell<bool>>,
     /// bootstrap 业务设置快照（设置页只读列表数据源；按 key 排序展示）。
@@ -215,3 +217,5 @@ pub(crate) fn clear(container: &gtk::Box) {
 }
 
 // attach_context_menu（右键菜单）已拆至 ui_shell.rs；外壳与连接域已拆至 ui_shell.rs（规则 22 尺寸治理）。
+
+// 主界面装配（build()）已拆至 ui_build.rs（规则 22 尺寸治理）；use 见文件头。

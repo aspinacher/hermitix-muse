@@ -49,7 +49,8 @@ final class MuseRefreshAdmin {
     private static String safeMessage(RuntimeException failure) {
         String message = failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage();
         return message.length() > 160 ? message.substring(0, 160) : message;
-    }
+    }
+
 
     String normalizeQuery(String query) {
         if (query == null) return "";
@@ -105,7 +106,7 @@ final class MuseRefreshAdmin {
                     tagAdmin.syncMaterialTags(item.getId(), item.getTags());
                 }
             } catch (RuntimeException failure) {
-                if (isDuplicateKey(failure)) continue;
+                if (MuseServiceSupport.isDuplicateKey(failure)) continue;
                 throw new IllegalStateException("素材缓存写入失败（分类「" + category.label() + "」）：" + safeMessage(failure), failure);
             }
         }
@@ -127,17 +128,4 @@ final class MuseRefreshAdmin {
         }
     }
 
-    private static boolean isDuplicateKey(RuntimeException failure) {
-        Throwable cursor = failure;
-        while (cursor != null) {
-            if (cursor instanceof SQLException sql) {
-                String state = sql.getSQLState();
-                if ("23000".equals(state) || "23505".equals(state) || sql.getErrorCode() == 1062) return true;
-            }
-            String message = cursor.getMessage() == null ? "" : cursor.getMessage().toLowerCase(Locale.ROOT);
-            if (message.contains("duplicate entry") || message.contains("duplicate key") || message.contains("unique index")) return true;
-            cursor = cursor.getCause();
-        }
-        return false;
-    }
 }

@@ -147,7 +147,9 @@ pub enum OfflineError {
     PurposeAllDisabled { name: String },
     #[error("抽卡目的包含重复词条: {id}")]
     PurposeDuplicateTerm { id: String },
-    #[error("偏好不存在、已停用或不适用于本次抽卡（本地缓存口径）：{ids}；如刚变更偏好，请先运行 musectl bootstrap --with-pools 刷新缓存")]
+    // 领域边界（方案 §4.4）：muse-core 是 CLI/桌面共享内核，错误文案不得内嵌某一端的命令；
+    // 端专属指引（如 CLI 的 bootstrap 命令）由各端在错误映射层补充。
+    #[error("偏好不存在、已停用或不适用于本次抽卡（本地缓存口径）：{ids}；请刷新本地偏好缓存后重试")]
     PreferenceNotApplicable { ids: String },
 }
 

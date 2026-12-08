@@ -115,7 +115,11 @@ pub(crate) fn build_settings_page(ui: &Rc<Ui>) {
     ui.settings_prefs_status.set_halign(gtk::Align::Start);
     ui.settings_prefs_status.set_wrap(true);
     ui.settings_prefs_status.set_hexpand(true);
-    if prefs == crate::prefs::UiPrefs::default() {
+    if let Some(damage) = &ui.prefs_damage {
+        // 偏好文件损坏：必须让用户看见（QLT-02 静默失败 0 例），并给出「怎么办」。
+        ui.settings_prefs_status.set_text(damage);
+        append_log(ui, LogLevel::Warn, damage);
+    } else if prefs == crate::prefs::UiPrefs::default() {
         ui.settings_prefs_status.set_text("尚未保存默认值：当前用应用缺省（轮数 3 · Markdown · 单列）。");
     }
     body.append(&defaults_card);

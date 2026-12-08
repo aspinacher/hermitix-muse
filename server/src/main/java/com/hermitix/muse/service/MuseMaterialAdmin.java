@@ -51,19 +51,6 @@ final class MuseMaterialAdmin {
 
     private static String ownerUser(String value) { return value == null || value.isBlank() ? "local" : value.trim(); }
 
-    private static boolean isDuplicateKey(RuntimeException failure) {
-        Throwable cursor = failure;
-        while (cursor != null) {
-            if (cursor instanceof SQLException sql) {
-                String state = sql.getSQLState();
-                if ("23000".equals(state) || "23505".equals(state) || sql.getErrorCode() == 1062) return true;
-            }
-            String message = cursor.getMessage() == null ? "" : cursor.getMessage().toLowerCase(Locale.ROOT);
-            if (message.contains("duplicate entry") || message.contains("duplicate key") || message.contains("unique index")) return true;
-            cursor = cursor.getCause();
-        }
-        return false;
-    }
 
     private <T> T readJson(String value, Class<T> type) {
         try { return json.readValue(value, type); }
@@ -154,7 +141,7 @@ final class MuseMaterialAdmin {
             repository.mapper(MuseMaterialMapper.class).insert(material);
         } catch (RuntimeException failure) {
             // 前置同名校验与写入之间存在竞态窗口（或唯一键并发拦截）：撞键一律转成客户端错误，不冒泡成 500
-            if (isDuplicateKey(failure)) throw new IllegalArgumentException("同一分类已存在同名素材: " + material.getName());
+            if (MuseServiceSupport.isDuplicateKey(failure)) throw new IllegalArgumentException("同一分类已存在同名素材: " + material.getName());
             throw failure;
         }
         tagAdmin.syncMaterialTags(material.getId(), material.getTags());
@@ -177,7 +164,7 @@ final class MuseMaterialAdmin {
         int affected;
         try { affected = mapper.updateCustom(updated); }
         catch (RuntimeException failure) {
-            if (isDuplicateKey(failure)) throw new IllegalArgumentException("同一分类已存在同名素材: " + updated.getName());
+            if (MuseServiceSupport.isDuplicateKey(failure)) throw new IllegalArgumentException("同一分类已存在同名素材: " + updated.getName());
             throw failure;
         }
         if (affected != 1) throw new IllegalArgumentException("自定义素材不存在或无权修改: " + id);
@@ -234,7 +221,7 @@ final class MuseMaterialAdmin {
                 try {
                     mapper.insert(material);
                 } catch (RuntimeException failure) {
-                    if (isDuplicateKey(failure)) { skipped++; continue; }
+                    if (MuseServiceSupport.isDuplicateKey(failure)) { skipped++; continue; }
                     throw failure;
                 }
                 tagAdmin.syncMaterialTags(material.getId(), material.getTags());

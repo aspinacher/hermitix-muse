@@ -20,7 +20,8 @@ use gtk::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 pub(crate) fn build(app: &gtk::Application) {
-    install_css(crate::prefs::UiPrefs::load().theme.as_deref() == Some("dark"));
+    let (loaded_prefs, prefs_damage) = crate::prefs::UiPrefs::load_checked();
+    install_css(loaded_prefs.theme.as_deref() == Some("dark"));
     let window = gtk::ApplicationWindow::builder().application(app).title("Hermitix Muse").default_width(1280).default_height(860).build();
     let root = gtk::Box::new(gtk::Orientation::Vertical, 8);
     root.set_margin_top(10);
@@ -296,7 +297,8 @@ pub(crate) fn build(app: &gtk::Application) {
         pref_theme: gtk::DropDown::from_strings(&["浅色", "深色"]),
         settings_prefs_status: gtk::Label::new(None),
         settings_server_list: gtk::Box::new(gtk::Orientation::Vertical, 4),
-        prefs: Rc::new(RefCell::new(crate::prefs::UiPrefs::load())),
+        prefs: Rc::new(RefCell::new(loaded_prefs)),
+        prefs_damage,
         prefs_applied: Rc::new(std::cell::Cell::new(false)),
         bootstrap_settings: Rc::new(RefCell::new(Vec::new())),
         service_name: Rc::new(RefCell::new(None)),

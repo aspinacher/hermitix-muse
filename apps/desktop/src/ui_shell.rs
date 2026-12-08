@@ -374,6 +374,20 @@ pub(crate) fn apply_bootstrap(ui: &Ui, bootstrap: &Bootstrap) {
         ui.category_flow.insert(&button, -1);
         ui.categories.borrow_mut().push((category.id.clone(), button));
     }
+    // 缺键口径与 CLI 对齐（迁移序列定稿 §5.4：缺键显式失败，不得静默兜底成合法缺省）：
+    // 桌面端不能像 CLI 那样直接失败（会挡住整个 UI），但必须把「配置缺失」告诉用户，而不是伪装成正常缺省。
+    let mut missing_settings: Vec<&str> = Vec::new();
+    let required = ["draw.count.min", "draw.count.max", "draw.categories.max"];
+    for key in required {
+        if !bootstrap.settings.contains_key(key) {
+            missing_settings.push(key);
+        }
+    }
+    if !missing_settings.is_empty() {
+        let message = format!("服务端未下发抽卡区间（{}）：当前按应用缺省显示，请在 muse_setting 补齐后重连", missing_settings.join(" / "));
+        append_log(ui, LogLevel::Warn, &message);
+        ui.status.set_text(&message);
+    }
     let max_count = bootstrap.settings.get("draw.count.max").copied().unwrap_or(20).max(1) as f64;
     ui.count.set_range(1.0, max_count);
     if ui.count.value() > max_count {
