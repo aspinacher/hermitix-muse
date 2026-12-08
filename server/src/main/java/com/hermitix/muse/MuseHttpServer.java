@@ -1,6 +1,7 @@
 package com.hermitix.muse;
 
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
@@ -239,6 +240,7 @@ public final class MuseHttpServer implements AutoCloseable {
             // 联网补全（refresh）：同为精确路径——曾被排在 materials/ 前缀分支之后，被单段 ID 解析吞掉报「词条操作仅支持 enable 或 disable」（S2 冒烟发现）
             if ("POST".equals(method) && "/api/muse/materials/refresh".equals(path)) {
                 RefreshPayload payload = json.readValue(body(request), RefreshPayload.class);
+                if (payload == null) throw new IllegalArgumentException("请求体不能为空：请提供 categories 字段");
                 int limit = payload.limit() == null ? 20 : payload.limit();
                 return success(service.refresh(payload.categories(), payload.query(), limit), traceId);
             }
@@ -314,8 +316,15 @@ public final class MuseHttpServer implements AutoCloseable {
                 return success(service.tags("local"), traceId);
             }
             if ("POST".equals(method) && "/api/muse/tags".equals(path)) {
-                Map<String, Object> payload = json.readValue(body(request), new TypeReference<Map<String, Object>>() { });
-                return success(service.createTag((String) payload.get("name"), "local"), traceId);
+                // 按 JSON 节点校验 name 类型：原先读 Map 再强转 String，body 为 null 或 name 非字符串时抛
+                // NPE/ClassCastException → 落入 catch(Exception) → 500「服务端内部错误」（契约声明非法入参为 400）。
+                // 注：Jackson 默认会把数字强转成字符串（123 → "123"），故不能用 record 强类型解析做类型判别。
+                JsonNode tagNode = json.readTree(body(request));
+                if (tagNode == null || !tagNode.isObject() || !tagNode.hasNonNull("name")
+                        || !tagNode.get("name").isTextual()) {
+                    throw new IllegalArgumentException("标签名称必须是字符串：请提供 name 字段");
+                }
+                return success(service.createTag(tagNode.get("name").asText(), "local"), traceId);
             }
             if ("POST".equals(method) && path.startsWith("/api/muse/tags/")) {
                 String id = singlePathSegment(path, "/api/muse/tags/", "标签不存在");

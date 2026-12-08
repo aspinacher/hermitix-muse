@@ -1,16 +1,15 @@
-﻿//! 抽卡执行与结果渲染域：draw 本地校验链+请求+loading+完成反馈、结果卡/紧凑行渲染、
+//! 抽卡执行与结果渲染域：draw 本地校验链+请求+loading+完成反馈、结果卡/紧凑行渲染、
 //! 布局切换、复制/收藏/导出/历史入口、种子解析。2026-12-07 自 ui.rs 拆出（规则 22）。
 //! ui.rs 经 use 引用；原位置留指针。
 
-
+use crate::run_bg;
+use crate::ui::LogLevel;
+use crate::ui::{clear, Ui};
+use crate::ui_archive::{append_archives, archive_fields, archive_value};
+use crate::ui_shell::{append_log, category_display, category_icon, client, parse_tag_filter, selected_categories, set_bar_status};
 use gtk::gdk;
 use gtk::prelude::*;
 use muse_core::{validate_draw, DrawGroup, DrawRequest, DrawResponse, HistoryPatch, OutputFormat};
-use crate::run_bg;
-use crate::ui::{clear, Ui};
-use crate::ui_archive::{append_archives, archive_fields, archive_value};
-use crate::ui::LogLevel;
-use crate::ui_shell::{append_log, category_display, category_icon, client, parse_tag_filter, selected_categories, set_bar_status};
 
 pub(crate) fn draw_cards(ui: &Ui) {
     draw_cards_with_seed(ui, None, false);
@@ -90,7 +89,13 @@ pub(crate) fn draw_cards_with_seed(ui: &Ui, replay: Option<DrawResponse>, force_
         // 偏好收窄（V9）：None = 该目的（或全局 *）的全部启用偏好在服务端自动生效。
         preference_ids: None,
     };
-    let client = match client(ui) { Ok(value) => value, Err(error) => { ui.status.set_text(&error); return; } };
+    let client = match client(ui) {
+        Ok(value) => value,
+        Err(error) => {
+            ui.status.set_text(&error);
+            return;
+        }
+    };
     let seeded_request = request.seed.is_some();
     let start_message = if request.seed.is_some() { "正在按指定种子抽卡…" } else { "正在随机抽卡…" };
     ui.status.set_text(start_message);
@@ -103,17 +108,36 @@ pub(crate) fn draw_cards_with_seed(ui: &Ui, replay: Option<DrawResponse>, force_
                 ui.seed.set_text(&response.seed.to_string());
                 let warning = if response.warnings.is_empty() { String::new() } else { format!("；{}", response.warnings.join("；")) };
                 let seed_note = if seeded_request { String::new() } else { "；实际种子已回填输入框".to_string() };
-                let pref_note = if response.applied_preferences.is_empty() { String::new() } else {
-                    format!("；生效偏好：{}", response.applied_preferences.iter()
-                        .map(|pref| format!("{}［{}×{}］", pref.name, pref.effect, pref.matched_count))
-                        .collect::<Vec<_>>().join("、"))
+                let pref_note = if response.applied_preferences.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        "；生效偏好：{}",
+                        response
+                            .applied_preferences
+                            .iter()
+                            .map(|pref| format!("{}［{}×{}］", pref.name, pref.effect, pref.matched_count))
+                            .collect::<Vec<_>>()
+                            .join("、")
+                    )
                 };
-                ui.status.set_text(&format!("抽卡完成：{} 轮组合，种子 {}{}{}{}", response.groups.len(), response.seed, pref_note, warning, seed_note));
+                ui.status.set_text(&format!(
+                    "抽卡完成：{} 轮组合，种子 {}{}{}{}",
+                    response.groups.len(),
+                    response.seed,
+                    pref_note,
+                    warning,
+                    seed_note
+                ));
                 let items = response.groups.iter().map(|group| group.items.len()).sum::<usize>();
                 set_bar_status(&ui, &format!("抽卡完成：{} 轮 × {} 词条 · 种子 {}", response.groups.len(), items, response.seed));
                 // 告警后缀预计算为 String（warning 已带「；」前缀，剥离开头分符后包全角括号）。
                 let warn_suffix = if warning.is_empty() { String::new() } else { format!("（{}）", warning.trim_start_matches('；')) };
-                append_log(&ui, LogLevel::Success, &format!("抽卡完成：{} 轮组合 × {} 词条，种子 {}{}", response.groups.len(), items, response.seed, warn_suffix));
+                append_log(
+                    &ui,
+                    LogLevel::Success,
+                    &format!("抽卡完成：{} 轮组合 × {} 词条，种子 {}{}", response.groups.len(), items, response.seed, warn_suffix),
+                );
             }
             Err(error) => {
                 ui.status.set_text(&format!("抽卡失败：{error}"));
@@ -131,11 +155,14 @@ pub(crate) fn render_response(ui: &Ui, response: &DrawResponse) {
 /// 按当前布局填充三种容器：单列 / 网格 / 紧凑列表共用同一份数据，切换布局只换排布不换内容。
 pub(crate) fn render_cards(ui: &Ui, response: &DrawResponse) {
     clear(&ui.cards);
-    while let Some(child) = ui.cards_grid.first_child() { ui.cards_grid.remove(&child); }
+    while let Some(child) = ui.cards_grid.first_child() {
+        ui.cards_grid.remove(&child);
+    }
     clear(&ui.cards_compact);
     if response.groups.is_empty() {
         let empty = gtk::Label::new(Some("本次抽卡没有可用组合：请检查左侧分类选择，或换一个抽卡目的。"));
-        empty.add_css_class("empty-state"); empty.set_wrap(true);
+        empty.add_css_class("empty-state");
+        empty.set_wrap(true);
         ui.cards.append(&empty);
         return;
     }
@@ -148,7 +175,9 @@ pub(crate) fn render_cards(ui: &Ui, response: &DrawResponse) {
 }
 /// 布局切换：card_area 只挂当前可见容器；数据容器保持独立，切换后按需重渲染。
 pub(crate) fn apply_card_layout(ui: &Ui) {
-    while let Some(child) = ui.card_area.first_child() { ui.card_area.remove(&child); }
+    while let Some(child) = ui.card_area.first_child() {
+        ui.card_area.remove(&child);
+    }
     match ui.layout.selected() {
         1 => ui.card_area.append(&ui.cards_grid),
         2 => ui.card_area.append(&ui.cards_compact),
@@ -160,50 +189,74 @@ pub(crate) fn apply_card_layout(ui: &Ui) {
 pub(crate) fn render_group_card(ui: &Ui, group: &DrawGroup, grid: bool) -> gtk::Box {
     let card = gtk::Box::new(gtk::Orientation::Vertical, 10);
     card.add_css_class("group-card");
-    if grid { card.set_size_request(330, -1); }
+    if grid {
+        card.set_size_request(330, -1);
+    }
     let body = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    body.set_margin_top(12); body.set_margin_bottom(12);
-    body.set_margin_start(14); body.set_margin_end(14);
+    body.set_margin_top(12);
+    body.set_margin_bottom(12);
+    body.set_margin_start(14);
+    body.set_margin_end(14);
     let head = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     let badge = gtk::Label::new(Some(&format!("第 {} 组", group.index)));
-    badge.add_css_class("group-badge"); badge.set_valign(gtk::Align::Center);
-    let glance = gtk::Label::new(Some(&group.items.iter()
-        .map(|item| format!("{} {}", category_icon(ui, &item.category), category_display(ui, &item.category)))
-        .collect::<Vec<_>>().join(" + ")));
-    glance.add_css_class("group-glance"); glance.set_hexpand(true);
-    glance.set_halign(gtk::Align::End); glance.set_valign(gtk::Align::Center);
+    badge.add_css_class("group-badge");
+    badge.set_valign(gtk::Align::Center);
+    let glance = gtk::Label::new(Some(
+        &group
+            .items
+            .iter()
+            .map(|item| format!("{} {}", category_icon(ui, &item.category), category_display(ui, &item.category)))
+            .collect::<Vec<_>>()
+            .join(" + "),
+    ));
+    glance.add_css_class("group-glance");
+    glance.set_hexpand(true);
+    glance.set_halign(gtk::Align::End);
+    glance.set_valign(gtk::Align::Center);
     let copy_button = gtk::Button::with_label("⧉");
-    copy_button.add_css_class("card-copy"); copy_button.set_valign(gtk::Align::Center);
+    copy_button.add_css_class("card-copy");
+    copy_button.set_valign(gtk::Align::Center);
     copy_button.set_tooltip_text(Some("复制本卡内容（含档案与当前状态）"));
     copy_button.connect_clicked({
-        let ui = ui.clone(); let text = group_text(&ui, group);
+        let ui = ui.clone();
+        let text = group_text(&ui, group);
         move |_| copy_text(&ui, &text, "已复制本卡内容（含档案与当前状态）到剪贴板。")
     });
-    head.append(&badge); head.append(&glance); head.append(&copy_button);
+    head.append(&badge);
+    head.append(&glance);
+    head.append(&copy_button);
     body.append(&head);
     // 素材块：分类徽章 + 素材名 + 摘要 + 标签来源 + 档案，逐项清晰分隔。
     let items = &group.items;
     for item in items {
         let block = gtk::Box::new(gtk::Orientation::Vertical, 5);
-            let name_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-            let cat = gtk::Label::new(Some(&format!("{} {}", category_icon(ui, &item.category), category_display(ui, &item.category))));
-            cat.add_css_class("cat-badge"); cat.set_valign(gtk::Align::Center);
-            let name = gtk::Label::new(Some(&item.name));
-            name.set_halign(gtk::Align::Start); name.set_valign(gtk::Align::Center);
-            name.add_css_class("material-name");
-            name_row.append(&cat); name_row.append(&name);
-            block.append(&name_row);
-            let summary = gtk::Label::new(Some(&item.summary));
-            summary.set_halign(gtk::Align::Start); summary.set_wrap(true); summary.set_xalign(0.0);
-            summary.add_css_class("material-summary");
-            block.append(&summary);
-            let tags = gtk::Label::new(Some(&format!("标签：{} · 来源：{}", item.tags.join("、"), item.source)));
-            tags.set_halign(gtk::Align::Start); tags.add_css_class("material-meta");
-            block.append(&tags);
-            if let Some(url) = &item.source_url { block.append(&gtk::LinkButton::with_label(url, "查看来源")); }
-            append_archives(ui, &block, item);
-            body.append(&block);
+        let name_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let cat = gtk::Label::new(Some(&format!("{} {}", category_icon(ui, &item.category), category_display(ui, &item.category))));
+        cat.add_css_class("cat-badge");
+        cat.set_valign(gtk::Align::Center);
+        let name = gtk::Label::new(Some(&item.name));
+        name.set_halign(gtk::Align::Start);
+        name.set_valign(gtk::Align::Center);
+        name.add_css_class("material-name");
+        name_row.append(&cat);
+        name_row.append(&name);
+        block.append(&name_row);
+        let summary = gtk::Label::new(Some(&item.summary));
+        summary.set_halign(gtk::Align::Start);
+        summary.set_wrap(true);
+        summary.set_xalign(0.0);
+        summary.add_css_class("material-summary");
+        block.append(&summary);
+        let tags = gtk::Label::new(Some(&format!("标签：{} · 来源：{}", item.tags.join("、"), item.source)));
+        tags.set_halign(gtk::Align::Start);
+        tags.add_css_class("material-meta");
+        block.append(&tags);
+        if let Some(url) = &item.source_url {
+            block.append(&gtk::LinkButton::with_label(url, "查看来源"));
         }
+        append_archives(ui, &block, item);
+        body.append(&block);
+    }
     card.append(&body);
     card
 }
@@ -212,27 +265,36 @@ pub(crate) fn render_compact_row(ui: &Ui, group: &DrawGroup) -> gtk::Box {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     row.add_css_class("compact-row");
     let badge = gtk::Label::new(Some(&format!("第 {} 组", group.index)));
-    badge.add_css_class("group-badge"); badge.set_valign(gtk::Align::Center);
-    let categories = group.items.iter()
-        .map(|item| category_display(ui, &item.category)).collect::<Vec<_>>().join(" + ");
+    badge.add_css_class("group-badge");
+    badge.set_valign(gtk::Align::Center);
+    let categories = group.items.iter().map(|item| category_display(ui, &item.category)).collect::<Vec<_>>().join(" + ");
     let lead = group.items.first();
     let lead_name = lead.map(|item| item.name.clone()).unwrap_or_default();
     let title = gtk::Label::new(Some(&format!("{categories} · {lead_name}")));
-    title.add_css_class("compact-title"); title.set_hexpand(true);
-    title.set_halign(gtk::Align::Start); title.set_valign(gtk::Align::Center);
+    title.add_css_class("compact-title");
+    title.set_hexpand(true);
+    title.set_halign(gtk::Align::Start);
+    title.set_valign(gtk::Align::Center);
     title.set_ellipsize(gtk::pango::EllipsizeMode::End);
     let summary = gtk::Label::new(Some(&lead.map(|item| item.summary.clone()).unwrap_or_default()));
-    summary.add_css_class("material-meta"); summary.set_width_chars(30);
-    summary.set_halign(gtk::Align::Start); summary.set_valign(gtk::Align::Center);
+    summary.add_css_class("material-meta");
+    summary.set_width_chars(30);
+    summary.set_halign(gtk::Align::Start);
+    summary.set_valign(gtk::Align::Center);
     summary.set_ellipsize(gtk::pango::EllipsizeMode::End);
     let copy_button = gtk::Button::with_label("⧉");
-    copy_button.add_css_class("card-copy"); copy_button.set_valign(gtk::Align::Center);
+    copy_button.add_css_class("card-copy");
+    copy_button.set_valign(gtk::Align::Center);
     copy_button.set_tooltip_text(Some("复制本卡内容（含档案与当前状态）"));
     copy_button.connect_clicked({
-        let ui = ui.clone(); let text = group_text(&ui, group);
+        let ui = ui.clone();
+        let text = group_text(&ui, group);
         move |_| copy_text(&ui, &text, "已复制本卡内容（含档案与当前状态）到剪贴板。")
     });
-    row.append(&badge); row.append(&title); row.append(&summary); row.append(&copy_button);
+    row.append(&badge);
+    row.append(&title);
+    row.append(&summary);
+    row.append(&copy_button);
     row.set_tooltip_text(Some(&group_text(ui, group)));
     row
 }
@@ -240,9 +302,13 @@ pub(crate) fn render_compact_row(ui: &Ui, group: &DrawGroup) -> gtk::Box {
 pub(crate) fn item_text(ui: &Ui, item: &muse_core::Material) -> String {
     let mut text = format!("【{}】{}", category_display(ui, &item.category), item.name);
     text.push_str(&format!("\n  摘要：{}", item.summary));
-    if !item.tags.is_empty() { text.push_str(&format!("\n  标签：{}", item.tags.join("、"))); }
+    if !item.tags.is_empty() {
+        text.push_str(&format!("\n  标签：{}", item.tags.join("、")));
+    }
     text.push_str(&format!("\n  来源：{}", item.source));
-    if let Some(url) = &item.source_url { text.push_str(&format!("（{url}）")); }
+    if let Some(url) = &item.source_url {
+        text.push_str(&format!("（{url}）"));
+    }
     let titles = archive_fields(ui, &item.category);
     for (key, label) in &titles {
         let shown = archive_value(item, key).map(str::trim).filter(|text| !text.is_empty()).unwrap_or("未提供");
@@ -252,7 +318,10 @@ pub(crate) fn item_text(ui: &Ui, item: &muse_core::Material) -> String {
 }
 pub(crate) fn group_text(ui: &Ui, group: &DrawGroup) -> String {
     let mut text = format!("第 {} 组", group.index);
-    for item in &group.items { text.push('\n'); text.push_str(&item_text(ui, item)); }
+    for item in &group.items {
+        text.push('\n');
+        text.push_str(&item_text(ui, item));
+    }
     text
 }
 /// 复制到剪贴板并给出明确反馈：当前环境无剪贴板或无可复制内容时均为失败反馈。
@@ -277,9 +346,16 @@ pub(crate) fn copy_text(ui: &Ui, text: &str, ok_message: &str) {
 pub(crate) fn replay_from_history(ui: &Ui, item: DrawResponse) {
     ui.seed.set_text(&item.seed.to_string());
     ui.count.set_value(item.groups.len() as f64);
-    let ids: Vec<String> = item.groups.first().map(|group| group.items.iter().map(|material| material.category.clone()).collect()).unwrap_or_default();
-    for (id, button) in ui.categories.borrow().iter() { button.set_active(ids.contains(id)); }
-    ui.format.set_selected(match item.format { OutputFormat::Markdown => 0, OutputFormat::Json => 1, OutputFormat::Text => 2 });
+    let ids: Vec<String> =
+        item.groups.first().map(|group| group.items.iter().map(|material| material.category.clone()).collect()).unwrap_or_default();
+    for (id, button) in ui.categories.borrow().iter() {
+        button.set_active(ids.contains(id));
+    }
+    ui.format.set_selected(match item.format {
+        OutputFormat::Markdown => 0,
+        OutputFormat::Json => 1,
+        OutputFormat::Text => 2,
+    });
     draw_cards_with_seed(ui, Some(item), false);
 }
 pub(crate) fn show_history(ui: &Ui) {
@@ -304,35 +380,37 @@ pub(crate) fn export_output(ui: &Ui) {
     }));
     dialog.save(Some(&ui.window), gtk::gio::Cancellable::NONE, {
         let ui = ui.clone();
-        move |result| {
-            match result {
-                Ok(file) => {
-                    if let Some(path) = file.path() {
-                        let text = ui.output.buffer().text(&ui.output.buffer().start_iter(), &ui.output.buffer().end_iter(), false);
-                        match std::fs::write(&path, text.as_bytes()) {
-                            Ok(_) => {
-                                ui.status.set_text(&format!("已导出：{}", path.display()));
-                                append_log(&ui, LogLevel::Success, &format!("已导出抽卡结果：{}", path.display()));
-                            }
-                            Err(error) => {
-                                ui.status.set_text(&format!("导出失败：{error}"));
-                                append_log(&ui, LogLevel::Error, &format!("导出失败：{error}"));
-                            }
+        move |result| match result {
+            Ok(file) => {
+                if let Some(path) = file.path() {
+                    let text = ui.output.buffer().text(&ui.output.buffer().start_iter(), &ui.output.buffer().end_iter(), false);
+                    match std::fs::write(&path, text.as_bytes()) {
+                        Ok(_) => {
+                            ui.status.set_text(&format!("已导出：{}", path.display()));
+                            append_log(&ui, LogLevel::Success, &format!("已导出抽卡结果：{}", path.display()));
+                        }
+                        Err(error) => {
+                            ui.status.set_text(&format!("导出失败：{error}"));
+                            append_log(&ui, LogLevel::Error, &format!("导出失败：{error}"));
                         }
                     }
                 }
-                Err(error) => {
-                    if !error.matches(gtk::gio::IOErrorEnum::Cancelled) {
-                        ui.status.set_text(&format!("导出失败：{error}"));
-                        append_log(&ui, LogLevel::Error, &format!("导出失败：{error}"));
-                    }
+            }
+            Err(error) => {
+                if !error.matches(gtk::gio::IOErrorEnum::Cancelled) {
+                    ui.status.set_text(&format!("导出失败：{error}"));
+                    append_log(&ui, LogLevel::Error, &format!("导出失败：{error}"));
                 }
             }
         }
     });
 }
 pub(crate) fn selected_format(ui: &Ui) -> OutputFormat {
-    match ui.format.selected() { 1 => OutputFormat::Json, 2 => OutputFormat::Text, _ => OutputFormat::Markdown }
+    match ui.format.selected() {
+        1 => OutputFormat::Json,
+        2 => OutputFormat::Text,
+        _ => OutputFormat::Markdown,
+    }
 }
 pub(crate) fn refresh_favorite_button(ui: &Ui) {
     let current = ui.last_draw.borrow().clone();
@@ -353,7 +431,13 @@ pub(crate) fn toggle_favorite(ui: &Ui) {
         append_log(ui, LogLevel::Warn, "尚无抽卡结果，收藏未执行");
         return;
     };
-    let client = match client(ui) { Ok(value) => value, Err(error) => { ui.status.set_text(&error); return; } };
+    let client = match client(ui) {
+        Ok(value) => value,
+        Err(error) => {
+            ui.status.set_text(&error);
+            return;
+        }
+    };
     let id = current.id.clone();
     let target = !current.favorite;
     let patch = HistoryPatch { favorite: Some(target), note: None };
@@ -365,7 +449,11 @@ pub(crate) fn toggle_favorite(ui: &Ui) {
                 let favorite = updated.favorite;
                 *ui.last_draw.borrow_mut() = Some(updated);
                 refresh_favorite_button(&ui);
-                let message = if favorite { "已收藏当前抽卡结果，可在历史窗口按“仅收藏”查看。" } else { "已取消收藏当前抽卡结果。" };
+                let message = if favorite {
+                    "已收藏当前抽卡结果，可在历史窗口按“仅收藏”查看。"
+                } else {
+                    "已取消收藏当前抽卡结果。"
+                };
                 ui.status.set_text(message);
                 append_log(&ui, LogLevel::Success, message);
             }
@@ -376,10 +464,15 @@ pub(crate) fn toggle_favorite(ui: &Ui) {
         }
     });
 }
-pub(crate) enum SeedValue { Value(Option<i64>), Invalid }
+pub(crate) enum SeedValue {
+    Value(Option<i64>),
+    Invalid,
+}
 pub(crate) fn parse_seed(value: &str) -> SeedValue {
     let value = value.trim();
-    if value.is_empty() { SeedValue::Value(None) }
-    else { value.parse::<i64>().map(Some).map(SeedValue::Value).unwrap_or(SeedValue::Invalid) }
+    if value.is_empty() {
+        SeedValue::Value(None)
+    } else {
+        value.parse::<i64>().map(Some).map(SeedValue::Value).unwrap_or(SeedValue::Invalid)
+    }
 }
-

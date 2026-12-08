@@ -1,4 +1,4 @@
-﻿//! bootstrap 本地缓存：~/.muse/cache/bootstrap.json（分类目录 + 业务设置 + 可选启用池快照 +
+//! bootstrap 本地缓存：~/.muse/cache/bootstrap.json（分类目录 + 业务设置 + 可选启用池快照 +
 //! 可选偏好快照 + 可选目的快照 + 可选标签快照）。
 //! categories/draw 读缓存（缺失自动拉取）；bootstrap 命令强制刷新。
 //! 池快照（`bootstrap --with-pools`）：按分类分页拉取启用词条，供 `draw --offline` 本地抽卡。
@@ -80,10 +80,7 @@ fn cache_path() -> PathBuf {
 }
 
 fn now_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|value| value.as_secs())
-        .unwrap_or(0)
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|value| value.as_secs()).unwrap_or(0)
 }
 
 impl BootstrapCache {
@@ -138,22 +135,10 @@ impl BootstrapCache {
         }
         Some(BootstrapCache {
             data: parsed.data,
-            pools: parsed.pools.map(|raw| PoolsSnapshot {
-                fetched_at: raw.fetched_at,
-                pools: raw.pools,
-            }),
-            preferences: parsed.preferences.map(|raw| PreferencesSnapshot {
-                fetched_at: raw.fetched_at,
-                rows: raw.rows,
-            }),
-            purposes: parsed.purposes.map(|raw| PurposesSnapshot {
-                fetched_at: raw.fetched_at,
-                purposes: raw.purposes,
-            }),
-            tags: parsed.tags.map(|raw| TagsSnapshot {
-                fetched_at: raw.fetched_at,
-                tags: raw.tags,
-            }),
+            pools: parsed.pools.map(|raw| PoolsSnapshot { fetched_at: raw.fetched_at, pools: raw.pools }),
+            preferences: parsed.preferences.map(|raw| PreferencesSnapshot { fetched_at: raw.fetched_at, rows: raw.rows }),
+            purposes: parsed.purposes.map(|raw| PurposesSnapshot { fetched_at: raw.fetched_at, purposes: raw.purposes }),
+            tags: parsed.tags.map(|raw| TagsSnapshot { fetched_at: raw.fetched_at, tags: raw.tags }),
         })
     }
 
@@ -169,13 +154,7 @@ impl BootstrapCache {
         purposes: Vec<Purpose>,
         tags: Vec<Tag>,
     ) -> Result<(), UsageError> {
-        Self::write(
-            data,
-            Some(pools),
-            Some(preferences),
-            Some(purposes),
-            Some(tags),
-        )
+        Self::write(data, Some(pools), Some(preferences), Some(purposes), Some(tags))
     }
 
     fn write(
@@ -186,8 +165,7 @@ impl BootstrapCache {
         tags: Option<Vec<Tag>>,
     ) -> Result<(), UsageError> {
         let dir = cache_dir();
-        fs::create_dir_all(&dir)
-            .map_err(|error| UsageError(format!("创建缓存目录失败（{}）：{error}", dir.display())))?;
+        fs::create_dir_all(&dir).map_err(|error| UsageError(format!("创建缓存目录失败（{}）：{error}", dir.display())))?;
         let mut payload = serde_json::json!({ "data": data, "fetchedAt": now_secs() });
         if let Some(pools) = pools {
             payload["pools"] = serde_json::json!({ "fetchedAt": now_secs(), "pools": pools });
@@ -274,10 +252,7 @@ pub(crate) mod tests {
             mode: "weight".into(),
             selector: Some(muse_core::offline::prefs::PreferenceSelector {
                 entry_ids: None,
-                tag_rule: Some(muse_core::offline::prefs::PreferenceTagRule {
-                    include: Some(vec!["标签".into()]),
-                    exclude: None,
-                }),
+                tag_rule: Some(muse_core::offline::prefs::PreferenceTagRule { include: Some(vec!["标签".into()]), exclude: None }),
             }),
             params: Some(muse_core::offline::prefs::PreferenceParams {
                 strict: None,
@@ -339,21 +314,11 @@ pub(crate) mod tests {
         let _ = fs::remove_dir_all(&dir);
         std::env::set_var("MUSE_CACHE_DIR", &dir);
         let data = sample_bootstrap();
-        let pools = HashMap::from([(
-            "plant".to_string(),
-            vec![sample_material("mp1"), sample_material("mp2")],
-        )]);
+        let pools = HashMap::from([("plant".to_string(), vec![sample_material("mp1"), sample_material("mp2")])]);
         let preferences = vec![sample_preference_row("pref-1"), sample_preference_row("pref-2")];
         let purposes = vec![sample_purpose("purpose-1")];
         let tags = vec![sample_tag("标签"), sample_tag("主题")];
-        BootstrapCache::save_with_snapshots(
-            &data,
-            pools.clone(),
-            preferences.clone(),
-            purposes.clone(),
-            tags.clone(),
-        )
-        .expect("带快照写入");
+        BootstrapCache::save_with_snapshots(&data, pools.clone(), preferences.clone(), purposes.clone(), tags.clone()).expect("带快照写入");
         let loaded = BootstrapCache::load().expect("缓存必须可读回");
         assert_eq!(loaded.data, data);
         let snapshot = loaded.pools.expect("池快照必须读回");

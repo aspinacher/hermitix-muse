@@ -2,37 +2,20 @@
 //! 2026-12-07 自 commands.rs 拆出（规则 22：单文件 ≤800 行）。
 
 //! 命令实现：health / bootstrap / categories / draw / draws / materials / favorites / refresh / config。
-//! 退出码契约（docs/三端使用方式设计.md §5.3）：0 成功、2 用法/本地错误、3 连接失败、
+//! 退出码契约（docs/数据资料/归档/三端使用方式设计.md §5.3）：0 成功、2 用法/本地错误、3 连接失败、
 //! 4 服务端业务拒绝（4xx 类信封）、5 服务端内部错误（5xx 类信封/解析失败）。
 
 use crate::commands::{api_error, build_client, material_input, resolve_human_json_format, resolved, CommandError};
-use muse_core::{
-    HistoryPatch, RefreshRequest,
-};
+use muse_core::{HistoryPatch, RefreshRequest};
 
-use crate::draw_offline::run_draws;
-use crate::cli::{
-    Cli, ConfigSetArgs, FavoritesCommand, MaterialsCommand,
-};
+use crate::cli::{Cli, ConfigSetArgs, FavoritesCommand, MaterialsCommand};
 use crate::config::{mask_token, MuseConfig, Profile};
-use crate::output::{
-    render_delete,
-    render_envelope,
-    render_history_toggle, render_material, render_materials, render_refresh,
-    CliFormat,
-};
+use crate::draw_offline::run_draws;
+use crate::output::{render_delete, render_envelope, render_history_toggle, render_material, render_materials, render_refresh, CliFormat};
 
-pub const EXIT_OK: i32 = 0;
-pub const EXIT_USAGE: i32 = 2;
-pub const EXIT_CONNECTION: i32 = 3;
-pub const EXIT_BUSINESS: i32 = 4;
-pub const EXIT_INTERNAL: i32 = 5;
-
-/// 历史列表展示层缺省条数（与 format=human 同级的展示层缺省，可被 --limit 覆盖；
-/// 服务端另夹取 1..100）。
-pub const DISPLAY_HISTORY_LIMIT: u32 = 20;
-
-/// 命令级错误：退出码 + stderr 摘要要素。
+// 退出码契约只在 commands.rs 定义一次（单一真源）：本模块原先另存一份同值常量，
+// 属「同一概念两处存储」——改一处漏另一处即产生口径漂移。
+use crate::commands::EXIT_OK;
 
 /// 素材管理：list / create / update（PUT 全量）/ delete / enable / disable。
 pub(crate) fn run_materials(cli: &Cli, config: &MuseConfig, args: &crate::cli::MaterialsArgs) -> Result<i32, CommandError> {
@@ -62,9 +45,7 @@ pub(crate) fn run_materials(cli: &Cli, config: &MuseConfig, args: &crate::cli::M
         }
         MaterialsCommand::Create(write) => {
             let format = resolve_human_json_format(write.format.as_ref(), &resolved)?;
-            let (material, trace_id) = client
-                .create_material_with_trace(&material_input(write))
-                .map_err(api_error)?;
+            let (material, trace_id) = client.create_material_with_trace(&material_input(write)).map_err(api_error)?;
             let text = match format {
                 CliFormat::Human => render_material(&material),
                 _ => render_envelope(&material, trace_id.as_deref()),
@@ -74,9 +55,7 @@ pub(crate) fn run_materials(cli: &Cli, config: &MuseConfig, args: &crate::cli::M
         }
         MaterialsCommand::Update(update) => {
             let format = resolve_human_json_format(update.write.format.as_ref(), &resolved)?;
-            let (material, trace_id) = client
-                .update_material_with_trace(&update.id, &material_input(&update.write))
-                .map_err(api_error)?;
+            let (material, trace_id) = client.update_material_with_trace(&update.id, &material_input(&update.write)).map_err(api_error)?;
             let text = match format {
                 CliFormat::Human => render_material(&material),
                 _ => render_envelope(&material, trace_id.as_deref()),
@@ -96,9 +75,7 @@ pub(crate) fn run_materials(cli: &Cli, config: &MuseConfig, args: &crate::cli::M
         }
         MaterialsCommand::Disable { id, format } => {
             let format = resolve_human_json_format(format.as_ref(), &resolved)?;
-            let (material, trace_id) = client
-                .set_material_status_with_trace(id, false)
-                .map_err(api_error)?;
+            let (material, trace_id) = client.set_material_status_with_trace(id, false).map_err(api_error)?;
             let text = match format {
                 CliFormat::Human => render_material(&material),
                 _ => render_envelope(&material, trace_id.as_deref()),
@@ -108,9 +85,7 @@ pub(crate) fn run_materials(cli: &Cli, config: &MuseConfig, args: &crate::cli::M
         }
         MaterialsCommand::Enable { id, format } => {
             let format = resolve_human_json_format(format.as_ref(), &resolved)?;
-            let (material, trace_id) = client
-                .set_material_status_with_trace(id, true)
-                .map_err(api_error)?;
+            let (material, trace_id) = client.set_material_status_with_trace(id, true).map_err(api_error)?;
             let text = match format {
                 CliFormat::Human => render_material(&material),
                 _ => render_envelope(&material, trace_id.as_deref()),
@@ -129,13 +104,8 @@ pub(crate) fn run_favorites(cli: &Cli, config: &MuseConfig, args: &crate::cli::F
             let resolved = resolved(cli, config);
             let client = build_client(&resolved)?;
             let format = resolve_human_json_format(format.as_ref(), &resolved)?;
-            let patch = HistoryPatch {
-                favorite: Some(!off),
-                note: None,
-            };
-            let (updated, trace_id) = client
-                .update_history_with_trace(id, &patch)
-                .map_err(api_error)?;
+            let patch = HistoryPatch { favorite: Some(!off), note: None };
+            let (updated, trace_id) = client.update_history_with_trace(id, &patch).map_err(api_error)?;
             let text = match format {
                 CliFormat::Human => render_history_toggle(&updated),
                 _ => render_envelope(&updated, trace_id.as_deref()),
@@ -152,17 +122,8 @@ pub(crate) fn run_refresh(cli: &Cli, config: &MuseConfig, args: &crate::cli::Ref
     let resolved = resolved(cli, config);
     let client = build_client(&resolved)?;
     let format = resolve_human_json_format(args.format.as_ref(), &resolved)?;
-    let categories: Vec<String> = args
-        .categories
-        .iter()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .collect();
-    let request = RefreshRequest {
-        categories,
-        query: args.query.clone(),
-        limit: args.limit,
-    };
+    let categories: Vec<String> = args.categories.iter().map(|value| value.trim().to_string()).filter(|value| !value.is_empty()).collect();
+    let request = RefreshRequest { categories, query: args.query.clone(), limit: args.limit };
     let (response, trace_id) = client.refresh_with_trace(&request).map_err(api_error)?;
     let text = match format {
         CliFormat::Human => render_refresh(&response),
@@ -173,10 +134,7 @@ pub(crate) fn run_refresh(cli: &Cli, config: &MuseConfig, args: &crate::cli::Ref
 }
 
 pub(crate) fn run_config(cli: &Cli, mut config: MuseConfig, args: crate::cli::ConfigArgs) -> Result<i32, CommandError> {
-    let path = cli
-        .config
-        .clone()
-        .unwrap_or_else(crate::config::default_config_path);
+    let path = cli.config.clone().unwrap_or_else(crate::config::default_config_path);
     match args.command {
         crate::cli::ConfigCommand::Set(set) => {
             apply_profile_set(&mut config, &set);
@@ -187,10 +145,7 @@ pub(crate) fn run_config(cli: &Cli, mut config: MuseConfig, args: crate::cli::Co
             Ok(EXIT_OK)
         }
         crate::cli::ConfigCommand::Get { key } => {
-            let name = cli
-                .profile
-                .clone()
-                .unwrap_or_else(|| crate::config::profile_name(&config));
+            let name = cli.profile.clone().unwrap_or_else(|| crate::config::profile_name(&config));
             match key.as_deref() {
                 None => {
                     println!("default_profile = \"{}\"", crate::config::profile_name(&config));
@@ -243,10 +198,7 @@ pub(crate) fn run_config(cli: &Cli, mut config: MuseConfig, args: crate::cli::Co
             }
         }
         crate::cli::ConfigCommand::List => {
-            println!(
-                "默认 profile：{}",
-                crate::config::profile_name(&config)
-            );
+            println!("默认 profile：{}", crate::config::profile_name(&config));
             for profile_name in config.profiles.keys() {
                 println!("- {profile_name}");
             }
@@ -279,36 +231,12 @@ fn apply_profile_set(config: &mut MuseConfig, set: &ConfigSetArgs) {
 
 fn print_profile(name: &str, profile: &Profile) {
     println!("[profiles.{name}]");
-    println!(
-        "  server = {}",
-        profile.server.as_deref().unwrap_or("（未设置）")
-    );
-    println!(
-        "  token  = {}",
-        profile
-            .token
-            .as_deref()
-            .map(mask_token)
-            .unwrap_or_else(|| "（未设置）".to_string())
-    );
+    println!("  server = {}", profile.server.as_deref().unwrap_or("（未设置）"));
+    println!("  token  = {}", profile.token.as_deref().map(mask_token).unwrap_or_else(|| "（未设置）".to_string()));
     println!(
         "  defaults.categories = {}",
-        if profile.defaults.categories.is_empty() {
-            "（未设置）".to_string()
-        } else {
-            profile.defaults.categories.join(",")
-        }
+        if profile.defaults.categories.is_empty() { "（未设置）".to_string() } else { profile.defaults.categories.join(",") }
     );
-    println!(
-        "  defaults.rounds = {}",
-        profile
-            .defaults
-            .rounds
-            .map(|value| value.to_string())
-            .unwrap_or_else(|| "（未设置）".to_string())
-    );
-    println!(
-        "  defaults.format = {}",
-        profile.defaults.format.as_deref().unwrap_or("（未设置）")
-    );
+    println!("  defaults.rounds = {}", profile.defaults.rounds.map(|value| value.to_string()).unwrap_or_else(|| "（未设置）".to_string()));
+    println!("  defaults.format = {}", profile.defaults.format.as_deref().unwrap_or("（未设置）"));
 }

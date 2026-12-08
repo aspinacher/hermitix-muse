@@ -1,6 +1,6 @@
 //! profile 配置：~/.muse/config.toml 的极简 TOML 子集读写（注释/字符串/整数/字符串数组）。
 //! 解析优先级（高 → 低）：命令行 flag > 环境变量（MUSE_SERVER_URL/MUSE_TOKEN/MUSE_PROFILE）
-//! > profile defaults > 内置缺省（仅输出格式 human，见 docs/三端使用方式设计.md §5.4/§5.5）。
+//! > profile defaults > 内置缺省（仅输出格式 human，见 docs/数据资料/归档/三端使用方式设计.md §5.4/§5.5）。
 
 use std::collections::BTreeMap;
 use std::env;
@@ -71,12 +71,9 @@ impl MuseConfig {
 
     pub fn save(&self, path: &Path) -> Result<(), UsageError> {
         if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).map_err(|error| {
-                UsageError(format!("创建配置目录失败（{}）：{error}", parent.display()))
-            })?;
+            fs::create_dir_all(parent).map_err(|error| UsageError(format!("创建配置目录失败（{}）：{error}", parent.display())))?;
         }
-        fs::write(path, serialize(self))
-            .map_err(|error| UsageError(format!("写入配置文件失败（{}）：{error}", path.display())))
+        fs::write(path, serialize(self)).map_err(|error| UsageError(format!("写入配置文件失败（{}）：{error}", path.display())))
     }
 
     pub fn profile(&self, name: &str) -> Option<&Profile> {
@@ -132,9 +129,7 @@ fn parse(text: &str) -> Result<MuseConfig, UsageError> {
             section = header.split('.').map(|part| part.trim().to_string()).collect();
             continue;
         }
-        let (key, value) = line
-            .split_once('=')
-            .ok_or_else(|| UsageError(format!("配置第 {} 行：缺少 '=' 分隔符", index + 1)))?;
+        let (key, value) = line.split_once('=').ok_or_else(|| UsageError(format!("配置第 {} 行：缺少 '=' 分隔符", index + 1)))?;
         // 键名为裸标识符；仅值侧按 TOML 字符串语法解析
         let key = key.trim().to_string();
         let line_error = |message: String| UsageError(format!("配置第 {} 行：{message}", index + 1));
@@ -151,12 +146,8 @@ fn parse(text: &str) -> Result<MuseConfig, UsageError> {
         if section.len() == 2 && section[0] == "profiles" {
             let profile = config.profile_mut(&section[1]);
             match key.as_str() {
-                "server" => {
-                    profile.server = Some(string_value(value.trim()).map_err(line_error)?)
-                }
-                "token" => {
-                    profile.token = Some(string_value(value.trim()).map_err(line_error)?)
-                }
+                "server" => profile.server = Some(string_value(value.trim()).map_err(line_error)?),
+                "token" => profile.token = Some(string_value(value.trim()).map_err(line_error)?),
                 other => return Err(line_error(format!("未知 profile 键：{other}"))),
             }
             continue;
@@ -165,17 +156,9 @@ fn parse(text: &str) -> Result<MuseConfig, UsageError> {
         if section.len() == 3 && section[0] == "profiles" && section[2] == "defaults" {
             let profile = config.profile_mut(&section[1]);
             match key.as_str() {
-                "categories" => {
-                    profile.defaults.categories =
-                        parse_string_array(value.trim()).map_err(line_error)?
-                }
-                "rounds" => {
-                    profile.defaults.rounds =
-                        Some(value.trim().parse::<u32>().map_err(|_| line_error("rounds 需为整数".into()))?)
-                }
-                "format" => {
-                    profile.defaults.format = Some(string_value(value.trim()).map_err(line_error)?)
-                }
+                "categories" => profile.defaults.categories = parse_string_array(value.trim()).map_err(line_error)?,
+                "rounds" => profile.defaults.rounds = Some(value.trim().parse::<u32>().map_err(|_| line_error("rounds 需为整数".into()))?),
+                "format" => profile.defaults.format = Some(string_value(value.trim()).map_err(line_error)?),
                 other => return Err(line_error(format!("未知 defaults 键：{other}"))),
             }
             continue;
@@ -208,12 +191,7 @@ fn serialize(config: &MuseConfig) -> String {
             if !defaults.categories.is_empty() {
                 out.push_str(&format!(
                     "categories = [{}]\n",
-                    defaults
-                        .categories
-                        .iter()
-                        .map(|item| format!("\"{}\"", escape(item)))
-                        .collect::<Vec<_>>()
-                        .join(", ")
+                    defaults.categories.iter().map(|item| format!("\"{}\"", escape(item))).collect::<Vec<_>>().join(", ")
                 ));
             }
             if let Some(rounds) = defaults.rounds {
@@ -226,7 +204,6 @@ fn serialize(config: &MuseConfig) -> String {
     }
     out
 }
-
 
 fn parse_string(value: &str) -> Option<String> {
     let inner = value.strip_prefix('"')?.strip_suffix('"')?;
@@ -249,18 +226,11 @@ fn parse_string(value: &str) -> Option<String> {
 }
 
 fn parse_string_array(value: &str) -> Result<Vec<String>, String> {
-    let inner = value
-        .trim()
-        .strip_prefix('[')
-        .and_then(|v| v.strip_suffix(']'))
-        .ok_or_else(|| format!("不是合法数组：{value}"))?;
+    let inner = value.trim().strip_prefix('[').and_then(|v| v.strip_suffix(']')).ok_or_else(|| format!("不是合法数组：{value}"))?;
     if inner.trim().is_empty() {
         return Ok(Vec::new());
     }
-    inner
-        .split(',')
-        .map(|item| parse_string(item.trim()).ok_or_else(|| format!("数组元素不是合法字符串：{item}")))
-        .collect()
+    inner.split(',').map(|item| parse_string(item.trim()).ok_or_else(|| format!("数组元素不是合法字符串：{item}"))).collect()
 }
 
 fn escape(value: &str) -> String {
@@ -279,10 +249,7 @@ fn escape(value: &str) -> String {
 
 /// profile 名：默认取 default_profile；空/不存在按 "default"。
 pub fn profile_name(config: &MuseConfig) -> String {
-    config
-        .default_profile
-        .clone()
-        .unwrap_or_else(|| "default".to_string())
+    config.default_profile.clone().unwrap_or_else(|| "default".to_string())
 }
 
 #[cfg(test)]
@@ -319,8 +286,7 @@ server = "http://ci:9000"
 
     #[test]
     fn round_trips_through_serializer() {
-        let mut config = MuseConfig::default();
-        config.default_profile = Some("local".into());
+        let mut config = MuseConfig { default_profile: Some("local".into()), ..MuseConfig::default() };
         let profile = config.profile_mut("local");
         profile.server = Some("http://127.0.0.1:18765".into());
         profile.token = Some("${MUSE_TOKEN}".into());

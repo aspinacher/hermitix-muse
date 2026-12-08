@@ -860,6 +860,7 @@ components:
         abilities: { type: string, nullable: true, description: 档案四，可选，空视为不更新 }
         habits: { type: string, nullable: true, description: 档案五，可选，空视为不更新 }
         relations: { type: string, nullable: true, description: 档案六，可选，空视为不更新 }
+        currentStatus: { type: string, nullable: true, description: 档案七·当前状态，可选，空视为不更新（虚构类=人物处境/事态进展，真实类=现状） }
     MaterialImportItem:
       type: object
       required: [category, name, summary]

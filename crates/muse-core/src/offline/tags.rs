@@ -12,8 +12,6 @@
 use crate::{Material, Tag};
 use std::collections::{HashMap, HashSet};
 
-
-
 /// 合并链最大跳数（服务端 `hops > 8` 截断，环路由跳数上限自然不匹配）。
 const MAX_MERGE_HOPS: usize = 8;
 
@@ -27,11 +25,7 @@ const MAX_MERGE_HOPS: usize = 8;
 ///   MERGED 沿链归一到存活标签（跳数 > 8 或断链 → `TagMergeChainBroken` / `TagMergeTargetMissing`）；
 ///   终点 DISABLED → `TagDisabled`（服务端口径：只有归一后的终点参与匹配）；
 /// - 归一 id 组 = 终点标签 id + 全部沿链最终指向它的历史 id。
-pub fn resolve_tag_groups(
-    names: &[String],
-    index: &TagIndex,
-    max_count: i64,
-) -> Result<Vec<HashSet<String>>, super::OfflineError> {
+pub fn resolve_tag_groups(names: &[String], index: &TagIndex, max_count: i64) -> Result<Vec<HashSet<String>>, super::OfflineError> {
     use super::OfflineError;
     if names.is_empty() {
         return Ok(Vec::new());
@@ -67,26 +61,18 @@ pub fn resolve_tag_groups(
 /// 单名称归一 id 组：沿合并链归一到存活标签，汇入全部指向它的历史 id。
 fn alias_group(name: &str, index: &TagIndex) -> Result<HashSet<String>, super::OfflineError> {
     use super::OfflineError;
-    let start_id = index
-        .id_of(name)
-        .ok_or_else(|| OfflineError::TagNotFound { name: name.to_string() })?
-        .to_string();
+    let start_id = index.id_of(name).ok_or_else(|| OfflineError::TagNotFound { name: name.to_string() })?.to_string();
     let mut cursor = start_id.clone();
     let mut hops = 0usize;
     loop {
-        let status = index
-            .status_of(&cursor)
-            .ok_or_else(|| OfflineError::TagNotFound { name: name.to_string() })?;
+        let status = index.status_of(&cursor).ok_or_else(|| OfflineError::TagNotFound { name: name.to_string() })?;
         match status.status.as_str() {
             "MERGED" => {
                 hops += 1;
                 if hops > MAX_MERGE_HOPS {
                     return Err(OfflineError::TagMergeChainBroken { name: name.to_string() });
                 }
-                let next = status
-                    .merged_into
-                    .clone()
-                    .ok_or_else(|| OfflineError::TagMergeChainBroken { name: name.to_string() })?;
+                let next = status.merged_into.clone().ok_or_else(|| OfflineError::TagMergeChainBroken { name: name.to_string() })?;
                 if index.status_of(&next).is_none() {
                     return Err(OfflineError::TagMergeTargetMissing { name: name.to_string() });
                 }
@@ -106,11 +92,15 @@ fn alias_group(name: &str, index: &TagIndex) -> Result<HashSet<String>, super::O
         let mut walker = candidate_id.to_string();
         let mut chain = 0usize;
         while chain <= MAX_MERGE_HOPS {
-            let Some(row) = index.status_of(&walker) else { break };
+            let Some(row) = index.status_of(&walker) else {
+                break;
+            };
             if row.status != "MERGED" {
                 break;
             }
-            let Some(next) = row.merged_into.clone() else { break };
+            let Some(next) = row.merged_into.clone() else {
+                break;
+            };
             walker = next;
             chain += 1;
         }
@@ -155,9 +145,7 @@ pub fn apply_tag_filter(
         }
     }
     match linked {
-        Some(keep) if !keep.is_empty() => {
-            Ok(pool.iter().filter(|item| keep.contains(item.id.as_str())).cloned().collect())
-        }
+        Some(keep) if !keep.is_empty() => Ok(pool.iter().filter(|item| keep.contains(item.id.as_str())).cloned().collect()),
         _ => Err(OfflineError::TagNoIntersection { label: label.to_string() }),
     }
 }
@@ -203,10 +191,7 @@ impl TagIndex {
         let mut by_id = HashMap::with_capacity(tags.len());
         for tag in tags {
             by_name.entry(tag.name.clone()).or_insert_with(|| tag.id.clone());
-            by_id.entry(tag.id.clone()).or_insert_with(|| TagStatus {
-                status: tag.status.clone(),
-                merged_into: tag.merged_into.clone(),
-            });
+            by_id.entry(tag.id.clone()).or_insert_with(|| TagStatus { status: tag.status.clone(), merged_into: tag.merged_into.clone() });
         }
         Self { by_name, by_id }
     }
@@ -223,19 +208,11 @@ impl TagIndex {
 
     /// 词条标签名称集合 → 标签 ID 集合（未注册名称无 ID，不参与匹配）。
     pub fn material_tag_ids(&self, material: &Material) -> HashSet<String> {
-        material
-            .tags
-            .iter()
-            .filter_map(|name| self.by_name.get(name).cloned())
-            .collect()
+        material.tags.iter().filter_map(|name| self.by_name.get(name).cloned()).collect()
     }
 }
 
-pub fn resolve_tag_filter(
-    names: &[String],
-    index: &TagIndex,
-    max_count: i64,
-) -> Result<TagFilter, super::OfflineError> {
+pub fn resolve_tag_filter(names: &[String], index: &TagIndex, max_count: i64) -> Result<TagFilter, super::OfflineError> {
     let groups = resolve_tag_groups(names, index, max_count)?;
     let mut seen: HashSet<String> = HashSet::new();
     let mut ordered = Vec::new();
@@ -298,14 +275,9 @@ mod tests {
     #[test]
     fn resolve_rejects_disabled_filter_and_overflow() {
         let idx = index(&[tag("t1", "习惯", "ACTIVE", None)]);
+        assert_eq!(resolve_tag_groups(&["习惯".to_string()], &idx, 0).unwrap_err().to_string(), "标签筛选未启用");
         assert_eq!(
-            resolve_tag_groups(&["习惯".to_string()], &idx, 0).unwrap_err().to_string(),
-            "标签筛选未启用"
-        );
-        assert_eq!(
-            resolve_tag_groups(&["a".to_string(), "b".to_string(), "c".to_string()], &idx, 2)
-                .unwrap_err()
-                .to_string(),
+            resolve_tag_groups(&["a".to_string(), "b".to_string(), "c".to_string()], &idx, 2).unwrap_err().to_string(),
             "标签筛选最多 2 个"
         );
     }
@@ -313,14 +285,8 @@ mod tests {
     #[test]
     fn resolve_rejects_unknown_and_disabled_tags() {
         let idx = index(&[tag("t1", "习惯", "ACTIVE", None), tag("t2", "旧名", "DISABLED", None)]);
-        assert_eq!(
-            resolve_tag_groups(&["不存在".to_string()], &idx, 5).unwrap_err().to_string(),
-            "标签不存在: 不存在"
-        );
-        assert_eq!(
-            resolve_tag_groups(&["旧名".to_string()], &idx, 5).unwrap_err().to_string(),
-            "标签已停用: 旧名"
-        );
+        assert_eq!(resolve_tag_groups(&["不存在".to_string()], &idx, 5).unwrap_err().to_string(), "标签不存在: 不存在");
+        assert_eq!(resolve_tag_groups(&["旧名".to_string()], &idx, 5).unwrap_err().to_string(), "标签已停用: 旧名");
     }
 
     /// 合并链归一：筛选新名命中旧名存量词条（别名含历史 id；MERGED 终点若停用则拒绝）。
@@ -340,32 +306,18 @@ mod tests {
         let kept = apply_tag_filter(&pool, &groups, "虚构人物", &idx).expect("有交集");
         assert_eq!(kept.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), vec!["m1"]);
         // 合并链终点停用 → 拒绝
-        let broken = index(&[
-            tag("new", "新名", "DISABLED", None),
-            tag("old-a", "旧名A", "MERGED", Some("new")),
-        ]);
-        assert_eq!(
-            resolve_tag_groups(&["新名".to_string()], &broken, 5).unwrap_err().to_string(),
-            "标签已停用: 新名"
-        );
+        let broken = index(&[tag("new", "新名", "DISABLED", None), tag("old-a", "旧名A", "MERGED", Some("new"))]);
+        assert_eq!(resolve_tag_groups(&["新名".to_string()], &broken, 5).unwrap_err().to_string(), "标签已停用: 新名");
         // 断链 → 合并链异常
         let dangling = index(&[tag("old-a", "旧名A", "MERGED", Some("missing"))]);
-        assert_eq!(
-            resolve_tag_groups(&["旧名A".to_string()], &dangling, 5).unwrap_err().to_string(),
-            "标签合并目标缺失: 旧名A"
-        );
+        assert_eq!(resolve_tag_groups(&["旧名A".to_string()], &dangling, 5).unwrap_err().to_string(), "标签合并目标缺失: 旧名A");
     }
 
     /// 组内并集、组间交集、空交集明确报错（服务端文案逐字节）。
     #[test]
     fn apply_filter_intersects_groups_and_rejects_empty() {
         let idx = index(&[tag("ta", "甲", "ACTIVE", None), tag("tb", "乙", "ACTIVE", None)]);
-        let pool = vec![
-            material("m1", &["甲"]),
-            material("m2", &["甲", "乙"]),
-            material("m3", &["乙"]),
-            material("m4", &["丙"]),
-        ];
+        let pool = vec![material("m1", &["甲"]), material("m2", &["甲", "乙"]), material("m3", &["乙"]), material("m4", &["丙"])];
         // 单组：并集
         let one = resolve_tag_groups(&["甲".to_string()], &idx, 5).unwrap();
         let kept = apply_tag_filter(&pool, &one, "虚构人物", &idx).unwrap();

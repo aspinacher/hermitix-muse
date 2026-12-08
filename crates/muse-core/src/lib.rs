@@ -1,4 +1,4 @@
-﻿use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::collections::HashSet;
 
@@ -612,15 +612,11 @@ pub fn validate_draw(
             return Err(MuseError::Validation("请选择抽卡分类或指定抽卡目的".into()));
         }
         if categories.len() > max_categories as usize {
-            return Err(MuseError::Validation(format!(
-                "请选择 1～{max_categories} 个素材分类"
-            )));
+            return Err(MuseError::Validation(format!("请选择 1～{max_categories} 个素材分类")));
         }
     }
     if count < min_count || count > max_count {
-        return Err(MuseError::Validation(format!(
-            "组合数量必须在 {min_count}～{max_count} 之间"
-        )));
+        return Err(MuseError::Validation(format!("组合数量必须在 {min_count}～{max_count} 之间")));
     }
     let unique: HashSet<_> = categories.iter().collect();
     if unique.len() != categories.len() {
@@ -634,26 +630,15 @@ fn label_of<'a>(labels: &'a HashMap<String, String>, id: &'a str) -> &'a str {
     labels.get(id).map(String::as_str).unwrap_or(id)
 }
 
-pub fn render(
-    groups: &[DrawGroup],
-    format: OutputFormat,
-    labels: &HashMap<String, String>,
-) -> Result<String, MuseError> {
+pub fn render(groups: &[DrawGroup], format: OutputFormat, labels: &HashMap<String, String>) -> Result<String, MuseError> {
     match format {
-        OutputFormat::Json => Ok(serde_json::to_string_pretty(
-            &serde_json::json!({ "groups": groups }),
-        )?),
+        OutputFormat::Json => Ok(serde_json::to_string_pretty(&serde_json::json!({ "groups": groups }))?),
         OutputFormat::Markdown => {
             let mut out = String::new();
             for group in groups {
                 out.push_str(&format!("# 第 {} 组\n\n", group.index));
                 for item in &group.items {
-                    out.push_str(&format!(
-                        "## {}\n**{}**\n\n{}\n\n",
-                        label_of(labels, &item.category),
-                        item.name,
-                        item.summary
-                    ));
+                    out.push_str(&format!("## {}\n**{}**\n\n{}\n\n", label_of(labels, &item.category), item.name, item.summary));
                     if !item.tags.is_empty() {
                         out.push_str(&format!("- 标签：{}\n", item.tags.join("、")));
                     }
@@ -670,12 +655,7 @@ pub fn render(
             for group in groups {
                 out.push_str(&format!("第 {} 组\n", group.index));
                 for item in &group.items {
-                    out.push_str(&format!(
-                        "[{}] {}\n{}\n",
-                        label_of(labels, &item.category),
-                        item.name,
-                        item.summary
-                    ));
+                    out.push_str(&format!("[{}] {}\n{}\n", label_of(labels, &item.category), item.name, item.summary));
                     if !item.tags.is_empty() {
                         out.push_str(&format!("标签：{}\n", item.tags.join("、")));
                     }

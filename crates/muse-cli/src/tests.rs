@@ -1,4 +1,4 @@
-﻿//! CLI 命令编排测试：参数互斥校验 / 离线快照定位 / 错误退出码与渲染 parity。
+//! CLI 命令编排测试：参数互斥校验 / 离线快照定位 / 错误退出码与渲染 parity。
 //!
 //! 环境纪律与 cache.rs 测试相同：MUSE_CACHE_DIR 是进程级共享环境变量，cargo test 多线程并行
 //! 时会互相清目录，故全部经 cache::tests 的 ENV_LOCK 串行化。
@@ -78,7 +78,6 @@ fn material(id: &str, tags: &[&str]) -> Material {
     }
 }
 
-
 fn tag(name: &str) -> Tag {
     tag_status(name, "ENABLED")
 }
@@ -95,11 +94,7 @@ fn tag_status(name: &str, status: &str) -> Tag {
 }
 
 /// 全快照缓存（池 + 偏好 + 目的 + 标签），供离线抽卡各通道跑通。
-fn write_full_cache(
-    dir: &std::path::Path,
-    pools: HashMap<String, Vec<Material>>,
-    tags: Vec<Tag>,
-) {
+fn write_full_cache(dir: &std::path::Path, pools: HashMap<String, Vec<Material>>, tags: Vec<Tag>) {
     let _ = fs::create_dir_all(dir);
     let payload = serde_json::json!({
         "data": bootstrap(),
@@ -109,18 +104,13 @@ fn write_full_cache(
         "purposes": { "fetchedAt": 1_767_225_600u64, "purposes": [] },
         "tags": { "fetchedAt": 1_767_225_600u64, "tags": tags },
     });
-    fs::write(
-        dir.join("bootstrap.json"),
-        serde_json::to_string_pretty(&payload).unwrap(),
-    )
-    .expect("写测试缓存");
+    fs::write(dir.join("bootstrap.json"), serde_json::to_string_pretty(&payload).unwrap()).expect("写测试缓存");
 }
 
 fn run_offline_draw(argv: &[&str]) -> Result<i32, CommandError> {
     let cli = Cli::parse_from(argv);
     commands::run(cli, MuseConfig::default())
 }
-
 
 // ---- 互斥四句（镜像服务端 MuseService.draw 400 文案，exit 2 用法错） ----
 
@@ -138,15 +128,11 @@ fn legacy_tags_reject_purpose_channel() {
     std::env::set_var("MUSE_CACHE_DIR", &dir);
     // 隔离用户级默认缓存（~/.muse/cache 是否存在属机器状态，不属于测试夹具）
     BootstrapCache::save(&bootstrap()).expect("写缓存");
-    let error = run_offline_draw(&[
-        "musectl", "--offline", "draw", "-c", "plant", "--tags", "标签", "--purpose", "purpose-1", "--seed", "7",
-    ])
-    .expect_err("标签与目的同传必须失败");
+    let error =
+        run_offline_draw(&["musectl", "--offline", "draw", "-c", "plant", "--tags", "标签", "--purpose", "purpose-1", "--seed", "7"])
+            .expect_err("标签与目的同传必须失败");
     assert_eq!(error.exit_code, commands::EXIT_USAGE);
-    assert_eq!(
-        error.message,
-        "标签筛选与抽卡目的不能同时使用：目的词条组合已定池"
-    );
+    assert_eq!(error.message, "标签筛选与抽卡目的不能同时使用：目的词条组合已定池");
     std::env::remove_var("MUSE_CACHE_DIR");
     let _ = fs::remove_dir_all(&dir);
 }
@@ -159,10 +145,8 @@ fn legacy_tags_reject_overflow_by_bootstrap_setting() {
     // 隔离用户级默认缓存（~/.muse/cache 是否存在属机器状态，不属于测试夹具）
     BootstrapCache::save(&bootstrap()).expect("写缓存");
     // draw.tags.max.count = 8（bootstrap()）；9 个标签（原始 size 判定，去重前）
-    let error = run_offline_draw(&[
-        "musectl", "--offline", "draw", "-c", "plant", "--tags", "a,b,c,d,e,f,g,h,i", "--seed", "7",
-    ])
-    .expect_err("超上限必须失败");
+    let error = run_offline_draw(&["musectl", "--offline", "draw", "-c", "plant", "--tags", "a,b,c,d,e,f,g,h,i", "--seed", "7"])
+        .expect_err("超上限必须失败");
     assert_eq!(error.exit_code, commands::EXIT_USAGE);
     assert_eq!(error.message, "标签筛选最多 8 个");
     std::env::remove_var("MUSE_CACHE_DIR");
@@ -182,15 +166,9 @@ fn legacy_tags_reject_when_disabled_by_setting() {
         "data": data,
         "fetchedAt": 1_767_225_600u64,
     });
-    fs::write(
-        dir.join("bootstrap.json"),
-        serde_json::to_string_pretty(&payload).unwrap(),
-    )
-    .expect("写测试缓存");
-    let error = run_offline_draw(&[
-        "musectl", "--offline", "draw", "-c", "plant", "--tags", "标签", "--seed", "7",
-    ])
-    .expect_err("标签筛选停用必须失败");
+    fs::write(dir.join("bootstrap.json"), serde_json::to_string_pretty(&payload).unwrap()).expect("写测试缓存");
+    let error = run_offline_draw(&["musectl", "--offline", "draw", "-c", "plant", "--tags", "标签", "--seed", "7"])
+        .expect_err("标签筛选停用必须失败");
     assert_eq!(error.exit_code, commands::EXIT_USAGE);
     assert_eq!(error.message, "标签筛选未启用");
     std::env::remove_var("MUSE_CACHE_DIR");
@@ -224,28 +202,16 @@ fn offline_legacy_tags_filters_pool_before_selection() {
     std::env::set_var("MUSE_CACHE_DIR", &dir);
     write_full_cache(
         &dir,
-        HashMap::from([(
-            "plant".to_string(),
-            vec![material("mp1", &["标签"]), material("mp2", &["其他"])],
-        )]),
+        HashMap::from([("plant".to_string(), vec![material("mp1", &["标签"]), material("mp2", &["其他"])])]),
         vec![tag("标签"), tag("其他")],
     );
     // 过滤后仅剩 1 条候选：-r 2 必 PoolTooSmall（无筛选时同参可成功 ⇒ 证明裁剪确实发生在抽样前）
-    let error = run_offline_draw(&[
-        "musectl", "--offline", "draw", "-c", "plant", "--tags", "标签", "-r", "2", "--seed", "7",
-    ])
-    .expect_err("过滤后池不足必须失败");
+    let error = run_offline_draw(&["musectl", "--offline", "draw", "-c", "plant", "--tags", "标签", "-r", "2", "--seed", "7"])
+        .expect_err("过滤后池不足必须失败");
     assert_eq!(error.exit_code, commands::EXIT_BUSINESS);
-    assert!(
-        error.message.contains("分类「植物」当前只有 1 个候选词条"),
-        " PoolTooSmall 文案：{}",
-        error.message
-    );
+    assert!(error.message.contains("分类「植物」当前只有 1 个候选词条"), " PoolTooSmall 文案：{}", error.message);
     // 同参不带筛选：池 2 条、-r 2 成功（反向证明上面的失败来自标签裁剪）
-    let code = run_offline_draw(&[
-        "musectl", "--offline", "draw", "-c", "plant", "-r", "2", "--seed", "7",
-    ])
-    .expect("无筛选同参必须成功");
+    let code = run_offline_draw(&["musectl", "--offline", "draw", "-c", "plant", "-r", "2", "--seed", "7"]).expect("无筛选同参必须成功");
     assert_eq!(code, commands::EXIT_OK);
     std::env::remove_var("MUSE_CACHE_DIR");
     let _ = fs::remove_dir_all(&dir);
@@ -258,16 +224,11 @@ fn offline_legacy_tags_success_with_filtered_pool() {
     std::env::set_var("MUSE_CACHE_DIR", &dir);
     write_full_cache(
         &dir,
-        HashMap::from([(
-            "plant".to_string(),
-            vec![material("mp1", &["标签"]), material("mp2", &["其他"])],
-        )]),
+        HashMap::from([("plant".to_string(), vec![material("mp1", &["标签"]), material("mp2", &["其他"])])]),
         vec![tag("标签"), tag("其他")],
     );
-    let code = run_offline_draw(&[
-        "musectl", "--offline", "draw", "-c", "plant", "--tags", "标签", "-r", "1", "--seed", "424242",
-    ])
-    .expect("标签筛选抽卡必须成功");
+    let code = run_offline_draw(&["musectl", "--offline", "draw", "-c", "plant", "--tags", "标签", "-r", "1", "--seed", "424242"])
+        .expect("标签筛选抽卡必须成功");
     assert_eq!(code, commands::EXIT_OK);
     std::env::remove_var("MUSE_CACHE_DIR");
     let _ = fs::remove_dir_all(&dir);
@@ -278,20 +239,11 @@ fn offline_legacy_tags_unknown_name_is_cache_scoped_usage_error() {
     let _guard = env_guard();
     let dir = temp_dir("tags-unknown");
     std::env::set_var("MUSE_CACHE_DIR", &dir);
-    write_full_cache(
-        &dir,
-        HashMap::from([("plant".to_string(), vec![material("mp1", &["标签"])])]),
-        vec![tag("标签")],
-    );
-    let error = run_offline_draw(&[
-        "musectl", "--offline", "draw", "-c", "plant", "--tags", "不存在", "--seed", "7",
-    ])
-    .expect_err("未注册标签必须失败");
+    write_full_cache(&dir, HashMap::from([("plant".to_string(), vec![material("mp1", &["标签"])])]), vec![tag("标签")]);
+    let error = run_offline_draw(&["musectl", "--offline", "draw", "-c", "plant", "--tags", "不存在", "--seed", "7"])
+        .expect_err("未注册标签必须失败");
     assert_eq!(error.exit_code, commands::EXIT_USAGE);
-    assert_eq!(
-        error.message,
-        "标签不存在（本地缓存口径）：不存在；如刚新建或重命名标签，请先运行 musectl bootstrap --with-pools 刷新缓存"
-    );
+    assert_eq!(error.message, "标签不存在（本地缓存口径）：不存在；如刚新建或重命名标签，请先运行 musectl bootstrap --with-pools 刷新缓存");
     std::env::remove_var("MUSE_CACHE_DIR");
     let _ = fs::remove_dir_all(&dir);
 }
@@ -301,15 +253,9 @@ fn offline_legacy_tags_disabled_tag_mirrors_server_message_with_exit_four() {
     let _guard = env_guard();
     let dir = temp_dir("tags-disabled-row");
     std::env::set_var("MUSE_CACHE_DIR", &dir);
-    write_full_cache(
-        &dir,
-        HashMap::from([("plant".to_string(), vec![material("mp1", &["旧名"])])]),
-        vec![tag_status("旧名", "DISABLED")],
-    );
-    let error = run_offline_draw(&[
-        "musectl", "--offline", "draw", "-c", "plant", "--tags", "旧名", "--seed", "7",
-    ])
-    .expect_err("停用标签必须失败");
+    write_full_cache(&dir, HashMap::from([("plant".to_string(), vec![material("mp1", &["旧名"])])]), vec![tag_status("旧名", "DISABLED")]);
+    let error =
+        run_offline_draw(&["musectl", "--offline", "draw", "-c", "plant", "--tags", "旧名", "--seed", "7"]).expect_err("停用标签必须失败");
     assert_eq!(error.exit_code, commands::EXIT_BUSINESS);
     assert_eq!(error.message, "标签已停用: 旧名");
     std::env::remove_var("MUSE_CACHE_DIR");
@@ -321,21 +267,14 @@ fn offline_legacy_tags_requires_tags_snapshot() {
     let _guard = env_guard();
     let dir = temp_dir("tags-no-snapshot");
     std::env::set_var("MUSE_CACHE_DIR", &dir);
-    write_full_cache(
-        &dir,
-        HashMap::from([("plant".to_string(), vec![material("mp1", &["标签"])])]),
-        vec![tag("标签")],
-    );
+    write_full_cache(&dir, HashMap::from([("plant".to_string(), vec![material("mp1", &["标签"])])]), vec![tag("标签")]);
     // 抹掉 tags 键，模拟旧缓存（未跑过 --with-pools）
     let path = dir.join("bootstrap.json");
-    let mut payload: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    let mut payload: serde_json::Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     payload.as_object_mut().unwrap().remove("tags");
     fs::write(&path, serde_json::to_string_pretty(&payload).unwrap()).unwrap();
-    let error = run_offline_draw(&[
-        "musectl", "--offline", "draw", "-c", "plant", "--tags", "标签", "--seed", "7",
-    ])
-    .expect_err("缺标签快照必须失败");
+    let error = run_offline_draw(&["musectl", "--offline", "draw", "-c", "plant", "--tags", "标签", "--seed", "7"])
+        .expect_err("缺标签快照必须失败");
     assert_eq!(error.exit_code, commands::EXIT_USAGE);
     assert!(error.message.contains("标签快照"), "{}", error.message);
     assert!(error.message.contains("bootstrap --with-pools"));
@@ -351,12 +290,9 @@ fn remote_legacy_tags_request_passes_validation_and_reaches_network() {
     let dir = temp_dir("tags-remote");
     std::env::set_var("MUSE_CACHE_DIR", &dir);
     BootstrapCache::save(&bootstrap()).expect("写缓存");
-    let cli = Cli::parse_from([
-        "musectl", "--server", "http://127.0.0.1:1", "--token", "smoke-token",
-        "draw", "-c", "plant", "--tags", "标签",
-    ]);
-    let error = commands::run(cli, MuseConfig::default())
-        .expect_err("指向不可用端口必须是连接失败而非用法错误");
+    let cli =
+        Cli::parse_from(["musectl", "--server", "http://127.0.0.1:1", "--token", "smoke-token", "draw", "-c", "plant", "--tags", "标签"]);
+    let error = commands::run(cli, MuseConfig::default()).expect_err("指向不可用端口必须是连接失败而非用法错误");
     assert_eq!(error.exit_code, commands::EXIT_CONNECTION, "标签请求应到达网络层");
     std::env::remove_var("MUSE_CACHE_DIR");
     let _ = fs::remove_dir_all(&dir);
@@ -368,16 +304,8 @@ fn remote_legacy_tags_request_passes_validation_and_reaches_network() {
 fn exit_code_maps_server_failure_to_internal() {
     // 服务端 5xx / -1（信封级未知）→ EXIT_INTERNAL(5)：区别于业务错的 4。
     for code in [500i64, 503, -1] {
-        let error = MuseClientError::Api {
-            code,
-            message: "boom".into(),
-            trace_id: None,
-        };
-        assert_eq!(
-            commands::exit_code_of(&error),
-            commands::EXIT_INTERNAL,
-            "code {code} 应映射 5"
-        );
+        let error = MuseClientError::Api { code, message: "boom".into(), trace_id: None };
+        assert_eq!(commands::exit_code_of(&error), commands::EXIT_INTERNAL, "code {code} 应映射 5");
     }
 }
 
@@ -392,10 +320,37 @@ fn exit_code_maps_json_error_to_internal() {
 #[test]
 fn exit_code_maps_client_side_error_to_business() {
     // 对照：4xx 业务错 → EXIT_BUSINESS(4)，与 5xx 的 5 分开（脚本可按码分流重试策略）。
-    let error = MuseClientError::Api {
-        code: 400,
-        message: "bad request".into(),
-        trace_id: None,
-    };
+    let error = MuseClientError::Api { code: 400, message: "bad request".into(), trace_id: None };
     assert_eq!(commands::exit_code_of(&error), commands::EXIT_BUSINESS);
+}
+
+// ---- CLI 错误「下一步建议」覆盖（调研建议 3：每次失败都给出可执行下一步） ----
+
+#[test]
+fn every_command_error_carries_actionable_suggestion() {
+    let _guard = env_guard();
+    let dir = temp_dir("suggestion-coverage");
+    std::env::set_var("MUSE_CACHE_DIR", &dir);
+    BootstrapCache::save(&bootstrap()).expect("写缓存");
+
+    // 用法错（缺分类 / 缺轮数 / 缺服务地址 / 缺令牌 / 未知格式）：每类都必须带建议。
+    let cases: Vec<Vec<&str>> = vec![
+        vec!["musectl", "--offline", "draw", "--seed", "1"],
+        vec!["musectl", "--offline", "draw", "-c", "character", "--seed", "1", "--format", "yaml"],
+        vec!["musectl", "health", "--server", "not-a-url", "--token", "t"],
+    ];
+    for argv in cases {
+        let error = run_offline_draw(&argv).expect_err("该用法必须失败");
+        let suggestion = error.suggestion.as_deref().expect("每类错误都必须带下一步建议");
+        assert!(!suggestion.trim().is_empty(), "建议不得为空串：{argv:?}");
+        assert!(suggestion.len() >= 8, "建议须是可执行动作而非空泛措辞：{suggestion}");
+    }
+}
+
+#[test]
+fn api_errors_carry_category_specific_suggestion() {
+    let invalid = commands::api_error(MuseClientError::InvalidUrl("not-a-url".into()));
+    assert!(invalid.suggestion.unwrap_or_default().contains("--server"));
+    let json = commands::api_error(MuseClientError::Json(serde_json::from_str::<DrawResponse>("x").unwrap_err()));
+    assert!(json.suggestion.unwrap_or_default().contains("版本"));
 }

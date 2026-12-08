@@ -170,6 +170,9 @@ final class MuseMaterialAdmin {
         updated.setSource("custom");
         updated.setCreatedAt(existing.getCreatedAt());
         updated.setUpdatedAt(LocalDateTime.now());
+        // 契约 MaterialInput：档案字段「可选，空视为不更新」——请求未提供（或传空串）的档案列保留原值，
+        // 否则一次只改名称的 PUT 会把已填写的档案全部抹掉（无声数据丢失）。
+        carryOverArchiveFields(existing, updated, input);
         ensureUniqueName(updated, existing.getId(), owner);
         int affected;
         try { affected = mapper.updateCustom(updated); }
@@ -360,6 +363,17 @@ final class MuseMaterialAdmin {
         material.setRelations(cleanArchive(input.relations()));
         material.setCurrentStatus(cleanArchive(input.currentStatus()));
         return material;
+    }
+
+    /** 档案字段「空视为不更新」：请求未提供（null）或传空串时，沿用库中原值。 */
+    private static void carryOverArchiveFields(MuseMaterial existing, MuseMaterial updated, MuseMaterialInput input) {
+        if (input.appearance() == null || input.appearance().isBlank()) updated.setAppearance(existing.getAppearance());
+        if (input.personality() == null || input.personality().isBlank()) updated.setPersonality(existing.getPersonality());
+        if (input.background() == null || input.background().isBlank()) updated.setBackground(existing.getBackground());
+        if (input.abilities() == null || input.abilities().isBlank()) updated.setAbilities(existing.getAbilities());
+        if (input.habits() == null || input.habits().isBlank()) updated.setHabits(existing.getHabits());
+        if (input.relations() == null || input.relations().isBlank()) updated.setRelations(existing.getRelations());
+        if (input.currentStatus() == null || input.currentStatus().isBlank()) updated.setCurrentStatus(existing.getCurrentStatus());
     }
 
     /** 档案字段单条上限：与素材描述上限一致的宽松约束（500 字符），空值归 null 不落库。 */

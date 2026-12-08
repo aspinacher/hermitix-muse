@@ -19,8 +19,11 @@ pub struct UiPrefs {
 }
 
 fn prefs_path() -> PathBuf {
-    if let Some(path) = std::env::var_os("MUSE_UI_PREFS_PATH") { return PathBuf::from(path); }
-    let base = std::env::var_os("APPDATA").map(PathBuf::from)
+    if let Some(path) = std::env::var_os("MUSE_UI_PREFS_PATH") {
+        return PathBuf::from(path);
+    }
+    let base = std::env::var_os("APPDATA")
+        .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
         .unwrap_or_else(|| PathBuf::from("."));
     base.join("hermitix-muse").join("ui-prefs.json")
@@ -65,7 +68,9 @@ impl UiPrefs {
 
     /// 反序列化；非法 JSON 或字段类型不符按缺省处理（坏文件不阻塞启动）。
     pub fn decode(text: &str) -> Self {
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else { return Self::default() };
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
+            return Self::default();
+        };
         Self {
             default_rounds: value.get("defaultRounds").and_then(|item| item.as_u64()).map(|item| item as u32),
             default_format: value.get("defaultFormat").and_then(|item| item.as_str()).map(str::to_string),
@@ -91,12 +96,7 @@ mod tests {
 
     #[test]
     fn round_trip_keeps_saved_fields_and_omits_unset() {
-        let prefs = UiPrefs {
-            default_rounds: Some(7),
-            default_format: Some("json".to_string()),
-            default_layout: Some(2),
-            theme: None,
-        };
+        let prefs = UiPrefs { default_rounds: Some(7), default_format: Some("json".to_string()), default_layout: Some(2), theme: None };
         let decoded = UiPrefs::decode(&prefs.encode());
         assert_eq!(decoded, prefs);
         assert!(prefs.encode().contains("defaultRounds"));

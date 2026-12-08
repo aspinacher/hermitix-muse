@@ -328,8 +328,13 @@ public final class MuseService implements AutoCloseable {
         purpose.setCreatedAt(LocalDateTime.now());
         purpose.setUpdatedAt(purpose.getCreatedAt());
         try {
-            mapper.insert(purpose);
-            saveTerms(mapper, purpose.getId(), terms);
+            // 目的与其词条组合是一个整体（契约：PUT 整体替换）：同一事务内提交，
+            // 避免「目的已建但词条部分写入」的半成品状态。
+            repository.inTransaction(() -> {
+                mapper.insert(purpose);
+                saveTerms(mapper, purpose.getId(), terms);
+                return null;
+            });
         } catch (RuntimeException failure) {
             if (isDuplicateKey(failure)) throw new IllegalArgumentException("项目「" + project.getName() + "」下已存在同名抽卡目的: " + name);
             throw failure;
@@ -357,9 +362,14 @@ public final class MuseService implements AutoCloseable {
         existing.setEnabled(input.enabled() == null || input.enabled());
         existing.setUpdatedAt(LocalDateTime.now());
         try {
-            if (mapper.update(existing) != 1) throw new IllegalArgumentException("抽卡目的不存在或无权修改: " + id);
-            mapper.deleteTerms(id);
-            saveTerms(mapper, id, terms);
+            // 整体替换 = 删旧组合 + 写新组合 + 更新主体，必须同一事务：
+            // 否则中途失败会留下「主体已改名、词条已被清空」的破坏状态。
+            repository.inTransaction(() -> {
+                if (mapper.update(existing) != 1) throw new IllegalArgumentException("抽卡目的不存在或无权修改: " + id);
+                mapper.deleteTerms(id);
+                saveTerms(mapper, id, terms);
+                return null;
+            });
         } catch (RuntimeException failure) {
             if (isDuplicateKey(failure)) throw new IllegalArgumentException("抽卡目的名称已存在: " + name);
             throw failure;
@@ -372,10 +382,14 @@ public final class MuseService implements AutoCloseable {
         MusePurpose existing = requirePurpose(id, owner);
         requireActiveProject(existing.getProjectId(), owner);
         MusePurposeMapper mapper = repository.mapper(MusePurposeMapper.class);
-        mapper.deleteTerms(id);
-        if (mapper.deleteById(id, owner) != 1) {
-            throw new IllegalArgumentException("抽卡目的不存在或无权删除: " + id);
-        }
+        // 删除 = 清词条组合 + 删主体，同一事务：避免主体已删但组合残留（孤儿引用）。
+        repository.inTransaction(() -> {
+            mapper.deleteTerms(id);
+            if (mapper.deleteById(id, owner) != 1) {
+                throw new IllegalArgumentException("抽卡目的不存在或无权删除: " + id);
+            }
+            return null;
+        });
     }
 
     private MusePurpose requirePurpose(String id, String owner) {

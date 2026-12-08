@@ -7,7 +7,7 @@ use crate::ui_shell::{append_log, client, set_bar_status};
 use gtk::prelude::*;
 use muse_core::{MaterialExport, MaterialImportPayload, MaterialImportResult};
 
-use crate::library_window::{LibraryUi, load, selected_category_filter};
+use crate::library_window::{load, selected_category_filter, LibraryUi};
 
 /// 导入文件选择：FileDialog 异步打开（GTK4 4.10 起 FileChooserNative 弃用，风险册 R3）；
 /// 确认后读文件解析（兼容导出文件与导入请求体两种形态）再请求服务端。
@@ -54,12 +54,9 @@ pub(crate) fn choose_export_file(library: &LibraryUi) {
 /// 解析导入文件：兼容 {items:[...]}（导入请求体）与 {kind,version,items:[...]}（本软件导出文件）
 /// 两种形态——只提取 items 数组，条目内未知字段（如导出条目的 id）由 serde 默认忽略。
 pub(crate) fn parse_import_file(text: &str) -> Result<MaterialImportPayload, String> {
-    let value: serde_json::Value = serde_json::from_str(text)
-        .map_err(|error| format!("文件不是有效 JSON：{error}"))?;
-    let items = value.get("items")
-        .ok_or_else(|| "文件缺少 items 字段：不是本软件导出的词条文件".to_string())?;
-    serde_json::from_value(serde_json::json!({ "items": items }))
-        .map_err(|error| format!("词条数据无法解析：{error}"))
+    let value: serde_json::Value = serde_json::from_str(text).map_err(|error| format!("文件不是有效 JSON：{error}"))?;
+    let items = value.get("items").ok_or_else(|| "文件缺少 items 字段：不是本软件导出的词条文件".to_string())?;
+    serde_json::from_value(serde_json::json!({ "items": items })).map_err(|error| format!("词条数据无法解析：{error}"))
 }
 
 /// 导入执行：读文件与解析（数百 KB 级）在主线程完成，仅 HTTP 走后台；完成后刷新当前视图。
@@ -86,7 +83,10 @@ pub(crate) fn import_from(library: &LibraryUi, path: &std::path::Path) {
     }
     let client = match client(&library.root) {
         Ok(value) => value,
-        Err(error) => { library.feedback.set_text(&format!("✘ 导入失败：{error}")); return; }
+        Err(error) => {
+            library.feedback.set_text(&format!("✘ 导入失败：{error}"));
+            return;
+        }
     };
     let total = payload.items.len();
     library.status.set_text(&format!("正在导入 {total} 条词条…"));
@@ -96,19 +96,30 @@ pub(crate) fn import_from(library: &LibraryUi, path: &std::path::Path) {
             Ok(data) => {
                 library.feedback.set_text(&format!(
                     "✔ 导入完成：提交 {} 条，新增 {} 条，同名跳过 {} 条，失败 {} 条。",
-                    data.total, data.imported, data.skipped, data.failed));
-                set_bar_status(&library.root, &format!(
-                    "词条导入：新增 {} / 跳过 {} / 失败 {}", data.imported, data.skipped, data.failed));
-                append_log(&library.root, LogLevel::Success, &format!(
-                    "词条批量导入完成：提交 {} 条，新增 {}，同名跳过 {}，失败 {}",
-                    data.total, data.imported, data.skipped, data.failed));
+                    data.total, data.imported, data.skipped, data.failed
+                ));
+                set_bar_status(&library.root, &format!("词条导入：新增 {} / 跳过 {} / 失败 {}", data.imported, data.skipped, data.failed));
+                append_log(
+                    &library.root,
+                    LogLevel::Success,
+                    &format!(
+                        "词条批量导入完成：提交 {} 条，新增 {}，同名跳过 {}，失败 {}",
+                        data.total, data.imported, data.skipped, data.failed
+                    ),
+                );
                 for error in data.errors.iter().take(10) {
-                    append_log(&library.root, LogLevel::Warn,
-                        &format!("导入失败明细 #{}「{}」：{}", error.index, error.name, error.reason));
+                    append_log(
+                        &library.root,
+                        LogLevel::Warn,
+                        &format!("导入失败明细 #{}「{}」：{}", error.index, error.name, error.reason),
+                    );
                 }
                 if data.errors.len() > 10 {
-                    append_log(&library.root, LogLevel::Warn,
-                        &format!("其余 {} 条失败明细见服务端响应（日志仅展示前 10 条）", data.errors.len() - 10));
+                    append_log(
+                        &library.root,
+                        LogLevel::Warn,
+                        &format!("其余 {} 条失败明细见服务端响应（日志仅展示前 10 条）", data.errors.len() - 10),
+                    );
                 }
                 load(&library);
             }
@@ -126,12 +137,16 @@ pub(crate) fn import_from(library: &LibraryUi, path: &std::path::Path) {
 pub(crate) fn export_to(library: &LibraryUi, path: &std::path::Path) {
     let client = match client(&library.root) {
         Ok(value) => value,
-        Err(error) => { library.feedback.set_text(&format!("✘ 导出失败：{error}")); return; }
+        Err(error) => {
+            library.feedback.set_text(&format!("✘ 导出失败：{error}"));
+            return;
+        }
     };
     let category = selected_category_filter(library);
     library.status.set_text("正在导出自定义词条…");
     run_bg(move || client.export_materials(category.as_deref()), {
-        let library = library.clone(); let path = path.to_path_buf();
+        let library = library.clone();
+        let path = path.to_path_buf();
         move |result: Result<MaterialExport, _>| match result {
             Ok(data) => {
                 let count = data.items.len();
@@ -142,8 +157,7 @@ pub(crate) fn export_to(library: &LibraryUi, path: &std::path::Path) {
                     Ok(_) => {
                         library.feedback.set_text(&format!("✔ 导出完成：{count} 条自定义词条已写入 {}。", path.display()));
                         set_bar_status(&library.root, &format!("词条导出：{count} 条"));
-                        append_log(&library.root, LogLevel::Success,
-                            &format!("词条批量导出：{count} 条 → {}", path.display()));
+                        append_log(&library.root, LogLevel::Success, &format!("词条批量导出：{count} 条 → {}", path.display()));
                     }
                     Err(message) => {
                         library.feedback.set_text(&format!("✘ 导出失败：{message}"));
@@ -163,7 +177,6 @@ pub(crate) fn export_to(library: &LibraryUi, path: &std::path::Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    
 
     /// 最小合法词条（六必填 + tags；档案字段可选）。
     fn item(name: &str) -> String {
@@ -185,15 +198,9 @@ mod tests {
     #[test]
     fn parses_export_file_shape_ignoring_unknown_fields() {
         // 本软件导出文件形态 {kind,version,items:[...]}：kind/version 与条目内的 id 均被忽略。
-        let mut entry: serde_json::Value =
-            serde_json::from_str(&item("乙")).expect("测试词条应为合法 JSON");
-        entry
-            .as_object_mut()
-            .unwrap()
-            .insert("id".to_string(), serde_json::json!("ignored"));
-        let text =
-            serde_json::json!({ "kind": "muse-materials", "version": "1", "items": [entry] })
-                .to_string();
+        let mut entry: serde_json::Value = serde_json::from_str(&item("乙")).expect("测试词条应为合法 JSON");
+        entry.as_object_mut().unwrap().insert("id".to_string(), serde_json::json!("ignored"));
+        let text = serde_json::json!({ "kind": "muse-materials", "version": "1", "items": [entry] }).to_string();
         let payload = parse_import_file(&text).expect("导出文件形态应可解析");
         assert_eq!(payload.items.len(), 1);
         assert_eq!(payload.items[0].name, "乙");
@@ -202,19 +209,13 @@ mod tests {
     #[test]
     fn rejects_invalid_json() {
         let error = parse_import_file("{ not json").expect_err("坏 JSON 必须报错");
-        assert!(
-            error.contains("文件不是有效 JSON"),
-            "错误文案应指明 JSON 无效：{error}"
-        );
+        assert!(error.contains("文件不是有效 JSON"), "错误文案应指明 JSON 无效：{error}");
     }
 
     #[test]
     fn rejects_missing_items() {
         let error = parse_import_file("{\"kind\":\"x\"}").expect_err("缺 items 必须报错");
-        assert!(
-            error.contains("缺少 items"),
-            "错误文案应指明缺 items：{error}"
-        );
+        assert!(error.contains("缺少 items"), "错误文案应指明缺 items：{error}");
     }
 
     #[test]
@@ -222,19 +223,14 @@ mod tests {
         // items 内字段类型错误（summary 是数字）→ serde 解析失败。
         let text = "{\"items\":[{\"category\":\"character\",\"name\":\"丙\",\"summary\":123,\"tags\":[]}]}";
         let error = parse_import_file(text).expect_err("字段类型错误必须报错");
-        assert!(
-            error.contains("词条数据无法解析"),
-            "错误文案应指明数据不可解析：{error}"
-        );
+        assert!(error.contains("词条数据无法解析"), "错误文案应指明数据不可解析：{error}");
     }
 
     #[test]
     fn archive_fields_are_optional() {
         // 档案六字段缺省合法（serde default）——预埋/历史文件不因缺档案被拒。
-        let payload = parse_import_file(&format!("{{\"items\":[{}]}}", item("丁")))
-            .expect("缺档案字段应可解析");
+        let payload = parse_import_file(&format!("{{\"items\":[{}]}}", item("丁"))).expect("缺档案字段应可解析");
         assert!(payload.items[0].appearance.is_none());
         assert!(payload.items[0].current_status.is_none());
     }
 }
-

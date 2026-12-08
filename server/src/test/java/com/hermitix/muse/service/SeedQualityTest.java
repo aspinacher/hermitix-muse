@@ -25,7 +25,7 @@ class SeedQualityTest {
     private static final String BATCH = "v6-term-dim-20261201";
     private static final List<String> CATEGORIES = List.of("character", "historical-figure", "weapon", "prop",
             "plant", "animal", "clothing", "attraction", "landmark", "world", "faction", "event");
-    /** 契约内的维度词表（由 docs/词条单一维度治理.md 定义）。 */
+    /** 契约内的维度词表（由 docs/数据资料/归档/词条单一维度治理.md 定义）。 */
     private static final Set<String> DIMENSIONS = Set.of(
             "命名", "外观", "性格", "背景", "能力", "习惯", "关系", "标签", "身份", "表字", "别号", "本名");
     private static final Set<String> CORE_DIMENSIONS = Set.of("命名", "外观", "性格", "背景", "能力", "习惯", "关系");

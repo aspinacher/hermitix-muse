@@ -1,4 +1,4 @@
-﻿param(
+param(
     [string]$JavaHome = 'D:\SoftWare\jdk\jdk-25.0.5.1+2',
     [string]$Maven = 'D:\workspace\apache-maven-3.9.9\bin\mvn.cmd'
 )
@@ -40,13 +40,17 @@ function Invoke-Step {
 }
 try {
     Invoke-Step -Name 'java-tests' -FilePath $Maven -ArgumentList @('-B', 'test') -WorkingDirectory (Join-Path $root 'server')
+    Invoke-Step -Name 'rustfmt-check' -FilePath 'cargo' -ArgumentList @('fmt', '--all', '--', '--check') -WorkingDirectory $root
+    Invoke-Step -Name 'desktop-rustfmt-check' -FilePath 'cargo' -ArgumentList @('fmt', '--all', '--', '--check') -WorkingDirectory (Join-Path $root 'apps\desktop')
+    Invoke-Step -Name 'rust-clippy' -FilePath 'cargo' -ArgumentList @('clippy', '--workspace', '--all-targets', '--', '-D', 'warnings') -WorkingDirectory $root
+    Invoke-Step -Name 'desktop-clippy' -FilePath 'cargo' -ArgumentList @('clippy', '--all-targets', '--', '-D', 'warnings') -WorkingDirectory (Join-Path $root 'apps\desktop')
     Invoke-Step -Name 'rust-tests' -FilePath 'cargo' -ArgumentList @('test', '--workspace') -WorkingDirectory $root
     Invoke-Step -Name 'desktop-check' -FilePath 'cargo' -ArgumentList @('check') -WorkingDirectory (Join-Path $root 'apps\desktop')
 Invoke-Step -Name 'desktop-test' -FilePath 'cargo' -ArgumentList @('test', '--bin', 'hermitix-muse-desktop') -WorkingDirectory (Join-Path $root 'apps\desktop')
     Invoke-Step -Name 'java-package' -FilePath $Maven -ArgumentList @('-B', 'package') -WorkingDirectory (Join-Path $root 'server')
     Invoke-Step -Name 'desktop-build' -FilePath 'cargo' -ArgumentList @('build') -WorkingDirectory (Join-Path $root 'apps\desktop')
 Invoke-Step -Name 'security-audit' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'security-audit.ps1')) -WorkingDirectory $root
-    $summary = [ordered]@{ status = 'passed'; steps = $steps } | ConvertTo-Json -Depth 6
+    $summary = [ordered]@{ status = 'passed'; stepCount = $steps.Count; steps = $steps } | ConvertTo-Json -Depth 6
     $summaryPath = Join-Path $root 'artifacts\execution-logs\verify-summary.json'
     $summary | Out-File -LiteralPath $summaryPath -Encoding utf8
     Write-Output $summary

@@ -19,6 +19,8 @@
 
 pub mod prefs;
 pub mod prefs_apply;
+#[cfg(test)]
+mod prefs_apply_tests;
 pub mod tags;
 
 use crate::AppliedPreference;
@@ -154,11 +156,7 @@ pub enum OfflineError {
 /// - 分类顺序 = 传入顺序（镜像服务端 `validateCategories` 保序）；
 /// - 池不足时报 [`OfflineError::PoolTooSmall`]（与服务端 400 文案一致）；
 /// - 无随机源缺省：seed 由调用方给定（CLI `--seed` 缺省时由离线侧显式报错指引，不自行生成）。
-pub fn offline_uniform_select(
-    categories: &[OfflineCategory],
-    seed: i64,
-    count: usize,
-) -> Result<OfflineDraw, OfflineError> {
+pub fn offline_uniform_select(categories: &[OfflineCategory], seed: i64, count: usize) -> Result<OfflineDraw, OfflineError> {
     if count == 0 {
         return Err(OfflineError::InvalidCount);
     }
@@ -170,11 +168,7 @@ pub fn offline_uniform_select(
         let mut pool = category.pool.clone();
         pool.sort_by(|a, b| a.id.cmp(&b.id));
         if pool.len() < count {
-            return Err(OfflineError::PoolTooSmall {
-                label: category.label.clone(),
-                size: pool.len(),
-                count,
-            });
+            return Err(OfflineError::PoolTooSmall { label: category.label.clone(), size: pool.len(), count });
         }
         pools.push((category.id.clone(), pool.clone()));
         // 降序 Fisher-Yates：与服务端 shuffle() 逐字节同流。
@@ -214,9 +208,7 @@ pub fn offline_purpose_categories(
     pool_keys.sort_unstable();
     for category in pool_keys {
         for material in &pools[category] {
-            index
-                .entry(material.id.as_str())
-                .or_insert_with(|| (category, material.clone()));
+            index.entry(material.id.as_str()).or_insert_with(|| (category, material.clone()));
         }
     }
     let mut order: Vec<&str> = Vec::new();
@@ -282,21 +274,14 @@ pub(crate) fn build_groups(selected: &[(String, Vec<Material>)]) -> Vec<OfflineG
     let count = selected.first().map(|(_, items)| items.len()).unwrap_or(0);
     let mut groups = Vec::with_capacity(count);
     for index in 0..count {
-        let items = selected
-            .iter()
-            .map(|(_, items)| items[index].clone())
-            .collect::<Vec<_>>();
+        let items = selected.iter().map(|(_, items)| items[index].clone()).collect::<Vec<_>>();
         groups.push(OfflineGroup { index: index as u32 + 1, items });
     }
     groups
 }
 
 /// 降序 Fisher-Yates 取前 count（池须已按 ID 排序且 `len() >= count`；与服务端 shuffle 同流）。
-pub(crate) fn uniform_take(
-    sorted_pool: &mut Vec<Material>,
-    random: &mut JavaRandom,
-    count: usize,
-) -> Vec<Material> {
+pub(crate) fn uniform_take(sorted_pool: &mut Vec<Material>, random: &mut JavaRandom, count: usize) -> Vec<Material> {
     for index in (1..sorted_pool.len()).rev() {
         let other = random.next_int(index as i32 + 1) as usize;
         sorted_pool.swap(index, other);
@@ -358,23 +343,18 @@ pub struct Sha256 {
 }
 
 const SHA256_K: [u32; 64] = [
-    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be,
+    0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa,
+    0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85,
+    0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3,
+    0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f,
+    0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ];
 
 impl Sha256 {
     pub fn new() -> Self {
         Self {
-            state: [
-                0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
-                0x5be0cd19,
-            ],
+            state: [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19],
             buffer: [0u8; 64],
             buffered: 0,
             length: 0,
@@ -426,30 +406,18 @@ impl Sha256 {
     fn process(&mut self, block: &[u8; 64]) {
         let mut w = [0u32; 64];
         for index in 0..16 {
-            w[index] = u32::from_be_bytes([
-                block[index * 4],
-                block[index * 4 + 1],
-                block[index * 4 + 2],
-                block[index * 4 + 3],
-            ]);
+            w[index] = u32::from_be_bytes([block[index * 4], block[index * 4 + 1], block[index * 4 + 2], block[index * 4 + 3]]);
         }
         for index in 16..64 {
             let s0 = w[index - 15].rotate_right(7) ^ w[index - 15].rotate_right(18) ^ (w[index - 15] >> 3);
             let s1 = w[index - 2].rotate_right(17) ^ w[index - 2].rotate_right(19) ^ (w[index - 2] >> 10);
-            w[index] = w[index - 16]
-                .wrapping_add(s0)
-                .wrapping_add(w[index - 7])
-                .wrapping_add(s1);
+            w[index] = w[index - 16].wrapping_add(s0).wrapping_add(w[index - 7]).wrapping_add(s1);
         }
         let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = self.state;
         for index in 0..64 {
             let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
             let ch = (e & f) ^ ((!e) & g);
-            let temp1 = h
-                .wrapping_add(s1)
-                .wrapping_add(ch)
-                .wrapping_add(SHA256_K[index])
-                .wrapping_add(w[index]);
+            let temp1 = h.wrapping_add(s1).wrapping_add(ch).wrapping_add(SHA256_K[index]).wrapping_add(w[index]);
             let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
             let maj = (a & b) ^ (a & c) ^ (b & c);
             let temp2 = s0.wrapping_add(maj);
@@ -535,10 +503,7 @@ mod tests {
         }
         // 小 bound + 高位种子碰撞（48 位状态语义）。
         let mut random = JavaRandom::new(i64::MIN);
-        assert_eq!(
-            (0..4).map(|_| random.next_int(7)).collect::<Vec<_>>(),
-            vec![5, 2, 4, 2]
-        );
+        assert_eq!((0..4).map(|_| random.next_int(7)).collect::<Vec<_>>(), vec![5, 2, 4, 2]);
         assert_eq!(JavaRandom::new(7).next_int(1), 0, "nextInt(1) 恒 0（2 的幂快速路径）");
     }
 
@@ -576,45 +541,23 @@ mod tests {
         let forward = pool(12);
         let mut reversed = pool(12);
         reversed.reverse();
-        let a = vec![OfflineCategory {
-            id: "character".to_string(),
-            label: "人物".to_string(),
-            pool: forward,
-        }];
-        let b = vec![OfflineCategory {
-            id: "character".to_string(),
-            label: "人物".to_string(),
-            pool: reversed,
-        }];
+        let a = vec![OfflineCategory { id: "character".to_string(), label: "人物".to_string(), pool: forward }];
+        let b = vec![OfflineCategory { id: "character".to_string(), label: "人物".to_string(), pool: reversed }];
         let first = offline_uniform_select(&a, 42, 3).expect("select");
         let second = offline_uniform_select(&b, 42, 3).expect("select");
         assert_eq!(first.groups, second.groups);
         assert_eq!(first.fingerprint, second.fingerprint);
         // 同 seed 复现；异 seed 不同（确定性 + 敏感性）。
-        assert_eq!(
-            first.groups,
-            offline_uniform_select(&a, 42, 3).expect("select").groups
-        );
-        assert_ne!(
-            first.groups,
-            offline_uniform_select(&a, 43, 3).expect("select").groups
-        );
+        assert_eq!(first.groups, offline_uniform_select(&a, 42, 3).expect("select").groups);
+        assert_ne!(first.groups, offline_uniform_select(&a, 43, 3).expect("select").groups);
     }
 
     #[test]
     fn offline_select_shares_random_stream_across_categories() {
         // 共享随机流：两类同时抽 vs 逐类抽的消耗顺序固定为请求顺序。
         let categories = vec![
-            OfflineCategory {
-                id: "character".to_string(),
-                label: "人物".to_string(),
-                pool: pool(10),
-            },
-            OfflineCategory {
-                id: "weapon".to_string(),
-                label: "兵器".to_string(),
-                pool: pool(8),
-            },
+            OfflineCategory { id: "character".to_string(), label: "人物".to_string(), pool: pool(10) },
+            OfflineCategory { id: "weapon".to_string(), label: "兵器".to_string(), pool: pool(8) },
         ];
         let result = offline_uniform_select(&categories, 99, 2).expect("select");
         assert_eq!(result.selected.len(), 2);
@@ -626,144 +569,97 @@ mod tests {
 
     #[test]
     fn offline_select_pool_too_small_mirrors_server_error() {
-        let categories = vec![OfflineCategory {
-            id: "plant".to_string(),
-            label: "植物".to_string(),
-            pool: pool(2),
-        }];
+        let categories = vec![OfflineCategory { id: "plant".to_string(), label: "植物".to_string(), pool: pool(2) }];
         assert_eq!(
             offline_uniform_select(&categories, 1, 3),
-            Err(OfflineError::PoolTooSmall {
-                label: "植物".to_string(),
-                size: 2,
-                count: 3
-            })
+            Err(OfflineError::PoolTooSmall { label: "植物".to_string(), size: 2, count: 3 })
         );
-        assert_eq!(
-            offline_uniform_select(&categories, 1, 0),
-            Err(OfflineError::InvalidCount)
-        );
+        assert_eq!(offline_uniform_select(&categories, 1, 0), Err(OfflineError::InvalidCount));
     }
 
     #[test]
-fn fingerprint_normalizes_updated_at_to_server_semantics() {
-    // 服务端口径（MuseService.catalogFingerprint）：
-    // - null updatedAt 哈希空串（非 0x00 空标记）——曾因此整库指纹漂移（10:28 现网 parity 冒烟失配）；
-    // - LocalDateTime.toString() 零秒省略：T00:00:00→T00、T00:05:00→T00:05（API 恒输出完整 HH:mm:ss）。
-    let with_updated_at = |value: Option<&str>| {
-        let mut materials = pool(3);
-        for material in materials.iter_mut() {
-            material.updated_at = value.map(str::to_string);
-        }
-        materials
-    };
-    let categories = |pool: Vec<Material>| {
-        vec![OfflineCategory {
-            id: "character".to_string(),
-            label: "人物".to_string(),
-            pool,
-        }]
-    };
-    let fingerprint = |value: Option<&str>| {
-        offline_uniform_select(&categories(with_updated_at(value)), 7, 2)
-            .expect("select")
-            .fingerprint
-    };
-    let ids = |value: Option<&str>| {
-        offline_uniform_select(&categories(with_updated_at(value)), 7, 2)
-            .expect("select")
-            .selected
-            .iter()
-            .map(|(_, items)| items.iter().map(|item| item.id.clone()).collect::<Vec<_>>())
-            .collect::<Vec<_>>()
-    };
+    fn fingerprint_normalizes_updated_at_to_server_semantics() {
+        // 服务端口径（MuseService.catalogFingerprint）：
+        // - null updatedAt 哈希空串（非 0x00 空标记）——曾因此整库指纹漂移（10:28 现网 parity 冒烟失配）；
+        // - LocalDateTime.toString() 零秒省略：T00:00:00→T00、T00:05:00→T00:05（API 恒输出完整 HH:mm:ss）。
+        let with_updated_at = |value: Option<&str>| {
+            let mut materials = pool(3);
+            for material in materials.iter_mut() {
+                material.updated_at = value.map(str::to_string);
+            }
+            materials
+        };
+        let categories = |pool: Vec<Material>| vec![OfflineCategory { id: "character".to_string(), label: "人物".to_string(), pool }];
+        let fingerprint =
+            |value: Option<&str>| offline_uniform_select(&categories(with_updated_at(value)), 7, 2).expect("select").fingerprint;
+        let ids = |value: Option<&str>| {
+            offline_uniform_select(&categories(with_updated_at(value)), 7, 2)
+                .expect("select")
+                .selected
+                .iter()
+                .map(|(_, items)| items.iter().map(|item| item.id.clone()).collect::<Vec<_>>())
+                .collect::<Vec<_>>()
+        };
 
-    // null 与空串同指纹（服务端三元等价）。
-    assert_eq!(fingerprint(None), fingerprint(Some("")));
-    // 零秒折叠：完整串与折叠串同指纹；分钟为零折叠到小时。
-    assert_eq!(fingerprint(Some("2026-01-01T00:00:00")), fingerprint(Some("2026-01-01T00")));
-    assert_eq!(fingerprint(Some("2026-01-01T00:05:00")), fingerprint(Some("2026-01-01T00:05")));
-    // 非零秒保持原样，且与零秒串可区分。
-    assert_ne!(fingerprint(Some("2026-01-01T00:00:00")), fingerprint(Some("2026-01-01T00:00:01")));
-    // 选区不受时间戳形态影响。
-    assert_eq!(ids(Some("2026-01-01T00:00:00")), ids(Some("2026-01-01T00")));
-}
+        // null 与空串同指纹（服务端三元等价）。
+        assert_eq!(fingerprint(None), fingerprint(Some("")));
+        // 零秒折叠：完整串与折叠串同指纹；分钟为零折叠到小时。
+        assert_eq!(fingerprint(Some("2026-01-01T00:00:00")), fingerprint(Some("2026-01-01T00")));
+        assert_eq!(fingerprint(Some("2026-01-01T00:05:00")), fingerprint(Some("2026-01-01T00:05")));
+        // 非零秒保持原样，且与零秒串可区分。
+        assert_ne!(fingerprint(Some("2026-01-01T00:00:00")), fingerprint(Some("2026-01-01T00:00:01")));
+        // 选区不受时间戳形态影响。
+        assert_eq!(ids(Some("2026-01-01T00:00:00")), ids(Some("2026-01-01T00")));
+    }
 
-#[test]
-fn server_updated_at_collapses_zero_seconds_like_local_date_time() {
-    assert_eq!(server_updated_at(None), "");
-    assert_eq!(server_updated_at(Some("2026-01-01T00:00:00")), "2026-01-01T00");
-    assert_eq!(server_updated_at(Some("2026-01-01T00:05:00")), "2026-01-01T00:05");
-    assert_eq!(server_updated_at(Some("2026-01-01T00:05:03")), "2026-01-01T00:05:03");
-    assert_eq!(server_updated_at(Some("2026-01-01T13:11:01")), "2026-01-01T13:11:01");
-    // 非标准形态（无 T / 带小数 / 缺秒）原样返回，不做猜测性改写。
-    assert_eq!(server_updated_at(Some("2026-01-01")), "2026-01-01");
-    assert_eq!(server_updated_at(Some("2026-01-01T00:00:00.500")), "2026-01-01T00:00:00.500");
-    assert_eq!(server_updated_at(Some("2026-01-01T00:00")), "2026-01-01T00:00");
-}
+    #[test]
+    fn server_updated_at_collapses_zero_seconds_like_local_date_time() {
+        assert_eq!(server_updated_at(None), "");
+        assert_eq!(server_updated_at(Some("2026-01-01T00:00:00")), "2026-01-01T00");
+        assert_eq!(server_updated_at(Some("2026-01-01T00:05:00")), "2026-01-01T00:05");
+        assert_eq!(server_updated_at(Some("2026-01-01T00:05:03")), "2026-01-01T00:05:03");
+        assert_eq!(server_updated_at(Some("2026-01-01T13:11:01")), "2026-01-01T13:11:01");
+        // 非标准形态（无 T / 带小数 / 缺秒）原样返回，不做猜测性改写。
+        assert_eq!(server_updated_at(Some("2026-01-01")), "2026-01-01");
+        assert_eq!(server_updated_at(Some("2026-01-01T00:00:00.500")), "2026-01-01T00:00:00.500");
+        assert_eq!(server_updated_at(Some("2026-01-01T00:00")), "2026-01-01T00:00");
+    }
 
     fn labels_map() -> HashMap<String, String> {
-        HashMap::from([
-            ("character".to_string(), "人物".to_string()),
-            ("weapon".to_string(), "兵器".to_string()),
-        ])
+        HashMap::from([("character".to_string(), "人物".to_string()), ("weapon".to_string(), "兵器".to_string())])
     }
 
     #[test]
     fn offline_purpose_categories_group_by_first_appearance() {
         // 分类顺序 = 词条序列首现顺序（服务端 purposePool LinkedHashMap 口径；共享随机流按此序消费）。
         let pools: HashMap<String, Vec<Material>> = HashMap::from([
-            (
-                "character".to_string(),
-                pool_with_ids("character", &["m0000", "m0001", "m0004", "m0005"]),
-            ),
+            ("character".to_string(), pool_with_ids("character", &["m0000", "m0001", "m0004", "m0005"])),
             ("weapon".to_string(), pool_with_ids("weapon", &["m0002", "m0003", "m0006"])),
         ]);
-        let terms: Vec<String> =
-            ["m0002", "m0001", "m0003", "m0000"].iter().map(|id| (*id).to_string()).collect();
-        let categories =
-            offline_purpose_categories("冒烟目的", &terms, &pools, &labels_map()).expect("assembly");
+        let terms: Vec<String> = ["m0002", "m0001", "m0003", "m0000"].iter().map(|id| (*id).to_string()).collect();
+        let categories = offline_purpose_categories("冒烟目的", &terms, &pools, &labels_map()).expect("assembly");
         let ids: Vec<&str> = categories.iter().map(|category| category.id.as_str()).collect();
         assert_eq!(ids, vec!["weapon", "character"], "weapon 词条先出现");
-        assert_eq!(
-            categories[0].pool.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(),
-            vec!["m0002", "m0003"]
-        );
-        assert_eq!(
-            categories[1].pool.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(),
-            vec!["m0001", "m0000"]
-        );
+        assert_eq!(categories[0].pool.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(), vec!["m0002", "m0003"]);
+        assert_eq!(categories[1].pool.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(), vec!["m0001", "m0000"]);
         assert_eq!(categories[0].label, "兵器", "label 取自分类标签");
     }
 
     #[test]
     fn offline_purpose_categories_mirrors_server_error_paths() {
-        let pools: HashMap<String, Vec<Material>> =
-            HashMap::from([("character".to_string(), pool(3))]);
+        let pools: HashMap<String, Vec<Material>> = HashMap::from([("character".to_string(), pool(3))]);
         // 未配置词条 / 全过滤（停用或已删）/ 重复词条（仅命中才检重，服务端 liveTerms 去重口径）。
-        let error = offline_purpose_categories("空目的", &[], &pools, &labels_map())
-            .expect_err("no terms must fail");
+        let error = offline_purpose_categories("空目的", &[], &pools, &labels_map()).expect_err("no terms must fail");
         assert_eq!(error, OfflineError::PurposeNoTerms { name: "空目的".to_string() });
-        let error = offline_purpose_categories(
-            "停用目的",
-            &["gone-1".to_string(), "gone-2".to_string()],
-            &pools,
-            &labels_map(),
-        )
-        .expect_err("all disabled must fail");
+        let error = offline_purpose_categories("停用目的", &["gone-1".to_string(), "gone-2".to_string()], &pools, &labels_map())
+            .expect_err("all disabled must fail");
         assert_eq!(error, OfflineError::PurposeAllDisabled { name: "停用目的".to_string() });
-        let error = offline_purpose_categories(
-            "重复目的",
-            &["m0000".to_string(), "m0000".to_string()],
-            &pools,
-            &labels_map(),
-        )
-        .expect_err("duplicate term must fail");
+        let error = offline_purpose_categories("重复目的", &["m0000".to_string(), "m0000".to_string()], &pools, &labels_map())
+            .expect_err("duplicate term must fail");
         assert_eq!(error, OfflineError::PurposeDuplicateTerm { id: "m0000".to_string() });
         // 被过滤的重复 ID 不触发检重（服务端同序：先过滤 DISABLED 再去重）。
         let terms = vec!["gone".to_string(), "gone".to_string(), "m0001".to_string()];
-        let categories =
-            offline_purpose_categories("半停用目的", &terms, &pools, &labels_map()).expect("assembly");
+        let categories = offline_purpose_categories("半停用目的", &terms, &pools, &labels_map()).expect("assembly");
         assert_eq!(categories.len(), 1);
         assert_eq!(categories[0].pool.len(), 1);
     }

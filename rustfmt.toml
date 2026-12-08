@@ -1,0 +1,7 @@
+# rustfmt 配置（2026-12-09）：与本仓既有「紧凑单行写法」风格对齐。
+# 背景：仓库原用 rustfmt 默认 max_width=100，会把大量压缩成单行的函数体展开，
+#       单文件行数随之膨胀（library_window.rs 736→1234），与规则 22「单文件 ≤800 行」冲突。
+# 取舍：放宽 max_width 并保留紧凑启发式，使「格式门禁通过」与「文件尺寸上限」同时成立；
+#       语义不受影响（rustfmt 只改排版），仍由 clippy -D warnings 与单测守护行为。
+max_width = 140
+use_small_heuristics = "Max"

@@ -1,4 +1,4 @@
-﻿//! 布局基础设施：响应式 Paned（窄窗纵堆）+ 离屏截图渲染（开发期验收钩子）。
+//! 布局基础设施：响应式 Paned（窄窗纵堆）+ 离屏截图渲染（开发期验收钩子）。
 //! 2026-12-07 自 ui.rs 拆出（规则 22：单文件 ≤800 行）；ui.rs 经
 //! `use crate::ui_layout::{Responsive, capture_png};` 引用，原位置留指针。
 
@@ -11,7 +11,9 @@ use gtk::prelude::*;
 pub(crate) fn capture_png(window: &gtk::ApplicationWindow, path: &std::path::Path) -> Result<(), String> {
     let width = window.width();
     let height = window.height();
-    if width <= 0 || height <= 0 { return Err("窗口尚未完成布局（allocation 为空）".into()); }
+    if width <= 0 || height <= 0 {
+        return Err("窗口尚未完成布局（allocation 为空）".into());
+    }
     let renderer = gtk::prelude::NativeExt::renderer(window).ok_or("窗口渲染器未就绪（未 realize）")?;
     let content = window.child().ok_or("窗口无内容子组件")?;
     let snapshot = gtk::Snapshot::new();
@@ -30,7 +32,13 @@ pub(crate) fn capture_png(window: &gtk::ApplicationWindow, path: &std::path::Pat
 pub(crate) struct Responsive {
     entries: Rc<RefCell<Vec<PanedRule>>>,
 }
-struct PanedRule { paned: gtk::Paned, min_wide: i32, wide_position: i32, narrow_position: i32, last: gtk::Orientation }
+struct PanedRule {
+    paned: gtk::Paned,
+    min_wide: i32,
+    wide_position: i32,
+    narrow_position: i32,
+    last: gtk::Orientation,
+}
 impl Responsive {
     pub(crate) fn start(window: &gtk::ApplicationWindow) -> Self {
         let this = Responsive { entries: Rc::new(RefCell::new(Vec::new())) };
@@ -38,7 +46,9 @@ impl Responsive {
         let window = window.clone();
         gtk::glib::timeout_add_local(std::time::Duration::from_millis(300), move || {
             let width = window.width();
-            if width > 0 { ticker.apply(width); }
+            if width > 0 {
+                ticker.apply(width);
+            }
             gtk::glib::ControlFlow::Continue
         });
         this
@@ -59,4 +69,3 @@ impl Responsive {
         }
     }
 }
-

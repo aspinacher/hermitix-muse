@@ -1,15 +1,15 @@
-﻿//! 抽卡目的域：侧栏/管理面板渲染（chips·列表·表单）、新建/编辑/停用/删除（两步确认）、
+//! 抽卡目的域：侧栏/管理面板渲染（chips·列表·表单）、新建/编辑/停用/删除（两步确认）、
 //! 目的词条勾选装载与保存。2026-12-07 自 ui.rs 拆出（规则 22：单文件 ≤800 行）。
 //! ui.rs 经 `use crate::ui_purpose::*;`（或按函数）引用；原位置留指针。
 
 use std::rc::Rc;
 
-use gtk::prelude::*;
 use crate::ui::LogLevel;
+use gtk::prelude::*;
 
 use crate::run_bg;
-use crate::ui_shell::{append_log, client, load_purposes};
 use crate::ui::Ui;
+use crate::ui_shell::{append_log, client, load_purposes};
 /// 从目的缓存按当前工程重渲染侧栏目的列表（切换项目/装载后即时联动，不重复请求）。
 pub(crate) fn refresh_purpose_chips(ui: &Rc<Ui>) {
     render_draw_purposes(ui);
@@ -22,13 +22,16 @@ pub(crate) fn sync_active_purpose_to_project(ui: &Rc<Ui>) {
     let Some(active_id) = active else { return };
     let project_id = ui.active_project.borrow().as_ref().map(|(id, _)| id.clone());
     let valid = match project_id.as_deref() {
-        Some(project) => ui.purposes_cache.borrow().iter().any(|purpose| {
-            purpose.id == active_id && purpose.enabled
-                && purpose.project_id.as_deref() == Some(project)
-        }),
+        Some(project) => ui
+            .purposes_cache
+            .borrow()
+            .iter()
+            .any(|purpose| purpose.id == active_id && purpose.enabled && purpose.project_id.as_deref() == Some(project)),
         None => false,
     };
-    if !valid { *ui.active_purpose_id.borrow_mut() = None; }
+    if !valid {
+        *ui.active_purpose_id.borrow_mut() = None;
+    }
 }
 
 // ===== 项目一级页：项目是抽卡目的的唯一归属（Project 1..* Purpose），有独立管理入口，不藏在目的表单里 =====
@@ -37,22 +40,27 @@ pub(crate) fn sync_active_purpose_to_project(ui: &Rc<Ui>) {
 /// 每行 = 目的名 + 编辑 / 停用启用 / 删除（两步确认）；点击名选用并留在抽卡页；
 /// 归档工程冻结管理操作；列表重建即解除删除确认态。
 pub(crate) fn render_purpose_manage_list(ui: &Rc<Ui>) {
-    while let Some(child) = ui.purpose_manage_list.first_child() { ui.purpose_manage_list.remove(&child); }
+    while let Some(child) = ui.purpose_manage_list.first_child() {
+        ui.purpose_manage_list.remove(&child);
+    }
     disarm_purpose_delete(ui);
     let purposes = ui.purposes_cache.borrow().clone();
-    let project_archived = ui.active_project.borrow().as_ref()
+    let project_archived = ui
+        .active_project
+        .borrow()
+        .as_ref()
         .and_then(|(id, _)| ui.projects_cache.borrow().iter().find(|project| &project.id == id).map(|project| project.status.clone()))
         .map(|status| status == "ARCHIVED")
         .unwrap_or(false);
     let active_id = ui.active_project.borrow().as_ref().map(|(id, _)| id.clone());
-    let mut owned: Vec<muse_core::Purpose> = purposes.iter()
-        .filter(|purpose| purpose.project_id.as_deref() == active_id.as_deref())
-        .cloned()
-        .collect();
+    let mut owned: Vec<muse_core::Purpose> =
+        purposes.iter().filter(|purpose| purpose.project_id.as_deref() == active_id.as_deref()).cloned().collect();
     owned.sort_by(|a, b| a.name.cmp(&b.name));
     if owned.is_empty() {
         let hint = gtk::Label::new(Some("当前工程下暂无抽卡目的：点「＋ 新建目的」为它勾选词条集合。"));
-        hint.add_css_class("dim-label"); hint.set_wrap(true); hint.set_max_width_chars(24);
+        hint.add_css_class("dim-label");
+        hint.set_wrap(true);
+        hint.set_max_width_chars(24);
         ui.purpose_manage_list.append(&hint);
         return;
     }
@@ -61,15 +69,21 @@ pub(crate) fn render_purpose_manage_list(ui: &Rc<Ui>) {
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         let chip_label = if disabled { format!("{}（已停用）", purpose.name) } else { purpose.name.clone() };
         let button = gtk::ToggleButton::with_label(&chip_label);
-        button.add_css_class("chip"); button.set_hexpand(true);
+        button.add_css_class("chip");
+        button.set_hexpand(true);
         button.set_tooltip_text(Some(if disabled {
             "停用目的不参与抽卡：点「启用」恢复后可选用"
         } else {
             "点击选用该目的（与分类勾选互斥）"
         }));
-        if disabled { button.set_sensitive(false); }
-        if !disabled && ui.active_purpose_id.borrow().as_deref() == Some(purpose.id.as_str()) { button.set_active(true); }
-        let pid = purpose.id.clone(); let name = purpose.name.clone();
+        if disabled {
+            button.set_sensitive(false);
+        }
+        if !disabled && ui.active_purpose_id.borrow().as_deref() == Some(purpose.id.as_str()) {
+            button.set_active(true);
+        }
+        let pid = purpose.id.clone();
+        let name = purpose.name.clone();
         button.connect_toggled({
             let ui = ui.clone();
             move |toggled| {
@@ -88,28 +102,49 @@ pub(crate) fn render_purpose_manage_list(ui: &Rc<Ui>) {
         let delete_btn = gtk::Button::with_label("删除");
         delete_btn.add_css_class("tool-btn");
         if project_archived {
-            for (widget, tip) in [(&edit_btn, "已归档工程冻结名下目的：请先恢复工程"),
-                                  (&status_btn, "已归档工程冻结名下目的：请先恢复工程"),
-                                  (&delete_btn, "已归档工程冻结名下目的：请先恢复工程")] {
+            for (widget, tip) in [
+                (&edit_btn, "已归档工程冻结名下目的：请先恢复工程"),
+                (&status_btn, "已归档工程冻结名下目的：请先恢复工程"),
+                (&delete_btn, "已归档工程冻结名下目的：请先恢复工程"),
+            ] {
                 widget.set_sensitive(false);
                 widget.set_tooltip_text(Some(tip));
             }
         } else {
             edit_btn.set_tooltip_text(Some("回填该目的的名称与词条勾选态，全量修改（保存后整体替换）"));
-            status_btn.set_tooltip_text(Some(if disabled { "启用后恢复参与抽卡" } else { "停用后退出抽卡选择与偏好挂靠" }));
+            status_btn.set_tooltip_text(Some(if disabled {
+                "启用后恢复参与抽卡"
+            } else {
+                "停用后退出抽卡选择与偏好挂靠"
+            }));
             delete_btn.set_tooltip_text(Some("删除该目的及其词条集合配置：首次点击进入确认态，再次点击执行"));
             let _purpose_id = purpose.id.clone();
-            edit_btn.connect_clicked({ let ui = ui.clone(); let pid = purpose.id.clone(); move |_| {
-                if let Some(target) = ui.purposes_cache.borrow().iter().find(|p| p.id == pid).cloned() {
-                    open_purpose_form_edit(&ui, &target);
+            edit_btn.connect_clicked({
+                let ui = ui.clone();
+                let pid = purpose.id.clone();
+                move |_| {
+                    if let Some(target) = ui.purposes_cache.borrow().iter().find(|p| p.id == pid).cloned() {
+                        open_purpose_form_edit(&ui, &target);
+                    }
                 }
-            }});
+            });
             let enable = !disabled;
-            status_btn.connect_clicked({ let ui = ui.clone(); let sid = purpose.id.clone(); move |_| toggle_purpose_enabled(&ui, sid.clone(), enable) });
+            status_btn.connect_clicked({
+                let ui = ui.clone();
+                let sid = purpose.id.clone();
+                move |_| toggle_purpose_enabled(&ui, sid.clone(), enable)
+            });
             let del_name = purpose.name.clone();
-            delete_btn.connect_clicked({ let ui = ui.clone(); let button = delete_btn.clone(); let did = purpose.id.clone(); move |_| delete_purpose(&ui, did.clone(), del_name.clone(), &button) });
+            delete_btn.connect_clicked({
+                let ui = ui.clone();
+                let button = delete_btn.clone();
+                let did = purpose.id.clone();
+                move |_| delete_purpose(&ui, did.clone(), del_name.clone(), &button)
+            });
         }
-        row.append(&edit_btn); row.append(&status_btn); row.append(&delete_btn);
+        row.append(&edit_btn);
+        row.append(&status_btn);
+        row.append(&delete_btn);
         ui.purpose_manage_list.append(&row);
     }
 }
@@ -118,11 +153,19 @@ pub(crate) fn render_purpose_manage_list(ui: &Rc<Ui>) {
 /// 再次点击执行；切换编辑/停用操作或列表重建自动解除确认态。删除选中目的时同步清空选中态与编辑态。
 pub(crate) fn delete_purpose(ui: &Rc<Ui>, id: String, name: String, button: &gtk::Button) {
     let mut armed = ui.purpose_delete_armed.borrow_mut();
-    if let Some((_, previous)) = armed.as_ref() { previous.set_label("删除"); }
+    if let Some((_, previous)) = armed.as_ref() {
+        previous.set_label("删除");
+    }
     if armed.as_ref().map(|(armed_id, _)| armed_id == &id).unwrap_or(false) {
         *armed = None;
         drop(armed);
-        let client = match client(ui) { Ok(value) => value, Err(error) => { ui.purpose_status.set_text(&error); return; } };
+        let client = match client(ui) {
+            Ok(value) => value,
+            Err(error) => {
+                ui.purpose_status.set_text(&error);
+                return;
+            }
+        };
         let deleted_id = id.clone();
         let armed_button = button.clone();
         ui.purpose_status.set_text(&format!("正在删除目的「{name}」…"));
@@ -157,7 +200,9 @@ pub(crate) fn delete_purpose(ui: &Rc<Ui>, id: String, name: String, button: &gtk
 }
 /// 解除工作区目的删除确认态：复位按钮文案并清空登记（编辑/停用操作与列表重建都会调用）。
 pub(crate) fn disarm_purpose_delete(ui: &Rc<Ui>) {
-    if let Some((_, button)) = ui.purpose_delete_armed.borrow_mut().take() { button.set_label("删除"); }
+    if let Some((_, button)) = ui.purpose_delete_armed.borrow_mut().take() {
+        button.set_label("删除");
+    }
 }
 
 /// 打开新建模式目的表单：清空名称、清编辑态、词条列表不带预选，文案回到新建态。
@@ -197,7 +242,13 @@ pub(crate) fn toggle_purpose_enabled(ui: &Rc<Ui>, id: String, enable: bool) {
         ui.purpose_status.set_text("目的已不存在，请刷新后重试。");
         return;
     };
-    let client = match client(ui) { Ok(value) => value, Err(error) => { ui.purpose_status.set_text(&error); return; } };
+    let client = match client(ui) {
+        Ok(value) => value,
+        Err(error) => {
+            ui.purpose_status.set_text(&error);
+            return;
+        }
+    };
     let input = muse_core::PurposeInput {
         project_id: purpose.project_id.clone().unwrap_or_default(),
         name: purpose.name.clone(),
@@ -228,7 +279,9 @@ pub(crate) fn toggle_purpose_enabled(ui: &Rc<Ui>, id: String, enable: bool) {
 
 /// 重建后恢复此前选中目的（重载不丢抽卡条件）。点选 chip = 设定抽卡目的（与分类勾选互斥）。
 pub(crate) fn render_draw_purposes(ui: &Rc<Ui>) {
-    while let Some(child) = ui.purpose_groups.first_child() { ui.purpose_groups.remove(&child); }
+    while let Some(child) = ui.purpose_groups.first_child() {
+        ui.purpose_groups.remove(&child);
+    }
     ui.scenes.borrow_mut().clear();
     if let Some(active) = ui.active_purpose_id.borrow().clone() {
         // 重建后旧 chip 引用失效：若当前选中目的仍在列表中，稍后由渲染结果恢复。
@@ -239,8 +292,7 @@ pub(crate) fn render_draw_purposes(ui: &Rc<Ui>) {
     ui.purpose_section_title.set_tooltip_text(Some("右上角所选项目下的抽卡目的；点选后按该目的抽卡"));
     let purposes = ui.purposes_cache.borrow().clone();
     let owned: Vec<&muse_core::Purpose> = match &active_project {
-        Some((id, _)) => purposes.iter()
-            .filter(|purpose| purpose.project_id.as_deref() == Some(id.as_str())).collect(),
+        Some((id, _)) => purposes.iter().filter(|purpose| purpose.project_id.as_deref() == Some(id.as_str())).collect(),
         None => Vec::new(),
     };
     let mut sorted = owned;
@@ -252,7 +304,8 @@ pub(crate) fn render_draw_purposes(ui: &Rc<Ui>) {
         } else {
             "尚未选择工程：请到「设置 → 新建工程」创建首个创作工程。"
         }));
-        hint.add_css_class("dim-label"); hint.set_wrap(true);
+        hint.add_css_class("dim-label");
+        hint.set_wrap(true);
         ui.purpose_groups.append(&hint);
     } else {
         for purpose in sorted {
@@ -260,9 +313,9 @@ pub(crate) fn render_draw_purposes(ui: &Rc<Ui>) {
         }
         // 重建后恢复此前选中的目的（重载不丢抽卡条件）。
         if let Some(active) = ui.active_pending_id.borrow().clone() {
-            if let Some(chip) = ui.scenes.borrow().iter()
-                .find(|chip| chip.widget_name() == active)
-                .cloned() { chip.set_active(true); }
+            if let Some(chip) = ui.scenes.borrow().iter().find(|chip| chip.widget_name() == active).cloned() {
+                chip.set_active(true);
+            }
         }
     }
     *ui.active_pending_id.borrow_mut() = None;
@@ -282,10 +335,14 @@ pub(crate) fn purpose_chip(ui: &Rc<Ui>, purpose: &muse_core::Purpose) -> gtk::To
         move |toggled| {
             if toggled.is_active() {
                 for other in ui.scenes.borrow().iter() {
-                    if !std::ptr::eq(other.as_ptr(), toggled.as_ptr()) && other.is_active() { other.set_active(false); }
+                    if !std::ptr::eq(other.as_ptr(), toggled.as_ptr()) && other.is_active() {
+                        other.set_active(false);
+                    }
                 }
                 *ui.active_purpose_id.borrow_mut() = Some(pid.clone());
-                for (_, category_button) in ui.categories.borrow().iter() { category_button.set_active(false); }
+                for (_, category_button) in ui.categories.borrow().iter() {
+                    category_button.set_active(false);
+                }
                 ui.status.set_text(&format!("已选择抽卡目的「{}」：将只从该目的的词条集合抽取。", name));
             } else if ui.active_purpose_id.borrow().as_deref() == Some(pid.as_str()) {
                 *ui.active_purpose_id.borrow_mut() = None;
@@ -301,51 +358,66 @@ pub(crate) fn purpose_chip(ui: &Rc<Ui>, purpose: &muse_core::Purpose) -> gtk::To
 /// preselect：编辑模式回填勾选态（验收③）——目的原有词条中已不在启用池的（停用词条）
 /// 以受控勾选行保留，保证 PUT 全量更新不丢配置（服务端仅校验词条存在性与归属）。
 pub(crate) fn load_purpose_terms(ui: &Rc<Ui>, preselect: Option<Vec<String>>) {
-    while let Some(child) = ui.purpose_terms.first_child() { ui.purpose_terms.remove(&child); }
-    let selected: Vec<String> = ui.categories.borrow().iter()
-        .filter(|(_, button)| button.is_active()).map(|(id, _)| id.clone()).collect();
-    let categories: Vec<String> = if selected.is_empty() {
-        ui.catalog.borrow().iter().take(1).map(|c| c.id.clone()).collect()
-    } else { selected };
-    if categories.is_empty() { ui.purpose_status.set_text("请先连接服务加载分类。"); return; }
-    let client = match client(ui) { Ok(value) => value, Err(error) => { ui.purpose_status.set_text(&error); return; } };
+    while let Some(child) = ui.purpose_terms.first_child() {
+        ui.purpose_terms.remove(&child);
+    }
+    let selected: Vec<String> = ui.categories.borrow().iter().filter(|(_, button)| button.is_active()).map(|(id, _)| id.clone()).collect();
+    let categories: Vec<String> =
+        if selected.is_empty() { ui.catalog.borrow().iter().take(1).map(|c| c.id.clone()).collect() } else { selected };
+    if categories.is_empty() {
+        ui.purpose_status.set_text("请先连接服务加载分类。");
+        return;
+    }
+    let client = match client(ui) {
+        Ok(value) => value,
+        Err(error) => {
+            ui.purpose_status.set_text(&error);
+            return;
+        }
+    };
     let max_size = ui.limits.borrow().page_size_max.max(1);
-    run_bg(move || {
-        let mut rows = Vec::new();
-        for category in categories {
-            // 仅列启用词条（V12）：停用词条不应再被新目的引用；size 取服务端每页上限，一页覆盖整个分类。
-            if let Ok(page) = client.materials_page(Some(&category), None, Some("ENABLED"), "recent", 1, max_size) {
-                for item in page.items { rows.push((item.id, format!("{} · {}", category, item.name))); }
-            }
-        }
-        rows
-    }, {
-        let ui = ui.clone();
-        move |rows: Vec<(String, String)>| {
-            // 原有词条中不在启用池的部分（如已被停用）：单独成行并保持勾选，保存时随全量更新保留。
-            let missing: Vec<String> = match &preselect {
-                Some(ids) => ids.iter().filter(|id| !rows.iter().any(|(row_id, _)| row_id == *id)).cloned().collect(),
-                None => Vec::new(),
-            };
-            let total = rows.len() + missing.len();
-            for (id, label) in rows {
-                let check = gtk::CheckButton::with_label(&label);
-                check.set_widget_name(&id);
-                if preselect.as_ref().map(|ids| ids.iter().any(|pid| pid == &id)).unwrap_or(false) {
-                    check.set_active(true);
+    run_bg(
+        move || {
+            let mut rows = Vec::new();
+            for category in categories {
+                // 仅列启用词条（V12）：停用词条不应再被新目的引用；size 取服务端每页上限，一页覆盖整个分类。
+                if let Ok(page) = client.materials_page(Some(&category), None, Some("ENABLED"), "recent", 1, max_size) {
+                    for item in page.items {
+                        rows.push((item.id, format!("{} · {}", category, item.name)));
+                    }
                 }
-                ui.purpose_terms.append(&check);
             }
-            for id in &missing {
-                let check = gtk::CheckButton::with_label(&format!("（已停用词条）{id}"));
-                check.set_widget_name(id);
-                check.set_active(true);
-                ui.purpose_terms.append(&check);
+            rows
+        },
+        {
+            let ui = ui.clone();
+            move |rows: Vec<(String, String)>| {
+                // 原有词条中不在启用池的部分（如已被停用）：单独成行并保持勾选，保存时随全量更新保留。
+                let missing: Vec<String> = match &preselect {
+                    Some(ids) => ids.iter().filter(|id| !rows.iter().any(|(row_id, _)| row_id == *id)).cloned().collect(),
+                    None => Vec::new(),
+                };
+                let total = rows.len() + missing.len();
+                for (id, label) in rows {
+                    let check = gtk::CheckButton::with_label(&label);
+                    check.set_widget_name(&id);
+                    if preselect.as_ref().map(|ids| ids.iter().any(|pid| pid == &id)).unwrap_or(false) {
+                        check.set_active(true);
+                    }
+                    ui.purpose_terms.append(&check);
+                }
+                for id in &missing {
+                    let check = gtk::CheckButton::with_label(&format!("（已停用词条）{id}"));
+                    check.set_widget_name(id);
+                    check.set_active(true);
+                    ui.purpose_terms.append(&check);
+                }
+                let carry_note =
+                    if missing.is_empty() { String::new() } else { format!("；另保留 {} 个已停用词条引用", missing.len()) };
+                ui.purpose_status.set_text(&format!("勾选至少一个词条后保存；共 {total} 个候选项{carry_note}。"));
             }
-            let carry_note = if missing.is_empty() { String::new() } else { format!("；另保留 {} 个已停用词条引用", missing.len()) };
-            ui.purpose_status.set_text(&format!("勾选至少一个词条后保存；共 {total} 个候选项{carry_note}。"));
-        }
-    });
+        },
+    );
 }
 
 /// 保存目的（P1 验收③：新建/编辑共用一件表单）：编辑模式（purpose_editing = Some(id)）走
@@ -353,7 +425,10 @@ pub(crate) fn load_purpose_terms(ui: &Rc<Ui>, preselect: Option<Vec<String>>) {
 /// 新建模式归属当前工程（创作工程）。收集勾选词条（顺序稳定、CheckButton 天然去重），校验后调用服务端。
 pub(crate) fn save_purpose(ui: &Rc<Ui>) {
     let name = ui.purpose_name.text().trim().to_string();
-    if name.is_empty() { ui.purpose_status.set_text("目的名称不能为空。"); return; }
+    if name.is_empty() {
+        ui.purpose_status.set_text("目的名称不能为空。");
+        return;
+    }
     let project_id = ui.active_project.borrow().clone().map(|(id, _)| id).unwrap_or_default();
     if project_id.is_empty() {
         ui.purpose_status.set_text("请先在「设置」页新建创作工程，再定义抽卡目的。");
@@ -363,12 +438,23 @@ pub(crate) fn save_purpose(ui: &Rc<Ui>) {
     let mut child = ui.purpose_terms.first_child();
     while let Some(widget) = child {
         if let Ok(check) = widget.clone().downcast::<gtk::CheckButton>() {
-            if check.is_active() { ids.push(check.widget_name().to_string()); }
+            if check.is_active() {
+                ids.push(check.widget_name().to_string());
+            }
         }
         child = widget.next_sibling();
     }
-    if ids.is_empty() { ui.purpose_status.set_text("请至少勾选一个词条。"); return; }
-    let client = match client(ui) { Ok(value) => value, Err(error) => { ui.purpose_status.set_text(&error); return; } };
+    if ids.is_empty() {
+        ui.purpose_status.set_text("请至少勾选一个词条。");
+        return;
+    }
+    let client = match client(ui) {
+        Ok(value) => value,
+        Err(error) => {
+            ui.purpose_status.set_text(&error);
+            return;
+        }
+    };
     if let Some(edit_id) = ui.purpose_editing.borrow().clone() {
         // 编辑模式：PUT 全量更新；目标失效（已被删除）时复位表单为新建模式，不静默改建。
         let Some(existing) = ui.purposes_cache.borrow().iter().find(|purpose| purpose.id == edit_id).cloned() else {
@@ -431,14 +517,16 @@ pub(crate) fn build_purpose_card() -> PurposeCard {
     purpose_section.add_css_class("purpose-subpanel");
     let purpose_section_head = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     let purpose_section_title = gtk::Label::new(Some("抽卡目的"));
-    purpose_section_title.add_css_class("config-label"); purpose_section_title.set_halign(gtk::Align::Start);
+    purpose_section_title.add_css_class("config-label");
+    purpose_section_title.set_halign(gtk::Align::Start);
     purpose_section_title.set_hexpand(true);
     purpose_section_head.append(&purpose_section_title);
     purpose_manage_toggle.add_css_class("tool-btn");
     purpose_manage_toggle.set_tooltip_text(Some("管理当前工程下的抽卡目的：新建、编辑、停用、删除"));
     purpose_section_head.append(&purpose_manage_toggle);
     let purpose_groups = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    purpose_section.append(&purpose_section_head); purpose_section.append(&purpose_groups);
+    purpose_section.append(&purpose_section_head);
+    purpose_section.append(&purpose_groups);
     purpose_manage_revealer.set_transition_type(gtk::RevealerTransitionType::SlideDown);
     purpose_manage_revealer.set_reveal_child(false);
     let manage_body = gtk::Box::new(gtk::Orientation::Vertical, 6);
@@ -465,14 +553,29 @@ pub(crate) fn build_purpose_card() -> PurposeCard {
     purpose_save_btn.add_css_class("btn-primary");
     purpose_form.append(&purpose_save_btn);
     purpose_status.set_text("勾选至少一个词条后保存；重复勾选不会生效。");
-    purpose_status.set_wrap(true); purpose_status.set_max_width_chars(24); purpose_status.set_halign(gtk::Align::Start);
+    purpose_status.set_wrap(true);
+    purpose_status.set_max_width_chars(24);
+    purpose_status.set_halign(gtk::Align::Start);
     purpose_form.append(&purpose_status);
     purpose_revealer.set_child(Some(&purpose_form));
     manage_body.append(&purpose_revealer);
     purpose_manage_revealer.set_child(Some(&manage_body));
     purpose_section.append(&purpose_manage_revealer);
 
-    PurposeCard { purpose_section_title, purpose_groups, purpose_revealer, purpose_name, purpose_terms, purpose_status, purpose_manage_toggle, purpose_manage_revealer, purpose_manage_list, purpose_save_btn, manage_new, purpose_section }
+    PurposeCard {
+        purpose_section_title,
+        purpose_groups,
+        purpose_revealer,
+        purpose_name,
+        purpose_terms,
+        purpose_status,
+        purpose_manage_toggle,
+        purpose_manage_revealer,
+        purpose_manage_list,
+        purpose_save_btn,
+        manage_new,
+        purpose_section,
+    }
 }
 
 /// 抽卡目的卡（分组卡 A）：目的 chips 区 + 管理目的折叠面板（列表/编辑/停用/删除/新建）。

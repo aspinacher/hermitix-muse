@@ -3,20 +3,20 @@
 mod cache;
 mod cli;
 mod commands;
-mod draw_offline;
-mod run_admin;
-mod output_offline;
 mod config;
+mod draw_offline;
 mod output;
+mod output_offline;
+mod run_admin;
 #[cfg(test)]
 mod tests;
 
+use clap::CommandFactory;
 use clap::Parser;
 use cli::Cli;
+use cli::Command;
 use config::MuseConfig;
 use std::process::ExitCode;
-use clap::CommandFactory;
-use cli::Command;
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
@@ -28,10 +28,7 @@ fn main() -> ExitCode {
         clap_complete::generate(shell, &mut cmd, bin_name, &mut std::io::stdout());
         return ExitCode::SUCCESS;
     }
-    let config_path = cli
-        .config
-        .clone()
-        .unwrap_or_else(config::default_config_path);
+    let config_path = cli.config.clone().unwrap_or_else(config::default_config_path);
     let config = match MuseConfig::load(&config_path) {
         Ok(config) => config,
         Err(error) => {
@@ -43,15 +40,15 @@ fn main() -> ExitCode {
         Ok(code) => ExitCode::from(code as u8),
         Err(error) => {
             // stderr 单行摘要：错误码/退出码/traceId，供脚本分支判断（设计文档 §3.2）
-            let mut line = format!(
-                "错误[{}] {}",
-                error.code.map(|value| value.to_string()).unwrap_or_else(|| "-".into()),
-                error.message
-            );
+            let mut line = format!("错误[{}] {}", error.code.map(|value| value.to_string()).unwrap_or_else(|| "-".into()), error.message);
             if let Some(trace_id) = &error.trace_id {
                 line.push_str(&format!(" traceId={trace_id}"));
             }
             line.push_str(&format!("（退出码 {}）", error.exit_code));
+            // 下一步建议（结构化字段）：每次失败都给出可执行动作，不让用户只看到「失败了」。
+            if let Some(suggestion) = &error.suggestion {
+                line.push_str(&format!(" 建议：{suggestion}"));
+            }
             eprintln!("{line}");
             ExitCode::from(error.exit_code as u8)
         }

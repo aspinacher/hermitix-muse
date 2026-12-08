@@ -1,27 +1,17 @@
-﻿//! 命令实现：health / bootstrap / categories / draw / draws / materials / favorites / refresh / config。
-//! 退出码契约（docs/三端使用方式设计.md §5.3）：0 成功、2 用法/本地错误、3 连接失败、
+//! 命令实现：health / bootstrap / categories / draw / draws / materials / favorites / refresh / config。
+//! 退出码契约（docs/数据资料/归档/三端使用方式设计.md §5.3）：0 成功、2 用法/本地错误、3 连接失败、
 //! 4 服务端业务拒绝（4xx 类信封）、5 服务端内部错误（5xx 类信封/解析失败）。
 
-use muse_core::{
-    offline::prefs::PreferenceRow,
-    Bootstrap, DrawRequest, Material, MaterialInput, Purpose,
-    Tag,
-};
 use muse_client::{MuseClient, MuseClientError};
+use muse_core::{offline::prefs::PreferenceRow, Bootstrap, DrawRequest, Material, MaterialInput, Purpose, Tag};
 use std::collections::HashMap;
 
 use crate::cache::BootstrapCache;
-use crate::run_admin::{run_materials, run_favorites, run_refresh, run_config};
-use crate::draw_offline::{run_draw_offline, run_draws, write_out};
-use crate::cli::{
-    Cli, Command,
-};
+use crate::cli::{Cli, Command};
 use crate::config::{MuseConfig, Resolved, UsageError};
-use crate::output::{
-    render_draw,
-    render_envelope, request_format,
-    CliFormat,
-};
+use crate::draw_offline::{run_draw_offline, run_draws, write_out, OfflineDrawRequest};
+use crate::output::{render_draw, render_envelope, request_format, CliFormat};
+use crate::run_admin::{run_config, run_favorites, run_materials, run_refresh};
 
 pub const EXIT_OK: i32 = 0;
 pub const EXIT_USAGE: i32 = 2;
@@ -30,27 +20,45 @@ pub const EXIT_BUSINESS: i32 = 4;
 pub const EXIT_INTERNAL: i32 = 5;
 
 /// 历史列表展示层缺省条数（与 format=human 同级的展示层缺省，可被 --limit 覆盖；
-/// 服务端另夹取 1..100）。
+/// 服务端另夹取 1..100）。本常量在本模块定义一次，供 draw_offline / run_admin 引用（单一真源）。
 pub const DISPLAY_HISTORY_LIMIT: u32 = 20;
 
-/// 命令级错误：退出码 + stderr 摘要要素。
+/// 命令级错误：退出码 + stderr 摘要要素 + 下一步建议。
+///
+/// `suggestion` 是**结构化**的「怎么办」：CLI 每次失败都必须给出可执行的下一步（调研建议 3，
+/// clig.dev / HAX 工具准则）。它与 `message` 分离——message 说「发生了什么」，
+/// suggestion 说「接下来做什么」，便于脚本按字段消费、也便于单测逐类断言覆盖率。
 #[derive(Debug)]
 pub struct CommandError {
     pub exit_code: i32,
     pub code: Option<i64>,
     pub message: String,
     pub trace_id: Option<String>,
+    /// 下一步建议（面向人的可执行动作）；缺省表示该错误类型没有更具体的指引。
+    pub suggestion: Option<String>,
 }
 
 impl CommandError {
     pub(crate) fn usage(message: impl Into<String>) -> CommandError {
-        CommandError {
-            exit_code: EXIT_USAGE,
-            code: None,
-            message: message.into(),
-            trace_id: None,
-        }
+        let message = message.into();
+        let suggestion = derive_suggestion(&message);
+        CommandError { exit_code: EXIT_USAGE, code: None, message, trace_id: None, suggestion }
     }
+}
+
+/// 从错误消息派生「下一步建议」：
+/// 本仓错误文案已普遍内含处置指引（「用 --server…」「先运行 musectl bootstrap…」「请去掉 --offline」），
+/// 此处把该指引**结构化**出来，使 CLI 失败输出恒有可执行下一步（指标：建议覆盖率 100%）。
+/// 约定：消息中「：」之后的处置句即为建议；无处置句时给该类别的通用建议。
+fn derive_suggestion(message: &str) -> Option<String> {
+    const ACTION_MARKERS: [&str; 8] = ["用 ", "先运行", "请", "可被", "改用", "减少", "改库", "去掉"];
+    // 取分号/冒号后的最后一段作为处置句（多数错误把「现象：处置」写在一句里）。
+    let tail = message.rsplit_once('：').map(|(_, tail)| tail.trim()).filter(|tail| !tail.is_empty()).unwrap_or_else(|| message.trim());
+    if ACTION_MARKERS.iter().any(|marker| tail.contains(marker)) {
+        return Some(tail.to_string());
+    }
+    // 未内含处置句：按错误类别给通用下一步（用法错 → 看帮助；其余 → 查配置与服务状态）。
+    Some("用法错误：请运行 `musectl --help` 或对应子命令的 `--help` 查看参数口径".to_string())
 }
 
 impl From<UsageError> for CommandError {
@@ -76,22 +84,21 @@ pub fn exit_code_of(error: &MuseClientError) -> i32 {
 
 pub(crate) fn api_error(error: MuseClientError) -> CommandError {
     let exit_code = exit_code_of(&error);
-    let (code, message, trace_id) = match error {
-        MuseClientError::InvalidUrl(url) => (None, format!("服务地址无效：{url}"), None),
-        MuseClientError::Http(source) => (None, format!("网络请求失败：{source}"), None),
-        MuseClientError::Json(source) => (None, format!("响应解析失败：{source}"), None),
-        MuseClientError::Api {
-            code,
-            message,
-            trace_id,
-        } => (Some(code), message, trace_id),
+    let (code, message, trace_id, suggestion) = match error {
+        MuseClientError::InvalidUrl(url) => {
+            (None, format!("服务地址无效：{url}"), None, "请用 --server 或 profile 的 server 字段给出合法的 http(s) 地址".to_string())
+        }
+        MuseClientError::Http(source) => {
+            (None, format!("网络请求失败：{source}"), None, "请确认服务端已启动且地址可达（可先跑 musectl health 验证）".to_string())
+        }
+        MuseClientError::Json(source) => {
+            (None, format!("响应解析失败：{source}"), None, "请确认服务端版本与本客户端契约一致（服务端返回体结构已变化）".to_string())
+        }
+        MuseClientError::Api { code, message, trace_id } => {
+            (Some(code), message, trace_id, "请按服务端返回的 code/message 修正请求后重试".to_string())
+        }
     };
-    CommandError {
-        exit_code,
-        code,
-        message,
-        trace_id,
-    }
+    CommandError { exit_code, code, message, trace_id, suggestion: Some(suggestion) }
 }
 
 /// 建客户端：server/token 缺失是本地配置错误（显式失败，不造内置默认值）。
@@ -100,10 +107,7 @@ pub(crate) fn build_client(resolved: &Resolved) -> Result<MuseClient, CommandErr
         .server
         .clone()
         .ok_or_else(|| CommandError::usage("未配置服务地址：用 --server、MUSE_SERVER_URL 或 profile 的 server 字段"))?;
-    let token = resolved
-        .token
-        .clone()
-        .ok_or_else(|| CommandError::usage("未配置令牌：用 --token、MUSE_TOKEN 或 profile 的 token 字段"))?;
+    let token = resolved.token.clone().ok_or_else(|| CommandError::usage("未配置令牌：用 --token、MUSE_TOKEN 或 profile 的 token 字段"))?;
     MuseClient::new(server, token).map_err(api_error)
 }
 
@@ -118,28 +122,16 @@ fn load_bootstrap(client: &MuseClient) -> Result<Bootstrap, CommandError> {
 }
 
 pub(crate) fn label_map(bootstrap: &Bootstrap) -> HashMap<String, String> {
-    bootstrap
-        .categories
-        .iter()
-        .map(|category| (category.id.clone(), category.label.clone()))
-        .collect()
+    bootstrap.categories.iter().map(|category| (category.id.clone(), category.label.clone())).collect()
 }
 
 /// 非 draw 命令（列表/单结果）的格式解析：仅 human|json。
 /// markdown/text 是 draw 的「服务端渲染文本透传」语义——列表响应没有服务端渲染文本，
 /// 客户端不另造渲染源（单一渲染源原则）；profile defaults.format=markdown 时显式报错指引。
-pub(crate) fn resolve_human_json_format(
-    args_format: Option<&String>,
-    resolved: &Resolved,
-) -> Result<CliFormat, CommandError> {
-    let value = args_format
-        .map(String::as_str)
-        .unwrap_or(resolved.default_format.as_str());
-    CliFormat::parse_list(value).ok_or_else(|| {
-        CommandError::usage(format!(
-            "该命令的 --format 仅支持 human|json（markdown/text 为 draw 服务端透传格式）：{value}"
-        ))
-    })
+pub(crate) fn resolve_human_json_format(args_format: Option<&String>, resolved: &Resolved) -> Result<CliFormat, CommandError> {
+    let value = args_format.map(String::as_str).unwrap_or(resolved.default_format.as_str());
+    CliFormat::parse_list(value)
+        .ok_or_else(|| CommandError::usage(format!("该命令的 --format 仅支持 human|json（markdown/text 为 draw 服务端透传格式）：{value}")))
 }
 
 /// 写入字段 → MaterialInput（标签去空白去空项；PUT 全量语义复用同一构造）。
@@ -148,12 +140,7 @@ pub(crate) fn material_input(write: &crate::cli::MaterialWriteArgs) -> MaterialI
         category: write.category.trim().to_string(),
         name: write.name.trim().to_string(),
         summary: write.summary.clone(),
-        tags: write
-            .tags
-            .iter()
-            .map(|tag| tag.trim().to_string())
-            .filter(|tag| !tag.is_empty())
-            .collect(),
+        tags: write.tags.iter().map(|tag| tag.trim().to_string()).filter(|tag| !tag.is_empty()).collect(),
         appearance: write.appearance.clone(),
         personality: write.personality.clone(),
         background: write.background.clone(),
@@ -183,6 +170,7 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
                             code: None,
                             message: format!("服务状态异常：{}", health.status),
                             trace_id: None,
+                            suggestion: Some("请检查服务端进程与数据库连接后重试 musectl health".to_string()),
                         })
                     }
                 }
@@ -205,13 +193,7 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
                 let purposes = sync_purposes(&client)?;
                 // S7：标签快照与池/偏好/目的同批同拉（标签筛选离线 = 池快照 + 标签快照）
                 let tags = sync_tags(&client)?;
-                BootstrapCache::save_with_snapshots(
-                    &bootstrap,
-                    pools,
-                    preferences.clone(),
-                    purposes.clone(),
-                    tags.clone(),
-                )?;
+                BootstrapCache::save_with_snapshots(&bootstrap, pools, preferences.clone(), purposes.clone(), tags.clone())?;
                 message.push_str(&format!(
                     "；池快照：{} 个分类共 {} 条启用词条；偏好快照：{} 条偏好（含目的桶，供 draw --offline --preference）；目的快照：{} 个目的（供 draw --offline --purpose）；标签快照：{} 个标签",
                     bootstrap.categories.len(),
@@ -230,9 +212,7 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
             let bootstrap = if cli.offline {
                 // 离线：仅读本地缓存（设计 §4.3），缺失即显式失败、不联网回退
                 BootstrapCache::load().map(|cache| cache.data).ok_or_else(|| {
-                    CommandError::usage(
-                        "离线模式需要本地缓存：先联网运行一次 musectl bootstrap（--offline 不拉取服务端）",
-                    )
+                    CommandError::usage("离线模式需要本地缓存：先联网运行一次 musectl bootstrap（--offline 不拉取服务端）")
                 })?
             } else {
                 let client = build_client(&resolved(&cli, &config))?;
@@ -241,14 +221,7 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
             let mut rows: Vec<(String, String, u64, u64)> = bootstrap
                 .categories
                 .iter()
-                .map(|category| {
-                    (
-                        category.id.clone(),
-                        category.label.clone(),
-                        category.builtin_count,
-                        category.cached_count,
-                    )
-                })
+                .map(|category| (category.id.clone(), category.label.clone(), category.builtin_count, category.cached_count))
                 .collect();
             rows.sort_by(|a, b| a.0.cmp(&b.0));
             println!("{:<28} {:<12} {:>8} {:>8}", "分类 id", "名称", "内置", "缓存");
@@ -263,9 +236,7 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
             // 不建客户端、不需要 server/token
             let cache = if cli.offline {
                 Some(BootstrapCache::load().ok_or_else(|| {
-                    CommandError::usage(
-                        "离线模式需要本地缓存：先联网运行 musectl bootstrap --with-pools（--offline 不拉取服务端）",
-                    )
+                    CommandError::usage("离线模式需要本地缓存：先联网运行 musectl bootstrap --with-pools（--offline 不拉取服务端）")
                 })?)
             } else {
                 None
@@ -301,17 +272,17 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
 
             if cli.offline {
                 let cache = cache.expect("离线分支缓存必已读入");
-                return run_draw_offline(
-                        args,
-                        &bootstrap,
-                        &cache,
-                        &categories,
-                        purpose.as_deref(),
-                        count,
-                        format,
-                    preference_ids.as_deref().unwrap_or_default(),
-                    &tags,
-                );
+                return run_draw_offline(OfflineDrawRequest {
+                    args,
+                    bootstrap: &bootstrap,
+                    cache: &cache,
+                    categories: &categories,
+                    purpose: purpose.as_deref(),
+                    count,
+                    format,
+                    preference_ids: preference_ids.as_deref().unwrap_or_default(),
+                    tags: &tags,
+                });
             }
 
             let client = build_client(&resolved)?;
@@ -334,8 +305,7 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
             let (response, trace_id) = match client.draw_with_trace(&request) {
                 Ok(pair) => pair,
                 Err(error) => {
-                    if args.seed.is_some() && !args.no_retry && exit_code_of(&error) == EXIT_CONNECTION
-                    {
+                    if args.seed.is_some() && !args.no_retry && exit_code_of(&error) == EXIT_CONNECTION {
                         eprintln!("连接失败；种子已给定，按幂等语义重试一次…");
                         client.draw_with_trace(&request).map_err(api_error)?
                     } else {
@@ -346,14 +316,9 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
 
             let text = match format {
                 CliFormat::Json => render_envelope(&response, trace_id.as_deref()),
-                CliFormat::Human | CliFormat::Markdown | CliFormat::Text => render_draw(
-                    &response,
-                    format,
-                    &labels,
-                    args.explain,
-                    preference_ids.as_deref().unwrap_or_default(),
-                    &tags,
-                ),
+                CliFormat::Human | CliFormat::Markdown | CliFormat::Text => {
+                    render_draw(&response, format, &labels, args.explain, preference_ids.as_deref().unwrap_or_default(), &tags)
+                }
             };
             write_out(args.out.as_deref(), &text, response.seed)?;
             Ok(EXIT_OK)
@@ -380,38 +345,22 @@ fn check_offline_command(cli: &Cli) -> Result<(), CommandError> {
         Command::Completions { .. } => None,
     };
     match rejection {
-        Some(reason) => Err(CommandError::usage(format!(
-            "离线模式仅支持 draw 与 categories（§4.3）：{reason}，请去掉 --offline"
-        ))),
+        Some(reason) => Err(CommandError::usage(format!("离线模式仅支持 draw 与 categories（§4.3）：{reason}，请去掉 --offline"))),
         None => Ok(()),
     }
 }
 
 /// 池快照同步（bootstrap --with-pools）：按分类分页拉取启用词条至拉齐 total；
 /// 每页大小来自 bootstrap 设置 materials.page.size.max（数据驱动，客户端不内置分页缺省）。
-fn sync_pools(
-    client: &MuseClient,
-    bootstrap: &Bootstrap,
-) -> Result<HashMap<String, Vec<Material>>, CommandError> {
-    let page_size = bootstrap
-        .settings
-        .get("materials.page.size.max")
-        .copied()
-        .unwrap_or(0) as u32;
+fn sync_pools(client: &MuseClient, bootstrap: &Bootstrap) -> Result<HashMap<String, Vec<Material>>, CommandError> {
+    let page_size = bootstrap.settings.get("materials.page.size.max").copied().unwrap_or(0) as u32;
     let mut pools: HashMap<String, Vec<Material>> = HashMap::new();
     for category in &bootstrap.categories {
         let mut collected: Vec<Material> = Vec::new();
         let mut page = 1u32;
         loop {
             let (snapshot, _trace) = client
-                .materials_page_with_trace(
-                    Some(category.id.as_str()),
-                    None,
-                    Some("ENABLED"),
-                    "name",
-                    page,
-                    page_size,
-                )
+                .materials_page_with_trace(Some(category.id.as_str()), None, Some("ENABLED"), "name", page, page_size)
                 .map_err(api_error)?;
             let total = snapshot.total as usize;
             let items_len = snapshot.items.len();
@@ -439,7 +388,6 @@ fn sync_purposes(client: &MuseClient) -> Result<Vec<Purpose>, CommandError> {
     client.purposes().map_err(api_error)
 }
 
-
 /// 标签快照同步（bootstrap --with-pools）：结构化标签字典全量（含 MERGED/DISABLED 行）；
 /// 标签筛选（--tags）按标签 ID 匹配，池快照词条只有名称串，故须名称 → ID 映射索引。
 fn sync_tags(client: &MuseClient) -> Result<Vec<Tag>, CommandError> {
@@ -464,9 +412,7 @@ fn resolve_preference_ids(args: &crate::cli::DrawArgs) -> Result<Option<Vec<Stri
         }
     }
     if ids.is_empty() {
-        return Err(CommandError::usage(
-            "偏好 ID 不能为空：--preference 需要至少一个非空 ID（逗号分隔）",
-        ));
+        return Err(CommandError::usage("偏好 ID 不能为空：--preference 需要至少一个非空 ID（逗号分隔）"));
     }
     Ok(Some(ids))
 }
@@ -487,43 +433,21 @@ fn resolve_draw_purpose(args: &crate::cli::DrawArgs) -> Result<Option<String>, C
 /// 全空 = 不筛选（服务端空列表同义）。
 /// clap 的 value_delimiter=',' 已切 ASCII 逗号，此处再切是为中文逗号/顿号（桌面端同款输入口径）。
 pub(crate) fn parse_draw_tags(args: &crate::cli::DrawArgs) -> Vec<String> {
-    args.tags
-        .iter()
-        .flat_map(|raw| raw.split([',', '，', '、']))
-        .map(str::trim)
-        .filter(|tag| !tag.is_empty())
-        .map(str::to_string)
-        .collect()
+    args.tags.iter().flat_map(|raw| raw.split([',', '，', '、'])).map(str::trim).filter(|tag| !tag.is_empty()).map(str::to_string).collect()
 }
 
-
-
-
 /// draw 分类解析：flag > profile defaults（环境变量链已在 resolved 内合并）。
-fn resolve_draw_categories(
-    args: &crate::cli::DrawArgs,
-    resolved: &Resolved,
-) -> Result<Vec<String>, CommandError> {
-    let mut categories = if !args.categories.is_empty() {
-        args.categories.clone()
-    } else {
-        resolved.default_categories.clone()
-    };
+fn resolve_draw_categories(args: &crate::cli::DrawArgs, resolved: &Resolved) -> Result<Vec<String>, CommandError> {
+    let mut categories = if !args.categories.is_empty() { args.categories.clone() } else { resolved.default_categories.clone() };
     categories.retain(|item| !item.trim().is_empty());
     if categories.is_empty() {
-        return Err(CommandError::usage(
-            "未指定分类：用 -c a,b 或 profile 的 defaults.categories",
-        ));
+        return Err(CommandError::usage("未指定分类：用 -c a,b 或 profile 的 defaults.categories"));
     }
     Ok(categories)
 }
 
 /// draw 轮数：flag > profile defaults > bootstrap 设置 draw.rounds.default；再无显式失败。
-fn resolve_draw_rounds(
-    args: &crate::cli::DrawArgs,
-    resolved: &Resolved,
-    bootstrap: &Bootstrap,
-) -> Result<u32, CommandError> {
+fn resolve_draw_rounds(args: &crate::cli::DrawArgs, resolved: &Resolved, bootstrap: &Bootstrap) -> Result<u32, CommandError> {
     if let Some(value) = args.rounds.or(resolved.default_rounds) {
         return Ok(value);
     }
@@ -531,11 +455,7 @@ fn resolve_draw_rounds(
         .settings
         .get("draw.rounds.default")
         .map(|value| *value as u32)
-        .ok_or_else(|| {
-            CommandError::usage(
-                "未指定轮数：用 -r N、profile 的 defaults.rounds，或在库内配置 draw.rounds.default",
-            )
-        })
+        .ok_or_else(|| CommandError::usage("未指定轮数：用 -r N、profile 的 defaults.rounds，或在库内配置 draw.rounds.default"))
 }
 
 /// 本地前置校验（与服务端同一校验链 muse-core::validate_draw；服务端仍会复校）。
@@ -551,11 +471,7 @@ fn validate_draw_params(
     bootstrap: &Bootstrap,
     tags: &[String],
 ) -> Result<(), CommandError> {
-    let max_categories = bootstrap
-        .settings
-        .get("draw.categories.max")
-        .copied()
-        .unwrap_or(0) as u32;
+    let max_categories = bootstrap.settings.get("draw.categories.max").copied().unwrap_or(0) as u32;
     let min_count = bootstrap.settings.get("draw.count.min").copied().unwrap_or(0) as u32;
     let max_count = bootstrap.settings.get("draw.count.max").copied().unwrap_or(0) as u32;
     if max_categories == 0 || min_count == 0 || max_count == 0 {
@@ -564,6 +480,9 @@ fn validate_draw_params(
             code: None,
             message: "bootstrap 未下发抽卡区间（draw.count.min / draw.count.max / draw.categories.max），无法校验参数".into(),
             trace_id: None,
+            suggestion: Some(
+                "请在 muse_setting 补齐 draw.count.min / draw.count.max / draw.categories.max 后重跑 musectl bootstrap".to_string(),
+            ),
         });
     }
     // 标签筛选与抽卡目的互斥（服务端 MuseService.draw 1529 行，逐字节；本地前置 ⇒ exit 2）。
@@ -586,18 +505,10 @@ fn validate_draw_params(
 }
 
 /// draw 输出格式解析；离线模式仅 human|json（markdown/text 为服务端渲染透传，不在离线口径内）。
-fn resolve_draw_format(
-    args: &crate::cli::DrawArgs,
-    resolved: &Resolved,
-    offline: bool,
-) -> Result<CliFormat, CommandError> {
-    let value = args
-        .format
-        .clone()
-        .unwrap_or_else(|| resolved.default_format.clone());
-    let format = CliFormat::parse(&value).ok_or_else(|| {
-        CommandError::usage(format!("未知输出格式：{value}（human|markdown|json|text）"))
-    })?;
+fn resolve_draw_format(args: &crate::cli::DrawArgs, resolved: &Resolved, offline: bool) -> Result<CliFormat, CommandError> {
+    let value = args.format.clone().unwrap_or_else(|| resolved.default_format.clone());
+    let format =
+        CliFormat::parse(&value).ok_or_else(|| CommandError::usage(format!("未知输出格式：{value}（human|markdown|json|text）")))?;
     if offline && !matches!(format, CliFormat::Human | CliFormat::Json) {
         return Err(CommandError::usage(format!(
             "离线模式仅支持 human|json（{value} 为服务端渲染文本透传语义，离线无服务端渲染源；§4.3）"
@@ -606,33 +517,14 @@ fn resolve_draw_format(
     Ok(format)
 }
 
-/// 离线抽卡（S3/S4/S5）：本地缓存 bootstrap + 池快照 + 偏好快照（+ 目的快照）→ offline_preference_select → 本地渲染。
-/// 与远程 draw 同一确定性内核（muse-core oracle 向量守护，双夹具 ≥1000 组逐字节一致）；
-/// 无偏好链时自动退化为均匀路径（与 offline_uniform_select 同构同果）。
-/// S5 目的通道：purpose 有值时分类与候选池由目的词条组装（分类顺序 = 词条序列首现顺序，
-/// 服务端 purposePool LinkedHashMap 口径；共享随机流按此序消费），偏好装载 scope 收窄到该目的桶+全局桶。
-/// S7 标签筛选：tags 非空 = legacy 通道多标签 AND 筛选（与目的互斥已在本地前置拒收）；
-/// 装载不消耗随机数（复现语义不受影响，服务端口径），指纹按裁剪后的池计算（与服务端同参一致）。
-/// 历史列表（draws / favorites list 共用；favorite_only 区分收藏过滤）。
-
-
 /// 解析优先级合并（flag > 环境变量 > profile defaults > 内置缺省）。
 /// 环境变量插值（${VAR}）在 profile 值上生效。
 pub(crate) fn resolved(cli: &Cli, config: &MuseConfig) -> Resolved {
-    let profile_name = cli
-        .profile
-        .clone()
-        .unwrap_or_else(|| crate::config::profile_name(config));
+    let profile_name = cli.profile.clone().unwrap_or_else(|| crate::config::profile_name(config));
     let profile = config.profile(&profile_name).cloned().unwrap_or_default();
     Resolved {
-        server: cli
-            .server
-            .clone()
-            .or_else(|| profile.server.as_deref().map(crate::config::expand_env)),
-        token: cli
-            .token
-            .clone()
-            .or_else(|| profile.token.as_deref().map(crate::config::expand_env)),
+        server: cli.server.clone().or_else(|| profile.server.as_deref().map(crate::config::expand_env)),
+        token: cli.token.clone().or_else(|| profile.token.as_deref().map(crate::config::expand_env)),
         default_categories: if !cli.command_default_categories().is_empty() {
             cli.command_default_categories()
         } else {

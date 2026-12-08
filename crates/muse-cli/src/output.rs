@@ -1,13 +1,9 @@
-﻿//! 输出层：human 本地表格渲染 / markdown·text 透传服务端渲染 / json 完整信封 + --explain。
+//! 输出层：human 本地表格渲染 / markdown·text 透传服务端渲染 / json 完整信封 + --explain。
 
-use muse_core::{
-    DeleteResponse, DrawGroup, DrawResponse, Material, MaterialPage,
-    OutputFormat, RefreshResponse,
-};
+use crate::output_offline::applied_preferences_line;
+use muse_core::{DeleteResponse, DrawGroup, DrawResponse, Material, MaterialPage, OutputFormat, RefreshResponse};
 use serde::Serialize;
 use std::collections::HashMap;
-use muse_core::AppliedPreference;
-use crate::output_offline::applied_preferences_line;
 
 /// 输出呈现格式（客户端侧；与服务端 DrawRequest.format 映射见 commands::request_format）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,10 +43,7 @@ pub fn render_human(groups: &[DrawGroup], labels: &HashMap<String, String>) -> S
     for group in groups {
         out.push_str(&format!("── 第 {} 组 ──\n", group.index));
         for item in &group.items {
-            let label = labels
-                .get(&item.category)
-                .map(String::as_str)
-                .unwrap_or(item.category.as_str());
+            let label = labels.get(&item.category).map(String::as_str).unwrap_or(item.category.as_str());
             out.push_str(&format!("[{}] {}\n", label, item.name));
             if !item.summary.is_empty() {
                 out.push_str(&format!("{}\n", item.summary));
@@ -63,7 +56,6 @@ pub fn render_human(groups: &[DrawGroup], labels: &HashMap<String, String>) -> S
     }
     out
 }
-
 
 /// draw 输出组装。trace_id 仅 json 信封使用。
 /// S7 标签筛选：tags 为本次下发的筛选名称（结果受筛选影响，human 头部与复现命令须带回显）。
@@ -80,10 +72,7 @@ pub fn render_draw(
             let body = render_human(&response.groups, labels);
             let mut head = format!("抽卡结果（种子 {}，算法 {}）\n", response.seed, response.algorithm);
             if !response.applied_preferences.is_empty() {
-                head.push_str(&format!(
-                    "生效偏好：{}\n",
-                    applied_preferences_line(&response.applied_preferences)
-                ));
+                head.push_str(&format!("生效偏好：{}\n", applied_preferences_line(&response.applied_preferences)));
             }
             if !tags.is_empty() {
                 head.push_str(&format!("标签筛选：{}\n", tags.join("、")));
@@ -127,12 +116,7 @@ pub(crate) fn reproduce_command(response: &DrawResponse, preference_ids: &[Strin
     } else {
         command.push_str(&format!(" -c {}", categories.join(",")));
     }
-    command.push_str(&format!(
-        " -r {} --seed {} --format {}",
-        response.groups.len().max(1),
-        response.seed,
-        format_name(response.format)
-    ));
+    command.push_str(&format!(" -r {} --seed {} --format {}", response.groups.len().max(1), response.seed, format_name(response.format)));
     if !preference_ids.is_empty() {
         command.push_str(&format!(" --preference {}", preference_ids.join(",")));
     }
@@ -187,21 +171,11 @@ pub(crate) fn format_epoch_utc(secs: u64) -> String {
     let day = doy - (153 * mp + 2) / 5 + 1; // [1, 31]
     let month = if mp < 10 { mp + 3 } else { mp - 9 }; // [1, 12]
     let year = year + if month <= 2 { 1 } else { 0 };
-    format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
-        time_of_day / 3600,
-        (time_of_day % 3600) / 60,
-        time_of_day % 60
-    )
+    format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z", time_of_day / 3600, (time_of_day % 3600) / 60, time_of_day % 60)
 }
 
 fn item_names(items: &[DrawResponse]) -> Vec<String> {
-    items
-        .iter()
-        .flat_map(|response| response.groups.iter())
-        .flat_map(|group| group.items.iter())
-        .map(|item| item.name.clone())
-        .collect()
+    items.iter().flat_map(|response| response.groups.iter()).flat_map(|group| group.items.iter()).map(|item| item.name.clone()).collect()
 }
 
 /// 抽卡历史表（human）：id / 时间 / 收藏 / 种子 / 算法 / 词条 / 备注。
@@ -219,10 +193,7 @@ pub fn render_draws(items: &[DrawResponse]) -> String {
             favorite_mark(item.favorite),
             item.algorithm,
             item_names(std::slice::from_ref(item)).join(" / "),
-            item.note
-                .as_ref()
-                .map(|note| format!("  备注：{note}"))
-                .unwrap_or_default()
+            item.note.as_ref().map(|note| format!("  备注：{note}")).unwrap_or_default()
         ));
     }
     out
@@ -230,10 +201,7 @@ pub fn render_draws(items: &[DrawResponse]) -> String {
 
 /// 素材分页表（human）：页计数 + 行（id / 状态 / 分类/名称 / 标签 / 更新时间）。
 pub fn render_materials(page: &MaterialPage) -> String {
-    let mut out = format!(
-        "共 {} 条（第 {} 页，每页 {}）：\n",
-        page.total, page.page, page.size
-    );
+    let mut out = format!("共 {} 条（第 {} 页，每页 {}）：\n", page.total, page.page, page.size);
     if page.items.is_empty() {
         out.push_str("  （本页无数据）\n");
         return out;
@@ -245,11 +213,7 @@ pub fn render_materials(page: &MaterialPage) -> String {
             status_label(&item.status),
             item.category,
             item.name,
-            if item.tags.is_empty() {
-                String::new()
-            } else {
-                format!("标签：{}", item.tags.join("、"))
-            },
+            if item.tags.is_empty() { String::new() } else { format!("标签：{}", item.tags.join("、")) },
             item.updated_at.as_deref().unwrap_or("-")
         ));
     }
@@ -264,11 +228,7 @@ pub fn render_material(material: &Material) -> String {
         material.category,
         material.name,
         status_label(&material.status),
-        if material.tags.is_empty() {
-            String::new()
-        } else {
-            format!("标签：{}", material.tags.join("、"))
-        }
+        if material.tags.is_empty() { String::new() } else { format!("标签：{}", material.tags.join("、")) }
     )
 }
 
@@ -279,21 +239,14 @@ pub fn render_delete(response: &DeleteResponse) -> String {
 
 /// 收藏切换 human 输出。
 pub fn render_history_toggle(response: &DrawResponse) -> String {
-    format!(
-        "抽卡历史 {} 收藏状态：{}\n",
-        response.id,
-        if response.favorite { "★ 已收藏" } else { "未收藏" }
-    )
+    format!("抽卡历史 {} 收藏状态：{}\n", response.id, if response.favorite { "★ 已收藏" } else { "未收藏" })
 }
 
 /// 联网补全摘要（human）：分类明细 + 入库计数 + 告警。
 pub fn render_refresh(response: &RefreshResponse) -> String {
     let mut out = format!("联网补全完成：共入库 {} 条\n", response.refreshed_count);
     for category in &response.categories {
-        out.push_str(&format!(
-            "  {}: 拉取 {} / 入库 {}\n",
-            category.category, category.fetched, category.stored
-        ));
+        out.push_str(&format!("  {}: 拉取 {} / 入库 {}\n", category.category, category.fetched, category.stored));
     }
     for warning in &response.warnings {
         out.push_str(&format!("提示：{warning}\n"));
@@ -328,7 +281,7 @@ pub fn request_format(format: CliFormat) -> OutputFormat {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use muse_core::offline::OfflineGroup;
+    use muse_core::AppliedPreference;
     use muse_core::{Material, RefreshCategory, RefreshResponse};
 
     fn group() -> DrawGroup {
@@ -389,14 +342,8 @@ mod tests {
             applied_preferences: Vec::new(),
             pref_snapshot: None,
         };
-        assert_eq!(
-            render_draw(&response, CliFormat::Markdown, &labels(), false, &[], &[]),
-            "# 服务端渲染"
-        );
-        assert_eq!(
-            render_draw(&response, CliFormat::Text, &labels(), false, &[], &[]),
-            "# 服务端渲染"
-        );
+        assert_eq!(render_draw(&response, CliFormat::Markdown, &labels(), false, &[], &[]), "# 服务端渲染");
+        assert_eq!(render_draw(&response, CliFormat::Text, &labels(), false, &[], &[]), "# 服务端渲染");
     }
 
     #[test]
@@ -451,14 +398,7 @@ mod tests {
             }],
             pref_snapshot: None,
         };
-        let with_prefs = render_draw(
-            &response,
-            CliFormat::Human,
-            &labels(),
-            true,
-            &["p1".to_string(), "p2".to_string()],
-            &[],
-        );
+        let with_prefs = render_draw(&response, CliFormat::Human, &labels(), true, &["p1".to_string(), "p2".to_string()], &[]);
         assert!(
             with_prefs.contains("musectl draw -c fictional-character -r 1 --seed 7 --format text --preference p1,p2"),
             "复现命令须带回显请求内的显式偏好 ID"
@@ -509,10 +449,7 @@ mod tests {
 
     #[test]
     fn draws_table_lists_id_seed_favorite_and_note() {
-        let text = render_draws(&[
-            draw_history("d1", 42, true, Some("备忘")),
-            draw_history("d2", 7, false, None),
-        ]);
+        let text = render_draws(&[draw_history("d1", 42, true, Some("备忘")), draw_history("d2", 7, false, None)]);
         assert!(text.starts_with("共 2 条"));
         assert!(text.contains("d1"));
         assert!(text.contains("种子 42"));
@@ -562,11 +499,7 @@ mod tests {
     #[test]
     fn refresh_summary_counts_and_warnings() {
         let response = RefreshResponse {
-            categories: vec![RefreshCategory {
-                category: "plant".into(),
-                fetched: 5,
-                stored: 2,
-            }],
+            categories: vec![RefreshCategory { category: "plant".into(), fetched: 5, stored: 2 }],
             refreshed_count: 2,
             warnings: vec!["plant: 联网源不可达".into()],
         };
@@ -592,7 +525,6 @@ mod tests {
         let text = render_draw(&response, CliFormat::Human, &labels(), true, &[], &[]);
         assert!(text.contains("复现命令: musectl draw -c fictional-character -r 1 --seed 99 --format text"));
     }
-
 
     #[test]
     fn format_epoch_utc_renders_iso8601() {

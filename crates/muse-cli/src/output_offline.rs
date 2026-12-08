@@ -4,9 +4,9 @@
 
 use std::collections::HashMap;
 
+use crate::output::format_epoch_utc;
 use muse_core::offline::OfflineDraw;
 use muse_core::AppliedPreference;
-use crate::output::format_epoch_utc;
 
 /// S7 标签筛选：tags 为生效筛选名称（trim + 忽略大小写去重保序），tags_fetched_at 为标签快照拉取时间。
 #[allow(clippy::too_many_arguments)] // 渲染全链输入（draw/labels/categories/seed/assoc/tags…），拆 struct 牵动 CLI 多处调用点与测试，收益不抵风险
@@ -24,10 +24,7 @@ pub fn render_draw_offline(
     tags: &[String],
     tags_fetched_at: Option<u64>,
 ) -> String {
-    let mut out = format!(
-        "抽卡结果（离线 source: local · 种子 {} · 算法 {}）\n",
-        seed, draw.algorithm
-    );
+    let mut out = format!("抽卡结果（离线 source: local · 种子 {} · 算法 {}）\n", seed, draw.algorithm);
     if let Some(purpose) = purpose {
         out.push_str(&format!("抽卡目的：{purpose}\n"));
     }
@@ -35,10 +32,7 @@ pub fn render_draw_offline(
         out.push_str(&format!("标签筛选：{}\n", tags.join("、")));
     }
     if !draw.applied.is_empty() {
-        out.push_str(&format!(
-            "生效偏好：{}\n",
-            applied_preferences_line(&draw.applied)
-        ));
+        out.push_str(&format!("生效偏好：{}\n", applied_preferences_line(&draw.applied)));
     }
     out.push_str(&format!(
         "池快照拉取于 {}（离线数据新鲜度以服务端为准）\n偏好快照拉取于 {}（生效偏好链以该时刻配置为准）\n",
@@ -46,24 +40,15 @@ pub fn render_draw_offline(
         format_epoch_utc(preference_fetched_at)
     ));
     if let Some(fetched_at) = purpose_fetched_at {
-        out.push_str(&format!(
-            "目的快照拉取于 {}（目的词条组合以该时刻配置为准）\n",
-            format_epoch_utc(fetched_at)
-        ));
+        out.push_str(&format!("目的快照拉取于 {}（目的词条组合以该时刻配置为准）\n", format_epoch_utc(fetched_at)));
     }
     if let Some(fetched_at) = tags_fetched_at {
-        out.push_str(&format!(
-            "标签快照拉取于 {}（标签名称 → ID 映射以该时刻字典为准）\n",
-            format_epoch_utc(fetched_at)
-        ));
+        out.push_str(&format!("标签快照拉取于 {}（标签名称 → ID 映射以该时刻字典为准）\n", format_epoch_utc(fetched_at)));
     }
     for group in &draw.groups {
         out.push_str(&format!("── 第 {} 组 ──\n", group.index));
         for item in &group.items {
-            let label = labels
-                .get(&item.category)
-                .map(String::as_str)
-                .unwrap_or(item.category.as_str());
+            let label = labels.get(&item.category).map(String::as_str).unwrap_or(item.category.as_str());
             out.push_str(&format!("[{}] {}\n", label, item.name));
             if !item.summary.is_empty() {
                 out.push_str(&format!("{}\n", item.summary));
@@ -87,20 +72,11 @@ pub fn render_draw_offline(
     out
 }
 
-
-
-
-
 /// 生效偏好单行摘要：id（name · mode · effect · 命中 N），按服务端 applied 展开顺序（分类槽位 × 链序）。
 pub fn applied_preferences_line(applied: &[AppliedPreference]) -> String {
     applied
         .iter()
-        .map(|record| {
-            format!(
-                "{}（{} · {} · {} · 命中 {}）",
-                record.id, record.name, record.mode, record.effect, record.matched_count
-            )
-        })
+        .map(|record| format!("{}（{} · {} · {} · 命中 {}）", record.id, record.name, record.mode, record.effect, record.matched_count))
         .collect::<Vec<_>>()
         .join("；")
 }
@@ -206,7 +182,7 @@ fn offline_reproduce_command(
 mod tests {
     use super::*;
     use muse_core::offline::OfflineGroup;
-use muse_core::{DrawGroup, Material};
+    use muse_core::{DrawGroup, Material};
     fn group() -> DrawGroup {
         DrawGroup {
             index: 1,
@@ -331,10 +307,7 @@ use muse_core::{DrawGroup, Material};
         assert_eq!(parsed["groups"][0]["items"][0]["id"], "m1");
         assert_eq!(parsed["groups"][0]["items"][0]["name"], "宋拾遗");
         assert!(parsed.get("traceId").is_none(), "离线结果无服务端 traceId");
-        assert!(
-            parsed.get("appliedPreferences").is_none(),
-            "无偏好的离线 json 不输出空 appliedPreferences（可省语义）"
-        );
+        assert!(parsed.get("appliedPreferences").is_none(), "无偏好的离线 json 不输出空 appliedPreferences（可省语义）");
         assert!(parsed.get("reproduceCommand").is_some(), "离线 json 常驻复现命令");
         assert!(parsed.get("purposeId").is_none(), "legacy 通道离线 json 不输出 purposeId（无目的语义）");
     }
@@ -360,9 +333,7 @@ use muse_core::{DrawGroup, Material};
         );
         assert!(text.contains("抽卡目的：purpose-1"));
         assert!(text.contains("目的快照拉取于 2026-01-01T13:11:01Z"));
-        assert!(text.contains(
-            "musectl draw --offline --purpose purpose-1 -r 2 --seed 77 --format human"
-        ));
+        assert!(text.contains("musectl draw --offline --purpose purpose-1 -r 2 --seed 77 --format human"));
         assert!(!text.contains("-c "), "目的通道复现命令不得带 -c（与 --purpose 互斥）");
 
         let json = render_draw_offline_json(
@@ -382,18 +353,12 @@ use muse_core::{DrawGroup, Material};
         assert_eq!(parsed["purposeSnapshotAt"], "2026-01-01T13:11:01Z");
         assert_eq!(parsed["purposeSnapshotAtEpoch"], 1_767_273_061);
         assert_eq!(parsed["categories"][0], "character", "categories 为实际组装出的分类 ID");
-        assert!(
-            parsed["reproduceCommand"].as_str().unwrap().contains("--purpose purpose-1"),
-            "json 复现命令同样走 --purpose"
-        );
+        assert!(parsed["reproduceCommand"].as_str().unwrap().contains("--purpose purpose-1"), "json 复现命令同样走 --purpose");
     }
 
     #[test]
     fn offline_human_renders_weighted_algorithm_and_applied_preferences() {
-        let draw = OfflineDraw {
-            algorithm: "java-random-w1".to_string(),
-            ..offline_weighted_draw()
-        };
+        let draw = OfflineDraw { algorithm: "java-random-w1".to_string(), ..offline_weighted_draw() };
         let text = render_draw_offline(
             &draw,
             &labels(),
@@ -422,10 +387,7 @@ use muse_core::{DrawGroup, Material};
 
     #[test]
     fn offline_json_carries_weighted_algorithm_and_applied_preferences() {
-        let draw = OfflineDraw {
-            algorithm: "java-random-w1".to_string(),
-            ..offline_weighted_draw()
-        };
+        let draw = OfflineDraw { algorithm: "java-random-w1".to_string(), ..offline_weighted_draw() };
         let text = render_draw_offline_json(
             &draw,
             &["fictional-character".to_string()],
@@ -446,7 +408,9 @@ use muse_core::{DrawGroup, Material};
         assert_eq!(applied[0]["effect"], "applied");
         assert_eq!(applied[0]["matchedCount"], 5);
         assert_eq!(applied[1]["effect"], "no-op");
-        assert_eq!(parsed["reproduceCommand"], "musectl draw --offline -c fictional-character -r 2 --seed 77 --format human --preference m-hot");
+        assert_eq!(
+            parsed["reproduceCommand"],
+            "musectl draw --offline -c fictional-character -r 2 --seed 77 --format human --preference m-hot"
+        );
     }
-    
 }

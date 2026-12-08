@@ -1,14 +1,20 @@
 use crate::run_bg;
 use crate::ui::Ui;
-use crate::ui_shell::client;
 use crate::ui_draw::{render_response, replay_from_history};
+use crate::ui_shell::client;
 use gtk::prelude::*;
 use muse_core::{DrawResponse, HistoryPatch};
 
 /// 抽卡历史：抽卡页内的视图（非弹窗）。由工具条「历史」按钮或过滤 chips 触发，
 /// 数据渲染到 ui.history_list；支持查看原结果、按种子重抽、收藏切换、备注与删除（行内确认）。
 pub(crate) fn show(ui: &Ui) {
-    let client = match client(ui) { Ok(value) => value, Err(error) => { ui.status.set_text(&error); return; } };
+    let client = match client(ui) {
+        Ok(value) => value,
+        Err(error) => {
+            ui.status.set_text(&error);
+            return;
+        }
+    };
     let favorite_only = ui.history_fav_only.get();
     ui.status.set_text(if favorite_only { "正在读取收藏历史…" } else { "正在读取全部历史…" });
     run_bg(move || client.history_filtered(100, favorite_only), {
@@ -29,10 +35,13 @@ fn render(ui: &Ui, items: Vec<DrawResponse>) {
         } else {
             "暂无抽卡历史：完成一次抽卡后，这里会出现记录"
         }));
-        empty.add_css_class("empty-state"); empty.set_wrap(true);
+        empty.add_css_class("empty-state");
+        empty.set_wrap(true);
         ui.history_list.append(&empty);
     }
-    for item in items { add_history_row(ui, item); }
+    for item in items {
+        add_history_row(ui, item);
+    }
     ui.view_stack.set_visible_child_name("history");
 }
 
@@ -40,23 +49,40 @@ fn add_history_row(ui: &Ui, item: DrawResponse) {
     let frame = gtk::Frame::new(None);
     let row = gtk::Box::new(gtk::Orientation::Vertical, 6);
     set_margins(&row, 8);
-    let categories = item.groups.first().map(|group| group.items.iter()
-        .map(|material| crate::ui_shell::category_display(ui, &material.category)).collect::<Vec<_>>().join(" + "))
+    let categories = item
+        .groups
+        .first()
+        .map(|group| {
+            group.items.iter().map(|material| crate::ui_shell::category_display(ui, &material.category)).collect::<Vec<_>>().join(" + ")
+        })
         .unwrap_or_else(|| "无分类".into());
     let favorite = if item.favorite { "★" } else { "☆" };
-    let fingerprint = if item.catalog_fingerprint.is_empty() { "旧版无指纹".into() }
-        else { item.catalog_fingerprint.chars().take(12).collect::<String>() };
-    let title = gtk::Label::new(Some(&format!("{} 种子 {} · {} 轮 · {} · 指纹 {}",
-        favorite, item.seed, item.groups.len(), categories, fingerprint)));
-    title.set_halign(gtk::Align::Start); title.set_wrap(true); title.add_css_class("heading");
+    let fingerprint = if item.catalog_fingerprint.is_empty() {
+        "旧版无指纹".into()
+    } else {
+        item.catalog_fingerprint.chars().take(12).collect::<String>()
+    };
+    let title = gtk::Label::new(Some(&format!(
+        "{} 种子 {} · {} 轮 · {} · 指纹 {}",
+        favorite,
+        item.seed,
+        item.groups.len(),
+        categories,
+        fingerprint
+    )));
+    title.set_halign(gtk::Align::Start);
+    title.set_wrap(true);
+    title.add_css_class("heading");
     row.append(&title);
     if let Some(note) = &item.note {
         let saved_note = gtk::Label::new(Some(&format!("已保存备注：{note}")));
-        saved_note.set_halign(gtk::Align::Start); saved_note.set_wrap(true);
+        saved_note.set_halign(gtk::Align::Start);
+        saved_note.set_wrap(true);
         row.append(&saved_note);
     }
     let note = gtk::Entry::new();
-    note.set_placeholder_text(Some("备注（最多 500 字）")); note.set_max_length(500);
+    note.set_placeholder_text(Some("备注（最多 500 字）"));
+    note.set_max_length(500);
     note.set_text(item.note.as_deref().unwrap_or(""));
     row.append(&note);
     let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
@@ -65,21 +91,28 @@ fn add_history_row(ui: &Ui, item: DrawResponse) {
     let favorite_button = gtk::Button::with_label(if item.favorite { "取消收藏" } else { "收藏" });
     let save_note = gtk::Button::with_label("保存备注");
     let delete = gtk::Button::with_label("删除");
-    for button in [&view, &replay, &favorite_button, &save_note, &delete] { actions.append(button); }
+    for button in [&view, &replay, &favorite_button, &save_note, &delete] {
+        actions.append(button);
+    }
     row.append(&actions);
     // 行内删除确认：不用弹窗；默认隐藏，点「删除」后就地展开。
     let confirm = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let confirm_text = gtk::Label::new(Some("确认删除？删除后无法恢复，可先收藏保留。"));
-    confirm_text.set_halign(gtk::Align::Start); confirm_text.set_hexpand(true);
+    confirm_text.set_halign(gtk::Align::Start);
+    confirm_text.set_hexpand(true);
     let confirm_yes = gtk::Button::with_label("确认删除");
     let confirm_no = gtk::Button::with_label("取消");
-    confirm.append(&confirm_text); confirm.append(&confirm_yes); confirm.append(&confirm_no);
+    confirm.append(&confirm_text);
+    confirm.append(&confirm_yes);
+    confirm.append(&confirm_no);
     confirm.set_visible(false);
     row.append(&confirm);
-    frame.set_child(Some(&row)); ui.history_list.append(&frame);
+    frame.set_child(Some(&row));
+    ui.history_list.append(&frame);
 
     view.connect_clicked({
-        let ui = ui.clone(); let item = item.clone();
+        let ui = ui.clone();
+        let item = item.clone();
         move |_| {
             render_response(&ui, &item);
             ui.status.set_text("已载入历史原结果（未重新抽卡，不新增历史）。");
@@ -87,16 +120,24 @@ fn add_history_row(ui: &Ui, item: DrawResponse) {
         }
     });
     replay.connect_clicked({
-        let ui = ui.clone(); let item = item.clone();
+        let ui = ui.clone();
+        let item = item.clone();
         move |_| {
             ui.view_stack.set_visible_child_name("result");
             replay_from_history(&ui, item.clone());
         }
     });
     favorite_button.connect_clicked({
-        let ui = ui.clone(); let item = item.clone();
+        let ui = ui.clone();
+        let item = item.clone();
         move |_| {
-            let client = match client(&ui) { Ok(value) => value, Err(error) => { ui.status.set_text(&error); return; } };
+            let client = match client(&ui) {
+                Ok(value) => value,
+                Err(error) => {
+                    ui.status.set_text(&error);
+                    return;
+                }
+            };
             let id = item.id.clone();
             let patch = HistoryPatch { favorite: Some(!item.favorite), note: None };
             run_bg(move || client.update_history(&id, &patch), {
@@ -118,9 +159,17 @@ fn add_history_row(ui: &Ui, item: DrawResponse) {
         }
     });
     save_note.connect_clicked({
-        let ui = ui.clone(); let item = item.clone(); let note = note.clone();
+        let ui = ui.clone();
+        let item = item.clone();
+        let note = note.clone();
         move |_| {
-            let client = match client(&ui) { Ok(value) => value, Err(error) => { ui.status.set_text(&error); return; } };
+            let client = match client(&ui) {
+                Ok(value) => value,
+                Err(error) => {
+                    ui.status.set_text(&error);
+                    return;
+                }
+            };
             let id = item.id.clone();
             let patch = HistoryPatch { favorite: None, note: Some(note.text().to_string()) };
             run_bg(move || client.update_history(&id, &patch), {
@@ -132,17 +181,34 @@ fn add_history_row(ui: &Ui, item: DrawResponse) {
             });
         }
     });
-    delete.connect_clicked({ let confirm = confirm.clone(); move |_| confirm.set_visible(true) });
-    confirm_no.connect_clicked({ let confirm = confirm.clone(); move |_| confirm.set_visible(false) });
+    delete.connect_clicked({
+        let confirm = confirm.clone();
+        move |_| confirm.set_visible(true)
+    });
+    confirm_no.connect_clicked({
+        let confirm = confirm.clone();
+        move |_| confirm.set_visible(false)
+    });
     confirm_yes.connect_clicked({
-        let ui = ui.clone(); let confirm = confirm.clone();
+        let ui = ui.clone();
+        let confirm = confirm.clone();
         move |_| {
-            let client = match client(&ui) { Ok(value) => value, Err(error) => { ui.status.set_text(&error); return; } };
+            let client = match client(&ui) {
+                Ok(value) => value,
+                Err(error) => {
+                    ui.status.set_text(&error);
+                    return;
+                }
+            };
             let id = item.id.clone();
             run_bg(move || client.delete_history(&id), {
-                let ui = ui.clone(); let confirm = confirm.clone();
+                let ui = ui.clone();
+                let confirm = confirm.clone();
                 move |result: Result<muse_core::DeleteResponse, _>| match result {
-                    Ok(_) => { confirm.set_visible(false); show(&ui); }
+                    Ok(_) => {
+                        confirm.set_visible(false);
+                        show(&ui);
+                    }
                     Err(error) => ui.status.set_text(&format!("历史删除失败：{error}")),
                 }
             });
@@ -150,8 +216,14 @@ fn add_history_row(ui: &Ui, item: DrawResponse) {
     });
 }
 
-fn clear_list(container: &gtk::Box) { while let Some(child) = container.first_child() { container.remove(&child); } }
+fn clear_list(container: &gtk::Box) {
+    while let Some(child) = container.first_child() {
+        container.remove(&child);
+    }
+}
 fn set_margins<W: IsA<gtk::Widget>>(widget: &W, margin: i32) {
-    widget.set_margin_top(margin); widget.set_margin_bottom(margin);
-    widget.set_margin_start(margin); widget.set_margin_end(margin);
+    widget.set_margin_top(margin);
+    widget.set_margin_bottom(margin);
+    widget.set_margin_start(margin);
+    widget.set_margin_end(margin);
 }

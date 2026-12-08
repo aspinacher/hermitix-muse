@@ -20,10 +20,12 @@
 
 use std::collections::HashMap;
 
-use serde::{Deserialize, Serialize};
 use super::prefs_apply::{clamp, f64_min, normalize_created_at};
+use serde::{Deserialize, Serialize};
 // 兼容旧路径（oracle_vectors 与历史引用）：应用域函数经 prefs_apply 实现，这里 re-export
-pub use super::prefs_apply::{applied_json, offline_preference_select, preference_aware_fingerprint, resolve, weighted_sample, ResolveOutcome};
+pub use super::prefs_apply::{
+    applied_json, offline_preference_select, preference_aware_fingerprint, resolve, weighted_sample, ResolveOutcome,
+};
 
 use super::OfflineError;
 use crate::Preference;
@@ -121,10 +123,11 @@ impl From<&Preference> for PreferenceRow {
             mode: pref.mode.clone(),
             selector: Some(PreferenceSelector {
                 entry_ids: Some(pref.selector.entry_ids.clone()),
-                tag_rule: pref.selector.tag_rule.as_ref().map(|rule| PreferenceTagRule {
-                    include: Some(rule.include.clone()),
-                    exclude: Some(rule.exclude.clone()),
-                }),
+                tag_rule: pref
+                    .selector
+                    .tag_rule
+                    .as_ref()
+                    .map(|rule| PreferenceTagRule { include: Some(rule.include.clone()), exclude: Some(rule.exclude.clone()) }),
             }),
             params: Some(PreferenceParams {
                 strict: pref.params.strict,
@@ -164,19 +167,13 @@ pub struct LoadedPref {
 
 /// 偏好装载默认集合（服务端 `listEnabledForDraw(owner, '*')` 等价）：启用 + 全局目的。
 pub fn global_enabled_default(rows: &[PreferenceRow]) -> Vec<PreferenceRow> {
-    rows.iter()
-        .filter(|row| row.enabled && row.purpose_id == "*")
-        .cloned()
-        .collect()
+    rows.iter().filter(|row| row.enabled && row.purpose_id == "*").cloned().collect()
 }
 
 /// 偏好装载默认集合（服务端 `listEnabledForDraw(owner, purposeId)` 等价，S5 目的通道）：
 /// 启用 + 目的桶（该目的自身）或全局桶（服务端 SQL `purpose_id IN (purposeId, '*')`）。
 pub fn purpose_enabled_default(rows: &[PreferenceRow], purpose_id: &str) -> Vec<PreferenceRow> {
-    rows.iter()
-        .filter(|row| row.enabled && (row.purpose_id == "*" || row.purpose_id == purpose_id))
-        .cloned()
-        .collect()
+    rows.iter().filter(|row| row.enabled && (row.purpose_id == "*" || row.purpose_id == purpose_id)).cloned().collect()
 }
 
 /// 偏好装载收窄（S5，CLI 离线通道单一真源；替代 CLI 私有实现）：
@@ -201,9 +198,7 @@ pub fn narrow_preferences(
     let mut missing: Vec<String> = Vec::new();
     for id in requested {
         match rows.iter().find(|row| &row.id == id) {
-            Some(row) if row.enabled && applicable_offline(row, purpose_id) => {
-                selected.push(row.clone())
-            }
+            Some(row) if row.enabled && applicable_offline(row, purpose_id) => selected.push(row.clone()),
             _ => missing.push(id.clone()),
         }
     }
@@ -225,31 +220,14 @@ fn applicable_offline(row: &PreferenceRow, purpose_id: Option<&str>) -> bool {
 /// 库行 → 解析定义（服务端 `parsePreference` 移植）：权重倍率按当前设置钳制；
 /// strict 缺省 true；combine = "union" 记 union；悬空 entryIds 离线不剔除（自然不命中）。
 pub fn parse_preference(row: &PreferenceRow, settings: &PreferenceSettings) -> LoadedPref {
-    let entry_ids = row
-        .selector
-        .as_ref()
-        .and_then(|selector| selector.entry_ids.clone())
-        .unwrap_or_default();
-    let tag_rule = row
-        .selector
-        .as_ref()
-        .and_then(|selector| selector.tag_rule.clone());
+    let entry_ids = row.selector.as_ref().and_then(|selector| selector.entry_ids.clone()).unwrap_or_default();
+    let tag_rule = row.selector.as_ref().and_then(|selector| selector.tag_rule.clone());
     let tag_include = tag_rule.as_ref().and_then(|rule| rule.include.clone()).unwrap_or_default();
     let tag_exclude = tag_rule.as_ref().and_then(|rule| rule.exclude.clone()).unwrap_or_default();
-    let params = row.params.clone().unwrap_or(PreferenceParams {
-        strict: None,
-        combine: None,
-        boost: None,
-        decay: None,
-        cap: None,
-    });
+    let params = row.params.clone().unwrap_or(PreferenceParams { strict: None, combine: None, boost: None, decay: None, cap: None });
     let boost = clamp(params.boost.unwrap_or(1.0), 1.0, settings.weight_max);
     let decay = clamp(params.decay.unwrap_or(1.0), settings.weight_min, 1.0);
-    let cap = clamp(
-        params.cap.unwrap_or(settings.cap_max),
-        settings.weight_min,
-        f64_min(settings.cap_max, settings.weight_max),
-    );
+    let cap = clamp(params.cap.unwrap_or(settings.cap_max), settings.weight_min, f64_min(settings.cap_max, settings.weight_max));
     LoadedPref {
         id: row.id.clone(),
         name: row.name.clone(),
@@ -272,67 +250,23 @@ pub fn parse_preference(row: &PreferenceRow, settings: &PreferenceSettings) -> L
 
 /// 全序裁决（服务端 `chainFor` 移植）：分类级 > 全局级；同级 priority 降序、createdAt 升序、id 字典序。
 pub fn chain_for(prefs: &[LoadedPref], category_id: &str) -> Vec<LoadedPref> {
-    let mut chain: Vec<LoadedPref> = prefs
-        .iter()
-        .filter(|pref| pref.scope != "category" || pref.category.as_deref() == Some(category_id))
-        .cloned()
-        .collect();
+    let mut chain: Vec<LoadedPref> =
+        prefs.iter().filter(|pref| pref.scope != "category" || pref.category.as_deref() == Some(category_id)).cloned().collect();
     chain.sort_by(|a, b| {
         let rank = |pref: &LoadedPref| if pref.scope == "category" { 0 } else { 1 };
-        rank(a)
-            .cmp(&rank(b))
-            .then(b.priority.cmp(&a.priority))
-            .then(a.created_at.cmp(&b.created_at))
-            .then(a.id.cmp(&b.id))
+        rank(a).cmp(&rank(b)).then(b.priority.cmp(&a.priority)).then(a.created_at.cmp(&b.created_at)).then(a.id.cmp(&b.id))
     });
     chain
 }
 
-
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use std::collections::HashSet;
-    use crate::AppliedPreference;
     use super::super::prefs_apply::normalize_created_at;
-    use crate::Material;
+    use super::*;
 
     fn settings() -> PreferenceSettings {
         // 现网值：preference.weight.min=100 → 0.1；weight.max=10000 → 10.0；cap.max=100000 → 100.0
-        PreferenceSettings {
-            weight_min: 0.1,
-            weight_max: 10.0,
-            cap_max: 100.0,
-            warn_on_fallback: true,
-        }
-    }
-
-    fn material(id: &str, tags: &[&str]) -> Material {
-        Material {
-            id: id.to_string(),
-            category: "character".to_string(),
-            name: format!("name-{id}"),
-            summary: format!("summary-{id}"),
-            source: "seed".to_string(),
-            source_url: None,
-            tags: tags.iter().map(|tag| tag.to_string()).collect(),
-            status: "ENABLED".to_string(),
-            owner_user_id: None,
-            seed_batch: None,
-            appearance: None,
-            personality: None,
-            background: None,
-            abilities: None,
-            habits: None,
-            relations: None,
-            current_status: None,
-            created_at: None,
-            updated_at: Some("2026-01-01T00:00:01".to_string()),
-        }
-    }
-
-    fn pool(size: usize) -> Vec<Material> {
-        (0..size).map(|index| material(&format!("m{index:04}"), &[])).collect()
+        PreferenceSettings { weight_min: 0.1, weight_max: 10.0, cap_max: 100.0, warn_on_fallback: true }
     }
 
     fn base_pref(id: &str, mode: &str, scope: &str) -> LoadedPref {
@@ -366,10 +300,7 @@ mod tests {
             mode: pref.mode.clone(),
             selector: Some(PreferenceSelector {
                 entry_ids: Some(pref.entry_ids.clone()),
-                tag_rule: Some(PreferenceTagRule {
-                    include: Some(pref.tag_include.clone()),
-                    exclude: Some(pref.tag_exclude.clone()),
-                }),
+                tag_rule: Some(PreferenceTagRule { include: Some(pref.tag_include.clone()), exclude: Some(pref.tag_exclude.clone()) }),
             }),
             params: Some(PreferenceParams {
                 strict: Some(pref.strict),
@@ -431,8 +362,6 @@ mod tests {
     }
 
     #[test]
-
-    #[test]
     fn normalize_created_at_fills_missing_parts() {
         assert_eq!(normalize_created_at(Some("2026-01-01T09:15:30")), "2026-01-01T09:15:30");
         assert_eq!(normalize_created_at(Some("2026-01-01T09:15")), "2026-01-01T09:15:00");
@@ -467,10 +396,7 @@ mod tests {
             mode: "weight".into(),
             selector: crate::PreferenceSelector {
                 entry_ids: vec!["m-1".into()],
-                tag_rule: Some(crate::PreferenceTagRule {
-                    include: vec!["hot".into()],
-                    exclude: vec!["cold".into()],
-                }),
+                tag_rule: Some(crate::PreferenceTagRule { include: vec!["hot".into()], exclude: vec!["cold".into()] }),
             },
             params: crate::PreferenceParams {
                 strict: Some(false),
@@ -528,10 +454,7 @@ mod tests {
         // legacy 通道默认 = 仅启用全局桶（服务端 drawPurpose='*'）。
         assert_eq!(ids(narrow_preferences(&rows, &[], None).unwrap()), vec!["g1".to_string()]);
         // 目的通道默认 = 启用 +（该目的桶 or 全局桶）（服务端 purpose_id IN (purposeId, '*')）。
-        assert_eq!(
-            ids(narrow_preferences(&rows, &[], Some("purpose-1")).unwrap()),
-            vec!["g1".to_string(), "p1".to_string()]
-        );
+        assert_eq!(ids(narrow_preferences(&rows, &[], Some("purpose-1")).unwrap()), vec!["g1".to_string(), "p1".to_string()]);
     }
 
     #[test]
@@ -549,14 +472,8 @@ mod tests {
             row(&purpose_pref),
         ];
         // 全局桶偏好对目的通道适用；目的桶偏好仅对同一目的通道适用。
-        assert_eq!(
-            ids(narrow_preferences(&rows, &["g1".to_string()], Some("purpose-1")).unwrap()),
-            vec!["g1".to_string()]
-        );
-        assert_eq!(
-            ids(narrow_preferences(&rows, &["p1".to_string()], Some("purpose-1")).unwrap()),
-            vec!["p1".to_string()]
-        );
+        assert_eq!(ids(narrow_preferences(&rows, &["g1".to_string()], Some("purpose-1")).unwrap()), vec!["g1".to_string()]);
+        assert_eq!(ids(narrow_preferences(&rows, &["p1".to_string()], Some("purpose-1")).unwrap()), vec!["p1".to_string()]);
         // 异目的 / legacy 通道适用目的桶偏好 / 停用 / 不存在 → 本地缓存口径报错（调用方 exit 2 分叉）。
         for (requested, purpose) in [
             (vec!["p1".to_string()], Some("purpose-2")),

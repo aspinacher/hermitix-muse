@@ -28,6 +28,7 @@ class MuseStorageFailureTest {
                     return method.invoke(delegate, args);
                 });
             }
+            @Override public <T> T inTransaction(java.util.function.Supplier<T> work) { return data.inTransaction(work); }
             @Override public void close() { }
         };
         MuseService service = new MuseService(failing, (category, query, limit) -> List.of(material(category.id())), new Random(1));

@@ -1,4 +1,4 @@
-//! musectl 命令行定义（clap derive）。命令树与全局开关见 docs/三端使用方式设计.md §5.1。
+//! musectl 命令行定义（clap derive）。命令树与全局开关见 docs/数据资料/归档/三端使用方式设计.md §5.1。
 
 use clap::{Args, Parser, Subcommand};
 use std::path::PathBuf;
@@ -78,7 +78,7 @@ pub struct DrawArgs {
     #[arg(long)]
     pub purpose: Option<String>,
     /// 组合轮数；缺省读 bootstrap 设置 draw.rounds.default，再无则报错
-        #[arg(short = 'r', long)]
+    #[arg(short = 'r', long)]
     pub rounds: Option<u32>,
     /// 种子（给定即幂等，可网络层安全重试）
     #[arg(long, allow_hyphen_values = true)]

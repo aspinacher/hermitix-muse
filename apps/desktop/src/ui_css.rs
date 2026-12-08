@@ -1,8 +1,8 @@
 //! 界面主题样式表（浅色 APP_CSS / 深色 DARK_APP_CSS）——2026-12-07 自 ui.rs 拆出（规则 22：单文件 ≤800 行）。
 //! 母文件 ui.rs 经 `use crate::ui_css::{APP_CSS, DARK_APP_CSS};` 引用；主题热替换见 ui.rs 的 install_css。
 
-use gtk::gdk;
 use crate::ui::CSS_PROVIDER;
+use gtk::gdk;
 
 pub(crate) const APP_CSS: &str = "
 /* 配色体系（明亮分层）：背景 #F6F8FD 浅蓝白 / 面板 #FFFFFF / 主色靛蓝 #4C5FD7（灵感抽卡）/
@@ -323,8 +323,6 @@ window { background-color: #12151C; }
 /* 工作区右栏：与左栏同色系面板，自身滚动，长目的列表不挤压左栏。 */
 .workspace-empty { color: #8A93A6; padding: 28px 12px; font-size: 12px; }
 ";
-
-
 
 /// 安装/切换界面主题：dark = 深色主题（DARK_APP_CSS），否则浅色（APP_CSS）。
 /// Provider 只注册一次，切换时替换其内容——所有控件按同一套 class 名即时换肤。

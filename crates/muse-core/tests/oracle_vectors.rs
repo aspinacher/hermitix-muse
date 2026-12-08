@@ -3,6 +3,7 @@
 //! 1. `evals/draw-vectors.json`（≥1000 组均匀路径）→ `offline_uniform_select`（S3）；
 //! 2. `evals/preference-draw-vectors.json`（≥1000 组偏好链路径，含加权/均匀回落/严格失败族）
 //!    → `offline_preference_select`（S4：白名单/排除/权重四阶段 + 指数键加权 + 偏好指纹）。
+//!
 //! 任一不一致即证明移植与服务端漂移，离线模式对应能力不得启用。
 //!
 //! 夹具词条字段派生公式与 `server/.../DrawVectorOracleTest.java` 类文档约定一致：
@@ -12,10 +13,7 @@
 //! 会在秒（与纳秒）为 0 时省略该段（`T00:00`），字符串按「服务端序列化原样」参与指纹，
 //! 夹具必须避开这类格式歧义段。
 
-use muse_core::offline::prefs::{
-    applied_json, chain_for, offline_preference_select, parse_preference, PreferenceRow,
-    PreferenceSettings,
-};
+use muse_core::offline::prefs::{applied_json, chain_for, offline_preference_select, parse_preference, PreferenceRow, PreferenceSettings};
 use muse_core::offline::{offline_uniform_select, OfflineCategory, OfflineError};
 use muse_core::{AppliedPreference, Material};
 use serde::Deserialize;
@@ -51,13 +49,8 @@ struct VectorCategory {
 
 /// 夹具词条重建：ID 尾号 = Java 生成序号（决定 appearance/background 是否存在）。
 fn fixture_material(id: &str, category: &str) -> Material {
-    let position: u32 = id
-        .rsplit('-')
-        .next()
-        .expect("fixture id tail")
-        .parse()
-        .expect("fixture id tail numeric");
-    let derived = position % 5 == 0;
+    let position: u32 = id.rsplit('-').next().expect("fixture id tail").parse().expect("fixture id tail numeric");
+    let derived = position.is_multiple_of(5);
     Material {
         id: id.to_string(),
         category: category.to_string(),
@@ -91,11 +84,7 @@ fn oracle_vectors_replay_byte_for_byte() {
     let text = std::fs::read_to_string(&path).expect("read fixture");
     let fixture: Fixture = serde_json::from_str(&text).expect("parse fixture");
     assert_eq!(fixture.algorithm, "java-random-v1");
-    assert!(
-        fixture.vector_count >= 1000,
-        "oracle 向量必须 ≥1000，实际 {}",
-        fixture.vector_count
-    );
+    assert!(fixture.vector_count >= 1000, "oracle 向量必须 ≥1000，实际 {}", fixture.vector_count);
     assert_eq!(fixture.vectors.len(), fixture.vector_count);
 
     let mut replayed = 0usize;
@@ -106,27 +95,15 @@ fn oracle_vectors_replay_byte_for_byte() {
             .map(|category| OfflineCategory {
                 id: category.id.clone(),
                 label: category.label.clone(),
-                pool: category
-                    .pool
-                    .iter()
-                    .map(|id| fixture_material(id, &category.id))
-                    .collect(),
+                pool: category.pool.iter().map(|id| fixture_material(id, &category.id)).collect(),
             })
             .collect();
         let result = offline_uniform_select(&categories, vector.seed, vector.count)
             .unwrap_or_else(|error| panic!("vector #{index}（seed {}）移植失败: {error}", vector.seed));
         for (position, category) in vector.categories.iter().enumerate() {
-            let actual: Vec<&str> = result.selected[position]
-                .1
-                .iter()
-                .map(|material| material.id.as_str())
-                .collect();
+            let actual: Vec<&str> = result.selected[position].1.iter().map(|material| material.id.as_str()).collect();
             let expected: Vec<&str> = category.expected.iter().map(String::as_str).collect();
-            assert_eq!(
-                actual, expected,
-                "vector #{index}（seed {} count {}）分类 {} 选区漂移",
-                vector.seed, vector.count, category.id
-            );
+            assert_eq!(actual, expected, "vector #{index}（seed {} count {}）分类 {} 选区漂移", vector.seed, vector.count, category.id);
         }
         assert_eq!(
             result.fingerprint, vector.expected_fingerprint,
@@ -184,11 +161,7 @@ fn oracle_preference_vectors_replay_byte_for_byte() {
         .expect("evals/preference-draw-vectors.json must exist (server DrawVectorOracleTest generates it)");
     let text = std::fs::read_to_string(&path).expect("read preference fixture");
     let fixture: PreferenceFixture = serde_json::from_str(&text).expect("parse preference fixture");
-    assert!(
-        fixture.vector_count >= 1000,
-        "偏好 oracle 向量必须 ≥1000，实际 {}",
-        fixture.vector_count
-    );
+    assert!(fixture.vector_count >= 1000, "偏好 oracle 向量必须 ≥1000，实际 {}", fixture.vector_count);
     assert_eq!(fixture.vectors.len(), fixture.vector_count);
 
     let mut replayed = 0usize;
@@ -201,11 +174,7 @@ fn oracle_preference_vectors_replay_byte_for_byte() {
             .map(|category| OfflineCategory {
                 id: category.id.clone(),
                 label: category.label.clone(),
-                pool: category
-                    .pool
-                    .iter()
-                    .map(|id| fixture_material(id, &category.id))
-                    .collect(),
+                pool: category.pool.iter().map(|id| fixture_material(id, &category.id)).collect(),
             })
             .collect();
         // 夹具 raw 偏好即全集（enabled 语义由 Java 装载侧保证，回放不筛）。
@@ -220,44 +189,17 @@ fn oracle_preference_vectors_replay_byte_for_byte() {
             .collect();
         if let Some(expected) = &vector.expected_error {
             errors += 1;
-            let actual = offline_preference_select(
-                &categories,
-                &prefs,
-                &vector.settings,
-                vector.seed,
-                vector.count,
-            )
-            .expect_err(&format!(
-                "vector #{index}（seed {}）夹具预期失败但移植成功",
-                vector.seed
-            ));
+            let actual = offline_preference_select(&categories, &prefs, &vector.settings, vector.seed, vector.count)
+                .expect_err(&format!("vector #{index}（seed {}）夹具预期失败但移植成功", vector.seed));
             let (kind, message) = error_shape(&actual);
-            assert_eq!(
-                kind, expected.kind,
-                "vector #{index}（seed {}）错误类型漂移（消息：{message}）",
-                vector.seed
-            );
-            assert_eq!(
-                message, expected.message,
-                "vector #{index}（seed {} count {}）错误文案漂移",
-                vector.seed, vector.count
-            );
+            assert_eq!(kind, expected.kind, "vector #{index}（seed {}）错误类型漂移（消息：{message}）", vector.seed);
+            assert_eq!(message, expected.message, "vector #{index}（seed {} count {}）错误文案漂移", vector.seed, vector.count);
             continue;
         }
-        let result = offline_preference_select(
-            &categories,
-            &prefs,
-            &vector.settings,
-            vector.seed,
-            vector.count,
-        )
-        .unwrap_or_else(|error| panic!("vector #{index}（seed {}）移植失败: {error}", vector.seed));
+        let result = offline_preference_select(&categories, &prefs, &vector.settings, vector.seed, vector.count)
+            .unwrap_or_else(|error| panic!("vector #{index}（seed {}）移植失败: {error}", vector.seed));
         for (position, category) in vector.categories.iter().enumerate() {
-            let actual: Vec<&str> = result.selected[position]
-                .1
-                .iter()
-                .map(|material| material.id.as_str())
-                .collect();
+            let actual: Vec<&str> = result.selected[position].1.iter().map(|material| material.id.as_str()).collect();
             let expected: Vec<&str> = category.expected.iter().map(String::as_str).collect();
             assert_eq!(
                 actual, expected,
@@ -266,11 +208,7 @@ fn oracle_preference_vectors_replay_byte_for_byte() {
             );
         }
         let expected_algorithm = vector.expected_algorithm.as_deref().expect("夹具缺 expectedAlgorithm");
-        assert_eq!(
-            result.algorithm, expected_algorithm,
-            "vector #{index}（seed {}）算法标识漂移",
-            vector.seed
-        );
+        assert_eq!(result.algorithm, expected_algorithm, "vector #{index}（seed {}）算法标识漂移", vector.seed);
         if expected_algorithm == "java-random-w1" {
             weighted += 1;
         }
@@ -278,7 +216,8 @@ fn oracle_preference_vectors_replay_byte_for_byte() {
             result.fingerprint,
             vector.expected_fingerprint.as_deref().expect("夹具缺 expectedFingerprint"),
             "vector #{index}（seed {} count {}）指纹漂移",
-            vector.seed, vector.count
+            vector.seed,
+            vector.count
         );
         assert_eq!(
             result.applied, vector.expected_applied,
@@ -332,9 +271,7 @@ fn oracle_preference_chain_orders_like_server() {
     let vector = fixture_vectors()
         .into_iter()
         .find(|vector| {
-            vector.prefs.len() == 2
-                && vector.prefs.iter().any(|pref| pref.scope == "category")
-                && vector.expected_error.is_none()
+            vector.prefs.len() == 2 && vector.prefs.iter().any(|pref| pref.scope == "category") && vector.expected_error.is_none()
         })
         .expect("夹具须含分类级+全局级双偏好向量");
     let prefs: Vec<_> = vector

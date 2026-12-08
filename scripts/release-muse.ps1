@@ -1,4 +1,4 @@
-﻿# 一键发版脚本：版本四处统一 → CHANGELOG 切段 → 门禁三连 → 提交/打 tag/推送 → G7 干净克隆复验 →
+# 一键发版脚本：版本四处统一 → CHANGELOG 切段 → 门禁三连 → 提交/打 tag/推送 → G7 干净克隆复验 →
 # 制品构建与 SHA-256 → Gitee Release 创建 + 制品附件上传 → 删旧 Release（只保留最新版策略）→ 制品冒烟。
 # 用法：powershell -File scripts\release-muse.ps1 -Version 0.4.0
 # 凭据：Gitee 私人令牌经环境变量 GITEE_TOKEN 或 -Token 传入，脚本不落盘、不入 Git。
@@ -37,6 +37,25 @@ function Write-Step {
     Write-Output ("[{0}] {1} {2}" -f $Name, $Status, $Detail)
 }
 
+# 文本元信息读写：改版本号/切段时保持原文件的 BOM 与行尾风格（pom/openapi/Cargo.toml 均为 LF 无 BOM，
+# 旧实现一律写 CRLF → 版本四处 bump 会把整文件行尾改掉，产生与功能无关的巨大 diff）。
+function Read-TextMeta {
+    param([string]$Path)
+    $bytes = [System.IO.File]::ReadAllBytes($Path)
+    $hasBom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
+    $text = [System.Text.Encoding]::UTF8.GetString($bytes)
+    if ($hasBom) { $text = $text.Substring(1) }
+    $newline = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
+    return @{ HasBom = $hasBom; Newline = $newline; Text = $text }
+}
+
+function Write-TextPreserve {
+    param([string]$Path, [string]$Text, [bool]$HasBom, [string]$Newline)
+    $normalized = ($Text -replace "`r`n", "`n") -replace "`n", $Newline
+    $encoding = if ($HasBom) { [System.Text.UTF8Encoding]::new($true) } else { [System.Text.UTF8Encoding]::new($false) }
+    [System.IO.File]::WriteAllText($Path, $normalized, $encoding)
+}
+
 function Assert-LastExit {
     param([string]$Name, [string]$Output = '')
     if ($LASTEXITCODE -ne 0) { throw "$Name 失败（exit=$LASTEXITCODE）$Output" }
@@ -68,7 +87,11 @@ if ($gitStatus) { throw "工作区不干净，发版前须提交全部变更：`
 $remoteUrl = (& git @GitSafe -C $root remote get-url origin).Trim()
 if ($remoteUrl -notmatch 'gitee\.com[:/]([^/]+)/([^/]+?)(?:\.git)?$') { throw "无法从 origin 解析 Gitee 仓库 slug：$remoteUrl" }
 $slug = "{0}/{1}" -f $Matches[1], $Matches[2]
-Write-Step 'precheck' 'passed' "slug=$slug dryRun=$DryRun"
+# 已发布判定改用远端标签（Gitee tag）为准：本地 CHANGELOG 文本会被干跑切段污染，不能当发布证据
+$remoteTagLines = @(& git @GitSafe -C $root ls-remote --tags origin "refs/tags/v$Version" 2>$null)
+if ($LASTEXITCODE -ne 0) { throw "查询远端标签失败（exit=$LASTEXITCODE）" }
+if ($remoteTagLines.Count -gt 0) { throw "远端已存在标签 v$Version：该版本已发布，禁止重复发版（如需重发请改版本号）" }
+Write-Step 'precheck' 'passed' "slug=$slug dryRun=$DryRun remoteTagAbsent=v$Version"
 
 # ---- 1. 版本四处一致性校验 + 统一 bump ----
 $versionFiles = @(
@@ -86,40 +109,55 @@ foreach ($file in $versionFiles) {
 $distinct = @($oldVersions | Select-Object -Unique)
 if ($distinct.Count -ne 1) { throw "四处版本不一致（$($oldVersions -join ' / ')），先人工对齐再发版" }
 $oldVersion = $distinct[0]
-if ($oldVersion -eq $Version -and -not $DryRun) {
-    $changelogText = Get-Content -LiteralPath (Join-Path $root 'CHANGELOG.md') -Raw -Encoding UTF8
-    if ($changelogText -match [regex]::Escape("## [$Version]")) { throw "CHANGELOG 已存在 [$Version] 段：版本可能已发布，请勿重复发版" }
-}
+# 注：原「CHANGELOG 已存在 [版本] 段即视为已发布」的本地判定已移至步骤 0（远端 tag 为准）——
+#     干跑会切段写盘，本地 CHANGELOG 文本不能作为发布证据（否则干跑一次就自锁，见 §211）。
+$bumpPlanned = @()
 foreach ($file in $versionFiles) {
     if ($oldVersion -eq $Version) { break }
-    $lines = Get-Content -LiteralPath $file.Path -Encoding UTF8
+    $meta = Read-TextMeta -Path $file.Path
+    $lines = $meta.Text -split "`r`n|`n"
     for ($i = 0; $i -lt $lines.Count; $i++) {
         if ($lines[$i] -match $file.Pattern) {
             $lines[$i] = $lines[$i] -replace [regex]::Escape($Matches[1]), $Version
             break
         }
     }
-    [System.IO.File]::WriteAllText($file.Path, ($lines -join "`r`n") + "`r`n", $Utf8NoBom)
+    $bumpPlanned += $file.Path
+    if (-not $DryRun) {
+        Write-TextPreserve -Path $file.Path -Text ($lines -join "`n") -HasBom $meta.HasBom -Newline $meta.Newline
+    }
 }
-if ($oldVersion -ne $Version) {
+if ($oldVersion -ne $Version -and -not $DryRun) {
     $exit = Invoke-NativeQuiet -FilePath 'cargo' -ArgumentList @('check', '--quiet', '--manifest-path', (Join-Path $root 'Cargo.toml')) -Label 'cargo check root'
     if ($exit -ne 0) { throw "cargo check（root workspace，刷新 Cargo.lock）失败（exit=$exit）" }
     $exit = Invoke-NativeQuiet -FilePath 'cargo' -ArgumentList @('check', '--quiet', '--manifest-path', (Join-Path $root 'apps\desktop\Cargo.toml')) -Label 'cargo check desktop'
     if ($exit -ne 0) { throw "cargo check（desktop，刷新 Cargo.lock）失败（exit=$exit）" }
 }
-Write-Step 'version-bump' 'passed' "$oldVersion -> $Version（pom / openapi / workspace Cargo.toml / desktop Cargo.toml + 双 Cargo.lock）"
+$bumpDetail = "$oldVersion -> $Version（pom / openapi / workspace Cargo.toml / desktop Cargo.toml + 双 Cargo.lock）"
+if ($DryRun) { $bumpDetail += '；干跑：仅演算不写盘（工作区保持干净，可重复干跑）' }
+Write-Step 'version-bump' 'passed' $bumpDetail
 
-# ---- 2. CHANGELOG 切段：[未发布] -> [x.y.z] - 日期 ----
+# ---- 2. CHANGELOG 切段：[未发布] -> [x.y.z] - 日期（幂等：目标段已存在则复用，不重复切）----
 $changelogPath = Join-Path $root 'CHANGELOG.md'
-$changelog = Get-Content -LiteralPath $changelogPath -Raw -Encoding UTF8
-if ($changelog -notmatch '(?m)^## \[未发布\]\s*$') { throw 'CHANGELOG 缺少 [未发布] 段，无法切段' }
-if ($changelog -match [regex]::Escape("## [$Version]")) { throw "CHANGELOG 已存在 [$Version] 段：请更换版本号或先回滚" }
-$changelog = [regex]::Replace($changelog, '(?m)^## \[未发布\]\s*$', "## [$Version] - $releaseStamp", 'Multiline')
-[System.IO.File]::WriteAllText($changelogPath, $changelog, $Utf8NoBom)
-# 发布说明 = 新版本段正文（去掉段标题行与其后空行）。
-$sectionText = [regex]::Match($changelog, "(?s)## \[$([regex]::Escape($Version))\].*?(?=\n## |\z)").Value
-$releaseBody = ($sectionText -split "`n" | Where-Object { $_ -notmatch '^## \[' }) -join "`n"
-Write-Step 'changelog-cut' 'passed' "[$Version] - $releaseStamp"
+$changelogMeta = Read-TextMeta -Path $changelogPath
+$changelog = $changelogMeta.Text
+$targetPattern = '(?s)## \[$([regex]::Escape($Version))\].*?(?=\n## |\z)'
+$hasTarget = $changelog -match $targetPattern
+$hasUnreleased = $changelog -match '(?m)^## \[未发布\]\s*$'
+if ($hasTarget) {
+    # 目标段已存在（上一轮干跑切段后已提交，或人工先行落段）：复用其正文，不再切段。
+    $releaseBody = ([regex]::Match($changelog, $targetPattern).Value -split "`n" | Where-Object { $_ -notmatch '^## \[' }) -join "`n"
+    Write-Step 'changelog-cut' 'passed' "[$Version] 段已存在，复用其正文（不重复切段）"
+} elseif ($hasUnreleased) {
+    $changelog = [regex]::Replace($changelog, '(?m)^## \[未发布\]\s*$', "## [$Version] - $releaseStamp", 'Multiline')
+    $releaseBody = ([regex]::Match($changelog, $targetPattern).Value -split "`n" | Where-Object { $_ -notmatch '^## \[' }) -join "`n"
+    if (-not $DryRun) {
+        Write-TextPreserve -Path $changelogPath -Text $changelog -HasBom $changelogMeta.HasBom -Newline $changelogMeta.Newline
+    }
+    Write-Step 'changelog-cut' 'passed' "[$Version] - $releaseStamp（干跑：仅演算不写盘）"
+} else {
+    throw 'CHANGELOG 既无 [未发布] 段也无目标版本段，无法生成发布说明：请先补 [未发布] 段'
+}
 
 # ---- 3. 门禁三连（主工作区） ----
 if ($SkipGates) {
