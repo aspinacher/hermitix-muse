@@ -45,6 +45,7 @@ try {
 Invoke-Step -Name 'desktop-test' -FilePath 'cargo' -ArgumentList @('test', '--bin', 'hermitix-muse-desktop') -WorkingDirectory (Join-Path $root 'apps\desktop')
     Invoke-Step -Name 'java-package' -FilePath $Maven -ArgumentList @('-B', 'package') -WorkingDirectory (Join-Path $root 'server')
     Invoke-Step -Name 'desktop-build' -FilePath 'cargo' -ArgumentList @('build') -WorkingDirectory (Join-Path $root 'apps\desktop')
+Invoke-Step -Name 'security-audit' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'security-audit.ps1')) -WorkingDirectory $root
     $summary = [ordered]@{ status = 'passed'; steps = $steps } | ConvertTo-Json -Depth 6
     $summaryPath = Join-Path $root 'artifacts\execution-logs\verify-summary.json'
     $summary | Out-File -LiteralPath $summaryPath -Encoding utf8
