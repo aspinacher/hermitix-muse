@@ -20,3 +20,14 @@ $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $package).Hash.ToLowerInvar
 $result = [ordered]@{ status = 'passed'; name = 'PSScriptAnalyzer'; version = $Version; manifest = $manifest; packageSha256 = $hash; source = $uri } | ConvertTo-Json
 $result | Out-File -LiteralPath (Join-Path $logRoot 'devtools-install.json') -Encoding utf8
 Write-Output $result
+
+# 可选：pre-push hook（推送前自动跑六步门禁，约 45s；--no-verify 可跳过）
+Write-Host "→ 安装 pre-push hook..."
+$hookSrc = Join-Path $PSScriptRoot "pre-push-hook.sh"
+$hookDst = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) ".git/hooks/pre-push"
+if (Test-Path $hookSrc) {
+  Copy-Item $hookSrc $hookDst -Force
+  Write-Host "  hook 已安装到 $hookDst"
+} else {
+  Write-Host "  hook 源不存在（$hookSrc），跳过"
+}
