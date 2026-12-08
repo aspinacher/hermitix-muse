@@ -81,8 +81,10 @@ fn add_history_row(ui: &Ui, item: DrawResponse) {
         row.append(&saved_note);
     }
     let note = gtk::Entry::new();
-    note.set_placeholder_text(Some("备注（最多 500 字）"));
-    note.set_max_length(500);
+    // 备注上限来自服务端 bootstrap 下发的 history.note.max.length（反硬编码：改库即时生效）。
+    let note_max = ui.limits.borrow().note_max_length;
+    note.set_placeholder_text(Some(&format!("备注（最多 {note_max} 字）")));
+    note.set_max_length(note_max as i32);
     note.set_text(item.note.as_deref().unwrap_or(""));
     row.append(&note);
     let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);

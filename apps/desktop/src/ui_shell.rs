@@ -340,6 +340,12 @@ pub(crate) fn apply_bootstrap(ui: &Ui, bootstrap: &Bootstrap) {
     *ui.category_fields.borrow_mut() = bootstrap.category_fields.clone();
     // 业务设置快照：设置页「服务端业务配置（只读）」的数据源。
     *ui.bootstrap_settings.borrow_mut() = bootstrap.settings.iter().map(|(key, value)| (key.clone(), *value)).collect();
+    // 抽卡历史备注上限（反硬编码：改库即时生效，桌面端不再写死 500）。
+    // 缺键按缺省兜底并显式告警（不静默假装成服务端配置）——服务端同键缺失时会在写备注时拒绝。
+    let note_max = bootstrap.settings.get("history.note.max.length").copied().unwrap_or_else(|| {
+        append_log(ui, LogLevel::Warn, "bootstrap 未下发 history.note.max.length：备注输入框暂用 500 字上限（服务端写入仍以其库值为准）");
+        500
+    });
     if ui.settings_built.get() {
         render_settings_server_list(ui);
     }
@@ -409,6 +415,7 @@ pub(crate) fn apply_bootstrap(ui: &Ui, bootstrap: &Bootstrap) {
         max_tags,
         page_size_default: bootstrap.settings.get("materials.page.size.default").copied().unwrap_or(20).clamp(1, 2000) as u32,
         page_size_max: bootstrap.settings.get("materials.page.size.max").copied().unwrap_or(200).clamp(1, 2000) as u32,
+        note_max_length: note_max.max(1) as u32,
     };
 }
 pub(crate) fn connect_service(ui: &Rc<Ui>) {

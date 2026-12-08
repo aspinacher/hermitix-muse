@@ -27,10 +27,20 @@ pub(crate) struct Limits {
     pub(crate) page_size_default: u32,
     /// 词条管理每页条数上限（V12，来自 materials.page.size.max）。
     pub(crate) page_size_max: u32,
+    /// 抽卡历史备注最大长度（来自 history.note.max.length；服务端同键，改库即时生效）。
+    pub(crate) note_max_length: u32,
 }
 impl Default for Limits {
     fn default() -> Self {
-        Self { max_categories: 8, min_count: 1, max_count: 20, max_tags: 8, page_size_default: 20, page_size_max: 200 }
+        Self {
+            max_categories: 8,
+            min_count: 1,
+            max_count: 20,
+            max_tags: 8,
+            page_size_default: 20,
+            page_size_max: 200,
+            note_max_length: 500,
+        }
     }
 }
 
