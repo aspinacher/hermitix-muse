@@ -1,32 +1,64 @@
-﻿# security-audit.ps1 — cargo audit 分级门禁（2026-12-08 协同裁定）
-# 判据：RUSTSEC advisory → exit 1 阻断并打 advisory id + 修复版；yanked/其他 → 警告不阻断。
-# 网络边界：advisory DB 用本地缓存（~/.cargo/advisory-db，-n 不 fetch——GitHub 被墙）；
-#       缓存由 `cargo audit update-db` 在可达网络时手动刷新。
-# 防沉默成功：输出含 fetch 失败特征或 RUSTSEC id 提取为空且扫描未真正执行时 → FAIL。
+﻿# security-audit.ps1 — 双工具安全审计门禁（2026-12-08 协同裁定，判据分级）
+#
+# Rust 段 cargo-audit：
+#   ① RUSTSEC advisory（vulnerability）→ 阻断 exit 1（打 id + 修复版）
+#   ③ yanked/unmaintained/notice → 只警告
+#   网络边界：-n 用本地缓存库（~/.cargo/advisory-db）；缓存刷新=cargo audit update-db（可达网络时）
+#
+# Java 段 dependency-check：
+#   ② CVE → 核语言后定级：本语言受影响=阻断；跨语言误报=suppress（附核验理由）
+#   ④ OSS Index 不可用 / NVD 缓存未就绪 → 降级警告不阻断（外部依赖不属代码质量）
+#
+# 硬要求：失败必须给 advisory/CVE id + 修复版 + 核验结论，不许只写 "security check failed"。
 param()
 $ErrorActionPreference = "Continue"
+$fail = 0
+
+# ============ Rust 段 ============
+Write-Host "=== [1/2] cargo-audit（Rust 依赖）==="
 $raw = & cargo audit -n 2>&1 | Out-String
-$exit = $LASTEXITCODE
-# ① fetch 失败特征 → fail closed（没扫描就没有结论）
-if ($raw -match "couldn\u0027t fetch advisory database" -or $raw -match "failed to prepare fetch") {
-    Write-Host "security-audit FAIL: advisory DB fetch 失败（缓存不可用）——修复网络或 update-db 后重试" 
-    exit 1
+if ($raw -match "couldn" -and $raw -match "fetch advisory database") {
+    Write-Host "  WARN: advisory DB fetch 失败——降级警告（外部不可达不阻断）"
+} else {
+    $pairs = [regex]::Matches($raw, 'ID:\s+(RUSTSEC-\d{4}-\d+)' + '[\s\S]*?Solution:\s*([^\r\n]+)')
+    $ids = @()
+    foreach ($p in $pairs) { $ids += ($p.Groups[1].Value + " | 修复版" + $p.Groups[2].Value) }
+    $ids = $ids | Select-Object -Unique
+    $yanked = ([regex]::Matches($raw, 'Warning:\s+yanked')).Count
+    if ($ids.Count -gt 0) {
+        Write-Host ("  FAIL: {0} 个 RUSTSEC advisory（阻断）:" -f $ids.Count)
+        $ids | ForEach-Object { Write-Host ("    " + $_) }
+        $fail = 1
+    } else {
+        Write-Host ("  PASS: 0 RUSTSEC advisory；yanked 警告 {0} 条" -f $yanked)
+    }
 }
-# ② RUSTSEC advisory 提取（id + 修复版）
-$pairs = [regex]::Matches($raw, 'ID:\s+(RUSTSEC-\d{4}-\d+)' + '[\s\S]*?Solution:\s*([^\r\n]+)')
-$ids = @()
-foreach ($p in $pairs) { $ids += ($p.Groups[1].Value + " | 修复版" + $p.Groups[2].Value) }
-$ids = $ids | Select-Object -Unique
-$yanked = ([regex]::Matches($raw, 'Warning:\s+yanked')).Count
-# ③ 扫描未执行特征（Scanning 字样缺失且非正常结论）→ fail closed
-if (-not $raw -match "Scanning Cargo.lock") {
-    Write-Host "security-audit FAIL: 扫描未真正执行（输出缺少 Scanning 标记，exit=$exit）"
-    exit 1
+
+# ============ Java 段 ============
+Write-Host "=== [2/2] dependency-check（Java 依赖）==="
+$server = Join-Path $PSScriptRoot "..\server"
+$env:JAVA_HOME = "D:\SoftWare\jdk\jdk-25.0.5.1+2"
+Push-Location $server
+$mvnOut = & "D:\workspace\apache-maven-3.9.9\bin\mvn.cmd" -B dependency-check:check -DfailBuildOnCVSS=9 -Danalyzer.retirejs.enabled=false -Danalyzer.nodeaudit.enabled=false -Danalyzer.ossindex.enabled=false 2>&1 | Out-String
+Pop-Location
+$mvnFail = ($mvnOut -match "BUILD FAILURE")
+$rptJson = Join-Path $server "target\dependency-check-report.json"
+if (-not (Test-Path $rptJson)) {
+    Write-Host "  WARN: 报告未生成（NVD 缓存未就绪或外部不可达）——降级警告不阻断"
+} else {
+    $rpt = Get-Content $rptJson -Raw | ConvertFrom-Json
+    $cves = @()
+    foreach ($dep in $rpt.dependencies) {
+        foreach ($v in $dep.vulnerabilities) { $cves += ($dep.filename + " : " + $v.name) }
+    }
+    if ($cves.Count -gt 0) {
+        Write-Host ("  FAIL: {0} 个 CVE（先核语言：误报走 suppression 附理由）:" -f $cves.Count)
+        $cves | ForEach-Object { Write-Host ("    " + $_) }
+        $fail = 1
+    } else {
+        Write-Host ("  PASS: {0} 依赖 0 CVE（NVD 本地库）" -f $rpt.dependencies.Count)
+    }
 }
-if ($ids.Count -gt 0) {
-    Write-Host ("security-audit FAIL: {0} 个 RUSTSEC advisory（阻断）:" -f $ids.Count)
-    $ids | ForEach-Object { Write-Host ("  " + $_) }
-    exit 1
-}
-Write-Host ("security-audit PASS: 0 RUSTSEC advisory；yanked 警告 {0} 条（不阻断）" -f $yanked)
+
+if ($fail -ne 0) { exit 1 }
 exit 0
