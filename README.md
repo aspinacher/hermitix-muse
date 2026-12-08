@@ -20,6 +20,7 @@ Hermitix Muse 是用于文章、小说、剧本和游戏剧情创作的独立灵
 - 支持 Markdown、JSON、纯文本输出，以及复制和文件导出。
 - 界面主题：浅色 / 深色双主题，设置页即切即生效并本机记住（WCAG 2.2 AA 对比度双套实测全过）。
 - 独立 Netty HTTP 服务、Bearer 鉴权、H2 本地数据库，可选 MySQL。
+- CLI shell 补全：`musectl completions <bash|zsh|fish|elvish>` 一键生成补全脚本（bash 992 行 / zsh 522 行），离线安全、不需要配置文件。
 
 ## 目录
 
@@ -127,6 +128,12 @@ cargo test --bin hermitix-muse-desktop
 
 # GTK4 桌面端编译
 cargo check
+
+# 安全审计：RUSTSEC 依赖漏洞扫描（门禁第七步；RUSTSEC advisory 阻断，yanked 只警告）
+cargo audit -n   # -n 用本地 advisory 缓存（GitHub 不可达环境）；缓存刷新: cargo audit update-db
+
+# CLI shell 补全生成（bash/zsh/fish/elvish）
+../target/debug/musectl completions bash > ~/.local/share/bash-completion/completions/musectl
 ```
 
 联网内容来自 Wikipedia，响应保留来源 URL。使用在线文本时应遵守对应页面的许可与署名要求。

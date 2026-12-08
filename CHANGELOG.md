@@ -17,6 +17,7 @@
 
 ### 变更
 
+- **双侧安全审计落地**：Rust 侧 cargo-audit 纳入门禁第七步（RUSTSEC advisory 阻断、yanked 警告不阻断的分级判据，正反例双验）；serde/serde_json 升 1.0.157 修复 RUSTSEC-2026-0649/0650；Java 侧 OWASP dependency-check 跑通（NVD 本地缓存，17 依赖 0 漏洞，CVE-2026-0994 核为 Python-only 误报已 suppress）。
 - **死代码清零 + clippy --all-targets 全绿**：删 5 处拆分残留死代码（残 PurposeCard/capture_popover/workspace_scenes/PROJECTS_WIDE_BREAKPOINT/notebook 字段）；修 #[cfg(test)] 迁移丢失（tests 曾编入正常 bin）与 5 处孤儿指针 doc；三 crate --all-targets 0 警告 0 错误；门禁六步全 0。
 - **变更记录分层归档（规则22⑪）**：CHANGELOG 策展为四节摘要（50.8KB→3.9KB）+ 两卷归档（开发期明细 75KB / 0.1.0-0.3.0 22KB）；开发交接 §1-§164 分卷归档（母 48KB）；双索引登记。
 - **代码尺寸治理（规则22）全量达标**：六超限文件全部 ≤800 行（MuseService 1790→791 / ui.rs 3038→685 / commands 1276→651 / offline-prefs 1253→571 / output 1008→605 / library_window 999→772），新增 14 个职责模块；完整拆分轨迹见 `docs/方案文档/重构拆分方法-2026-12-07.md`，逐刀明细见归档《变更记录-0.4.0-开发期完整明细.md》。
