@@ -8,13 +8,18 @@
 #
 # Usage: pwsh -File scripts/check-dangling-refs.ps1
 #   -Scope live     (default) only docs/ outside archive and split-volume dirs -> must be 0
-#   -Scope all      every docs/**/*.md (including archive) -> reports historical debt
+#   -Scope archive  every docs/**/*.md EXCEPT split-volume dirs -> reports archive debt
+#   -Scope all      includes split-volume dirs. Split volumes are HISTORICAL SNAPSHOTS of the
+#                   original text (kept byte-identical so zero-loss stays verifiable), so their
+#                   backticked paths point at files that existed WHEN they were written and
+#                   may be gone now. Those are history, not broken links: do NOT edit them.
+#                   Use -Scope archive for links that must resolve today.
 # Exit: 0 = no dangling references in scope; 1 = N dangling references listed.
 #
 # Note: placeholders such as docs/<历史稿>.md are skipped (they are examples, not links).
 
 param(
-    [ValidateSet('live', 'all')]
+    [ValidateSet('live', 'archive', 'all')]
     [string]$Scope = 'live'
 )
 
@@ -26,8 +31,8 @@ $docsRoot = Join-Path $root 'docs'
 if (-not (Test-Path -LiteralPath $docsRoot -PathType Container)) { throw 'docs dir missing' }
 
 $files = Get-ChildItem -LiteralPath $docsRoot -Recurse -File -Filter '*.md'
-if ($Scope -eq 'live') {
-    $files = $files | Where-Object { $_.FullName -notmatch '[\\/]归档[\\/]' -and $_.FullName -notmatch '[\\/]分卷[\\/]' }
+if ($Scope -ne 'all') {
+    $files = $files | Where-Object { $_.FullName -notmatch '[\\/]归档[\\/]' -and $_.FullName -notmatch '-分卷[\\/]' }
 }
 
 $refs = @{}

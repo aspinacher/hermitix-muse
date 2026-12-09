@@ -54,7 +54,7 @@ Invoke-Step -Name 'migration-defaults' -FilePath 'powershell' -ArgumentList @('-
 Invoke-Step -Name 'hardcoded-thresholds' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-hardcoded-thresholds.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'doc-sections' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-doc-sections.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'contract-uniqueness' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-contract-uniqueness.ps1')) -WorkingDirectory $root
-Invoke-Step -Name 'dangling-refs' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-dangling-refs.ps1')) -WorkingDirectory $root
+Invoke-Step -Name 'dangling-refs' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-dangling-refs.ps1'), '-Scope', 'archive') -WorkingDirectory $root
 Invoke-Step -Name 'doc-sizes' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-doc-sizes.ps1')) -WorkingDirectory $root
     $summary = [ordered]@{ status = 'passed'; stepCount = $steps.Count; steps = $steps } | ConvertTo-Json -Depth 6
     $summaryPath = Join-Path $root 'artifacts\execution-logs\verify-summary.json'
