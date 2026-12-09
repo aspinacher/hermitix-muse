@@ -3,6 +3,42 @@
 use clap::{Args, Parser, Subcommand};
 use std::path::PathBuf;
 
+/// 帮助里的示例清单（**单一真源**）：每项 = (用途说明, 可直接复制的命令)。
+///
+/// 成熟 CLI 惯例（2026-12-09 联网调研）：Rust 社区共识是「在 `after_help` 里给几条示例命令，
+/// 用户最爱直接复制粘贴」（users.rust-lang.org：What do people expect from a CLI in terms of
+/// documentation）；clap 官方把 `after_help` 定位为「出现在选项之后的自由说明文本」，正是为此设计。
+///
+/// 两条自律：
+///   1. 每个示例命令都**必须能被 clap 解析**——由 `examples_are_parseable` 测试逐条验证
+///      （用 `try_parse_from`，只做参数校验、不触网）；
+///   2. 示例覆盖全部主要命令族，避免「帮助里有的命令族一个示例都没有」。
+pub const EXAMPLES: &[(&str, &str)] = &[
+    ("检查服务端是否可达", "musectl health"),
+    ("拉取分类与业务上限并刷新本地缓存", "musectl bootstrap"),
+    ("列出素材分类", "musectl categories"),
+    ("按分类抽 3 组（给定种子可复现）", "musectl draw -c character -r 3 --seed 42"),
+    ("按抽卡目的抽卡（目的通道，种子可复现）", "musectl draw --purpose <目的ID> --seed 42"),
+    ("按标签筛选抽卡（多标签交集）", "musectl draw -c character --tags 剑器 --seed 42"),
+    ("查看抽卡历史", "musectl draws --limit 10"),
+    ("只看收藏的抽卡记录", "musectl favorites list"),
+    ("检索启用中的词条", "musectl materials list --status ENABLED"),
+    ("列出创作工程（含已归档）", "musectl projects list"),
+    ("只列出已归档工程（便于恢复）", "musectl projects list --archived"),
+    ("机器可读输出（成功与失败均为 JSON）", "musectl --output json draw -c character --seed 42"),
+];
+
+/// 生成 `--help` 末尾的示例区块文本。
+pub fn examples_help() -> String {
+    let mut text = String::from("\n示例：\n");
+    for (purpose, command) in EXAMPLES {
+        text.push_str(&format!("  {command}\n      {purpose}\n"));
+    }
+    text.push_str("\n环境变量：MUSE_SERVER_URL / MUSE_TOKEN / MUSE_PROFILE / MUSE_OUTPUT / MUSE_CACHE_DIR\n");
+    text.push_str("退出码：0 成功 · 2 用法/本地错误 · 3 连接失败 · 4 服务端业务拒绝 · 5 服务端内部错误\n");
+    text
+}
+
 #[derive(Debug, Parser)]
 #[command(
     name = "musectl",

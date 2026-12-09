@@ -13,14 +13,18 @@ mod run_projects;
 mod tests;
 
 use clap::CommandFactory;
-use clap::Parser;
+use clap::FromArgMatches;
 use cli::Cli;
 use cli::Command;
 use config::MuseConfig;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    let cli = Cli::parse();
+    // 帮助末尾挂示例区块（成熟 CLI 惯例：after_help 给可复制示例，见 cli::EXAMPLES）。
+    // 用 Cli::command() 链式追加而非 derive 属性——derive 的属性参数要求常量表达式，
+    // 而示例清单要保持「结构化单一真源 + 可被测试逐条验证可解析」。
+    let matches = Cli::command().after_help(cli::examples_help()).get_matches();
+    let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|error| error.exit());
 
     // shell 补全（不需要配置文件，提前返回）
     if let Command::Completions { shell } = cli.command {

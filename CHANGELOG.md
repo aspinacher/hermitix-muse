@@ -29,6 +29,9 @@
 ### 新增
 
 - **P1 页面不重复上下文名**（P2-4 收口）：偏好归属下拉原把 label 渲染成「工程名 / 目的名」，违反需求 CON-06 与原型 P-1 / W-02（判定框 □ = 当时未通过）。现改为只列当前工程的目的、label 为纯目的名（当前工程已在顶栏；工程切换器已于 2026-12-06 移除，列其他工程的目的本就是遗留无用选项）；偏好列表补归属目的名（补信息而非重复工程名）；随修复删除只写不读的 `project_ids` 死存储；新增 `scripts/check-no-context-repeat.ps1`（门禁第 18 步）守护该口径。
+### 新增
+
+- **CLI 帮助示例区块**：`musectl --help` 末尾给出 **12 条可直接复制的示例**（覆盖 health/bootstrap/categories/draw/draws/favorites/materials/projects 与机器可读输出），并附**环境变量**与**退出码契约**（此前只在设计文档里，`--help` 看不到）。示例清单是**结构化单一真源**（`cli::EXAMPLES`），并由三项测试守护：每个示例必须能被 clap 解析、示例数 ≥10、覆盖 8 个命令族——命令树改名后示例会被立刻检出。
 ### 变更
 
 - **双侧安全审计落地**：Rust 侧 cargo-audit 纳入门禁第七步（RUSTSEC advisory 阻断、yanked 警告不阻断的分级判据，正反例双验）；serde/serde_json 升 1.0.157 修复 RUSTSEC-2026-0649/0650；Java 侧 OWASP dependency-check 跑通（NVD 本地缓存，17 依赖 0 漏洞，CVE-2026-0994 核为 Python-only 误报已 suppress）。

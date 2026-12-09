@@ -525,3 +525,41 @@ fn project_human_rendering_handles_empty_list() {
     let text = crate::output::render_projects(&[]);
     assert!(text.contains("无创作工程"), "空列表应给明确空态文案：{text}");
 }
+// ---- 帮助示例（成熟 CLI 惯例：after_help 给可复制示例，见 cli::EXAMPLES） ----
+
+/// 正例：**每个示例命令都必须能被 clap 解析**——只做参数校验、不触网。
+/// 这条测试是示例清单的守门人：命令树改名/改参数后，示例会立刻被检出（否则帮助里留着过期命令）。
+#[test]
+fn examples_are_parseable() {
+    for (purpose, command) in crate::cli::EXAMPLES {
+        let argv: Vec<&str> = command.split_whitespace().collect();
+        assert_eq!(argv[0], "musectl", "示例应以 musectl 开头：{purpose}");
+        // 注意：try_parse_from 的**第一个参数就是二进制名**，不能剔除 argv[0]。
+        // 占位符（如 <目的ID>）替换为合法值再解析——示例文本面向人，占位符不参与参数校验。
+        let argv: Vec<String> =
+            argv.into_iter().map(|token| if token.starts_with('<') { "placeholder".to_string() } else { token.to_string() }).collect();
+        let parsed = Cli::try_parse_from(argv.clone());
+        assert!(parsed.is_ok(), "示例必须可解析：{command}（{purpose}）——错误：{:?}", parsed.err());
+    }
+}
+
+/// 正例：示例覆盖全部主要命令族，且数量达标（可度量指标：示例数 ≥ 10）。
+#[test]
+fn examples_cover_main_command_families() {
+    let commands: Vec<&str> = crate::cli::EXAMPLES.iter().map(|(_, command)| *command).collect();
+    assert!(crate::cli::EXAMPLES.len() >= 10, "帮助示例数量应 ≥10（当前 {}），否则命令族覆盖不足", crate::cli::EXAMPLES.len());
+    for family in ["health", "bootstrap", "categories", "draw", "draws", "favorites", "materials", "projects"] {
+        assert!(commands.iter().any(|command| command.contains(family)), "示例应覆盖命令族 {family}（当前示例：{commands:?}）");
+    }
+}
+
+/// 正例：示例区块文本包含全部示例命令与环境变量/退出码说明（help 是唯一入口，不能缺关键约定）。
+#[test]
+fn examples_help_text_contains_all_examples() {
+    let text = crate::cli::examples_help();
+    for (_, command) in crate::cli::EXAMPLES {
+        assert!(text.contains(command), "示例区块文本必须包含示例：{command}");
+    }
+    assert!(text.contains("MUSE_SERVER_URL"), "应说明环境变量");
+    assert!(text.contains("退出码"), "应说明退出码契约");
+}
