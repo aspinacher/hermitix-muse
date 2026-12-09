@@ -200,12 +200,22 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Split oversized docs into volumes under a byte cap.")
     parser.add_argument("--max-bytes", type=int, default=DEFAULT_CAP)
     parser.add_argument("--docs-root", default="docs")
+    parser.add_argument(
+        "--paths",
+        nargs="*",
+        default=None,
+        help="explicit files to split (relative to repo root); use for files outside --docs-root, e.g. 开发交接.md",
+    )
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
-    docs_root = ROOT / args.docs_root
+    if args.paths:
+        candidates = [ROOT / path for path in args.paths]
+    else:
+        docs_root = ROOT / args.docs_root
+        candidates = list(docs_root.rglob("*.md"))
     oversized = sorted(
-        (path for path in docs_root.rglob("*.md") if path.stat().st_size > 15000 and "分卷" not in path.parts),
+        (path for path in candidates if path.stat().st_size > 15000 and "分卷" not in path.parts),
         key=lambda path: path.stat().st_size,
         reverse=True,
     )

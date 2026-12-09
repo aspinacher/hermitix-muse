@@ -25,7 +25,10 @@ $root = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $docsRoot = Join-Path $root 'docs'
 if (-not (Test-Path -LiteralPath $docsRoot -PathType Container)) { throw 'docs dir missing' }
 
-$files = Get-ChildItem -LiteralPath $docsRoot -Recurse -File -Filter '*.md'
+$files = @(Get-ChildItem -LiteralPath $docsRoot -Recurse -File -Filter '*.md')
+# 根目录文档同样受规则22 约束（开发交接/CHANGELOG/README 等母文件也在上下文读取路径上）。
+$rootDocs = @(Get-ChildItem -LiteralPath $root -File -Filter '*.md')
+$files = @($files) + @($rootDocs)
 if ($Scope -eq 'live') {
     $files = $files | Where-Object { $_.FullName -notmatch '[\\/]归档[\\/]' -and $_.FullName -notmatch '[\\/]分卷[\\/]' }
 }

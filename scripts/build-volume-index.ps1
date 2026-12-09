@@ -43,7 +43,7 @@ foreach ($v in $vols) {
     if ($last -eq '') { $last = '（卷末）' }
     $lines += ('| `' + $v.Name + '` | ' + $v.Length + ' | ' + $first + ' … ' + $last + ' |')
 }
-$indexPath = [System.IO.Path]::ChangeExtension($originalPath, $null) + '-索引.md'
+$indexPath = Join-Path ([System.IO.Path]::GetDirectoryName($originalPath)) (([System.IO.Path]::GetFileNameWithoutExtension($originalPath)) + '-索引.md')
 [System.IO.File]::WriteAllText($indexPath, (($lines -join "`n") + "`n"), $utf8)
 Remove-Item -LiteralPath $originalPath -Force
 Write-Host ('index written: ' + $indexPath + ' (' + (Get-Item -LiteralPath $indexPath).Length + ' B), ' + $vols.Count + ' volume(s), original removed')
