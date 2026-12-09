@@ -69,6 +69,7 @@ Invoke-Step -Name 'stage-summary-sections' -FilePath 'powershell' -ArgumentList 
 Invoke-Step -Name 'settings-key-count' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-settings-key-count.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'migration-immutability' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-migration-immutability.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'readme-claims' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-readme-claims.ps1')) -WorkingDirectory $root
+Invoke-Step -Name 'risk-register-coverage' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-risk-register-coverage.ps1')) -WorkingDirectory $root
     $summary = [ordered]@{ status = 'passed'; stepCount = $steps.Count; steps = $steps } | ConvertTo-Json -Depth 6
     $summaryPath = Join-Path $root 'artifacts\execution-logs\verify-summary.json'
     $summary | Out-File -LiteralPath $summaryPath -Encoding utf8
