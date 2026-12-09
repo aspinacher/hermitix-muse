@@ -46,8 +46,8 @@ $rules = @(
     },
     [pscustomobject]@{
         Parent = '开发交接-索引.md'
-        Child = '开发交接-分卷/开发交接-卷02.md'
-        MustContain = @('### 211\.18 第五批')
+        Child = '开发交接-分卷/开发交接-卷02-分卷/开发交接-卷02-卷01.md'
+        MustContain = @('### 211\.18 第五批', '### 211\.21 第八批')
     },
     [pscustomobject]@{
         Parent = '开发交接-索引.md'
