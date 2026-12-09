@@ -139,6 +139,8 @@ pub(crate) struct Ui {
     pub(crate) conn_status_label: gtk::Label,
     /// 设置页「新建工程」反馈行：创建成功/失败与后续引导。
     pub(crate) settings_status: gtk::Label,
+    /// 设置页「已归档工程」区块容器（渲染已归档工程 + 恢复按钮；P1-6 恢复入口）。
+    pub(crate) settings_archived_box: gtk::Box,
     /// 设置页「抽卡默认值」控件（轮数/格式/布局）与本机保存状态行。
     pub(crate) pref_rounds: gtk::SpinButton,
     pub(crate) pref_format: gtk::DropDown,

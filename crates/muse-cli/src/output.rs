@@ -256,6 +256,25 @@ pub fn render_history_toggle(response: &DrawResponse) -> String {
     format!("抽卡历史 {} 收藏状态：{}\n", response.id, if response.favorite { "★ 已收藏" } else { "未收藏" })
 }
 
+/// 创作工程列表渲染（human）：工程名 + 状态 + 目的数 + id（id 供 archive/restore 使用）。
+pub fn render_projects(projects: &[muse_core::Project]) -> String {
+    if projects.is_empty() {
+        return "（无创作工程）\n".to_string();
+    }
+    let mut out = String::new();
+    for project in projects {
+        let status = if project.status == "ARCHIVED" { "已归档" } else { "进行中" };
+        out.push_str(&format!("{} · {} · 目的 {} 个 · {}\n", project.name, status, project.purpose_count, project.id));
+    }
+    out
+}
+
+/// 单个创作工程渲染（human）：create/archive/restore 的统一回执。
+pub fn render_project(project: &muse_core::Project) -> String {
+    let status = if project.status == "ARCHIVED" { "已归档" } else { "进行中" };
+    format!("工程「{}」{} · 目的 {} 个 · {}\n", project.name, status, project.purpose_count, project.id)
+}
+
 /// json 输出（完整信封，含 traceId）：CLI 管道友好形态。data 为任意业务负载（draw/list/material…）。
 pub fn render_envelope<T: Serialize>(data: &T, trace_id: Option<&str>) -> String {
     serde_json::to_string_pretty(&serde_json::json!({

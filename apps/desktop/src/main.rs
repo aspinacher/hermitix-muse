@@ -15,6 +15,7 @@ mod ui_css;
 mod ui_draw;
 mod ui_layout;
 mod ui_prefs;
+mod ui_projects;
 mod ui_purpose;
 mod ui_settings;
 mod ui_shell;

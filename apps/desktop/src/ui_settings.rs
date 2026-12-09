@@ -193,6 +193,19 @@ pub(crate) fn build_settings_page(ui: &Rc<Ui>) {
     create_row.append(&ui.new_project_name);
     create_row.append(&create_btn);
     create_card.append(&create_row);
+    // 已归档工程区块（P1-6 恢复入口）：与「新建工程」同卡，符合「新建走设置页」的既有裁定；
+    // 只列已归档工程，不引入工程切换器（2026-12-06 裁定：工程切换/重命名不提供界面入口）。
+    let archived_title = gtk::Label::new(Some("已归档工程"));
+    archived_title.add_css_class("draw-group-title");
+    archived_title.set_halign(gtk::Align::Start);
+    create_card.append(&archived_title);
+    let archived_hint = gtk::Label::new(Some("归档的工程其名下目的被冻结（不可抽卡、不可增删改）；误归档可在此恢复。"));
+    archived_hint.add_css_class("dim-label");
+    archived_hint.set_wrap(true);
+    archived_hint.set_halign(gtk::Align::Start);
+    create_card.append(&archived_hint);
+    create_card.append(&ui.settings_archived_box);
+    crate::ui_projects::render_archived_projects(ui);
     ui.settings_status.add_css_class("dim-label");
     ui.settings_status.set_halign(gtk::Align::Start);
     ui.settings_status.set_wrap(true);

@@ -231,6 +231,8 @@ pub(crate) fn load_projects(ui: &Rc<Ui>) {
                     }
                 }
                 sync_active_purpose_to_project(&ui);
+                // 设置页「已归档工程」区块随工程缓存刷新（恢复入口的可见性随归档状态变化）。
+                crate::ui_projects::render_archived_projects(&ui);
                 refresh_project_context(&ui);
                 refresh_purpose_chips(&ui);
             }

@@ -8,6 +8,7 @@ mod draw_offline;
 mod output;
 mod output_offline;
 mod run_admin;
+mod run_projects;
 #[cfg(test)]
 mod tests;
 

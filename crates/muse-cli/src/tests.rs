@@ -421,3 +421,107 @@ fn machine_readable_error_object_is_parseable_json() {
     assert_eq!(parsed["suggestion"], "请改用合法参数");
     assert_eq!(parsed["exitCode"], commands::EXIT_USAGE);
 }
+// ---- 创作工程管理（需求 FUNC-01「新建、归档/恢复」的客户端入口） ----
+
+/// 正例：projects 四个子命令的参数能被正确解析（clap 树正确）。
+#[test]
+fn projects_subcommands_parse_correctly() {
+    let list = Cli::parse_from(["musectl", "projects", "list"]);
+    let list = matches!(list.command, crate::cli::Command::Projects(_));
+    assert!(list, "projects list 必须被识别为 projects 子命令");
+
+    let archived = Cli::parse_from(["musectl", "projects", "list", "--archived"]);
+    match archived.command {
+        crate::cli::Command::Projects(args) => match args.command {
+            crate::cli::ProjectsCommand::List { archived, .. } => assert!(archived, "--archived 必须被解析"),
+            other => panic!("期望 list 子命令，得到 {other:?}"),
+        },
+        other => panic!("期望 projects 子命令，得到 {other:?}"),
+    }
+
+    let create = Cli::parse_from(["musectl", "projects", "create", "--name", "新工程", "--description", "说明"]);
+    match create.command {
+        crate::cli::Command::Projects(args) => match args.command {
+            crate::cli::ProjectsCommand::Create { name, description, .. } => {
+                assert_eq!(name, "新工程");
+                assert_eq!(description.as_deref(), Some("说明"));
+            }
+            other => panic!("期望 create 子命令，得到 {other:?}"),
+        },
+        other => panic!("期望 projects 子命令，得到 {other:?}"),
+    }
+
+    for (argv, label) in [("archive", "archive"), ("restore", "restore")] {
+        let parsed = Cli::parse_from(["musectl", "projects", argv, "proj-1"]);
+        match parsed.command {
+            crate::cli::Command::Projects(args) => match args.command {
+                crate::cli::ProjectsCommand::Archive { id, .. } if label == "archive" => assert_eq!(id, "proj-1"),
+                crate::cli::ProjectsCommand::Restore { id, .. } if label == "restore" => assert_eq!(id, "proj-1"),
+                other => panic!("期望 {label} 子命令，得到 {other:?}"),
+            },
+            other => panic!("期望 projects 子命令，得到 {other:?}"),
+        }
+    }
+}
+
+/// 反例：create 缺 --name 必须被 clap 拒绝（用法错误，不进网络层）。
+#[test]
+fn projects_create_requires_name() {
+    let failure = Cli::try_parse_from(["musectl", "projects", "create"]).expect_err("缺 --name 必须被拒绝");
+    assert!(failure.to_string().contains("--name"), "失败信息应指名 --name：{}", failure);
+}
+
+/// 反例：archive/restore 缺工程 id 必须被拒绝。
+#[test]
+fn projects_archive_and_restore_require_id() {
+    for argv in [["musectl", "projects", "archive"], ["musectl", "projects", "restore"]] {
+        assert!(Cli::try_parse_from(argv).is_err(), "缺工程 id 必须被拒绝：{argv:?}");
+    }
+}
+
+/// 正例：projects 远程通道请求不被本地校验误杀（指向不可用端口即连接失败 exit 3）。
+#[test]
+fn projects_requests_reach_network_layer() {
+    let _guard = env_guard();
+    let dir = temp_dir("projects-remote");
+    std::env::set_var("MUSE_CACHE_DIR", &dir);
+    BootstrapCache::save(&bootstrap()).expect("写缓存");
+    for argv in [
+        vec!["musectl", "--server", "http://127.0.0.1:1", "--token", "smoke-token", "projects", "list"],
+        vec!["musectl", "--server", "http://127.0.0.1:1", "--token", "smoke-token", "projects", "create", "--name", "X"],
+        vec!["musectl", "--server", "http://127.0.0.1:1", "--token", "smoke-token", "projects", "archive", "p1"],
+        vec!["musectl", "--server", "http://127.0.0.1:1", "--token", "smoke-token", "projects", "restore", "p1"],
+    ] {
+        let cli = Cli::parse_from(argv.clone());
+        let error = commands::run(cli, MuseConfig::default()).expect_err("指向不可用端口必须是连接失败而非用法错误");
+        assert_eq!(error.exit_code, commands::EXIT_CONNECTION, "{argv:?} 应到达网络层");
+    }
+    std::env::remove_var("MUSE_CACHE_DIR");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// 正例：human 渲染含工程名/状态/目的数/id（id 是 archive/restore 的操作凭据，必须可见）。
+#[test]
+fn project_human_rendering_exposes_id_and_status() {
+    let projects = vec![muse_core::Project {
+        id: "proj-1".into(),
+        name: "长篇项目".into(),
+        description: None,
+        status: "ARCHIVED".into(),
+        purpose_count: 3,
+        created_at: None,
+        updated_at: None,
+    }];
+    let text = crate::output::render_projects(&projects);
+    assert!(text.contains("长篇项目"), "应含工程名：{text}");
+    assert!(text.contains("已归档"), "应含状态：{text}");
+    assert!(text.contains("3"), "应含目的数：{text}");
+    assert!(text.contains("proj-1"), "应含工程 id（archive/restore 的操作凭据）：{text}");
+}
+
+/// 反例：空工程列表渲染为明确的空态文案（不留空白让人猜）。
+#[test]
+fn project_human_rendering_handles_empty_list() {
+    let text = crate::output::render_projects(&[]);
+    assert!(text.contains("无创作工程"), "空列表应给明确空态文案：{text}");
+}

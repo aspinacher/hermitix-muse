@@ -57,6 +57,8 @@ pub enum Command {
     Materials(MaterialsArgs),
     /// 收藏管理（list = 仅收藏历史；toggle = 收藏/取消）
     Favorites(FavoritesArgs),
+    /// 创作工程管理（list/create/archive/restore）——需求 FUNC-01「新建、归档/恢复」的客户端入口
+    Projects(ProjectsArgs),
     /// profile 配置管理（~/.muse/config.toml）
     Config(ConfigArgs),
     /// 生成 shell 补全脚本（bash/zsh/fish/elvish——优秀 CLI 标配）
@@ -261,6 +263,56 @@ pub enum FavoritesCommand {
         /// 取消收藏（缺省为收藏）
         #[arg(long)]
         off: bool,
+        /// 输出格式：human（摘要，默认）| json（完整信封）
+        #[arg(long)]
+        format: Option<String>,
+    },
+}
+
+/// 创作工程管理子命令（需求 FUNC-01「新建、归档/恢复」的客户端入口；服务端语义已实现）。
+/// 2026-12-09 落地：此前服务端 archiveProject/restoreProject 已实现且在契约内，但 CLI 无 projects
+/// 子命令、桌面端无入口 ⇒ 归档/恢复对用户完全不可达（误归档无法恢复）。
+#[derive(Debug, Clone, Args)]
+pub struct ProjectsArgs {
+    #[command(subcommand)]
+    pub command: ProjectsCommand,
+}
+
+#[derive(Debug, Clone, Subcommand)]
+pub enum ProjectsCommand {
+    /// 工程列表（GET /api/muse/projects；含 ACTIVE 与 ARCHIVED）
+    List {
+        /// 仅看已归档工程
+        #[arg(long)]
+        archived: bool,
+        /// 输出格式：human（表格，默认）| json（完整信封）
+        #[arg(long)]
+        format: Option<String>,
+    },
+    /// 新建工程（POST /api/muse/projects）
+    Create {
+        /// 工程名（同用户内唯一）
+        #[arg(long)]
+        name: String,
+        /// 工程说明
+        #[arg(long)]
+        description: Option<String>,
+        /// 输出格式：human（摘要，默认）| json（完整信封）
+        #[arg(long)]
+        format: Option<String>,
+    },
+    /// 归档工程（POST /api/muse/projects/{id}?action=archive）：名下目的冻结
+    Archive {
+        /// 工程 id
+        id: String,
+        /// 输出格式：human（摘要，默认）| json（完整信封）
+        #[arg(long)]
+        format: Option<String>,
+    },
+    /// 恢复工程（POST /api/muse/projects/{id}?action=restore）：解除目的冻结
+    Restore {
+        /// 工程 id
+        id: String,
         /// 输出格式：human（摘要，默认）| json（完整信封）
         #[arg(long)]
         format: Option<String>,

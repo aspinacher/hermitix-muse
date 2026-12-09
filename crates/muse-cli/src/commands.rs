@@ -12,6 +12,7 @@ use crate::config::{MuseConfig, Resolved, UsageError};
 use crate::draw_offline::{run_draw_offline, run_draws, write_out, OfflineDrawRequest};
 use crate::output::{render_draw, render_envelope, request_format, CliFormat};
 use crate::run_admin::{run_config, run_favorites, run_materials};
+use crate::run_projects::run_projects;
 
 pub const EXIT_OK: i32 = 0;
 pub const EXIT_USAGE: i32 = 2;
@@ -357,6 +358,7 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
         Command::Draws(args) => run_draws(&cli, &config, args, false),
         Command::Materials(args) => run_materials(&cli, &config, args),
         Command::Favorites(args) => run_favorites(&cli, &config, args),
+        Command::Projects(args) => run_projects(&cli, &config, args),
         Command::Config(config_args) => run_config(&cli, config, config_args.clone()),
     }
 }
@@ -371,6 +373,7 @@ fn check_offline_command(cli: &Cli) -> Result<(), CommandError> {
         Command::Draws(_) => Some("抽卡历史需要服务端"),
         Command::Materials(_) => Some("素材读写需要服务端"),
         Command::Favorites(_) => Some("收藏需要服务端"),
+        Command::Projects(_) => Some("创作工程管理需要服务端"),
         Command::Completions { .. } => None,
     };
     match rejection {
