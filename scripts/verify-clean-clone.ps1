@@ -87,7 +87,31 @@ try {
                 Pop-Location
             }
             $ErrorActionPreference = $previous
-            if ($gateExit -ne 0) { throw ("gate {0} failed (exit={1}) in the fresh clone" -f $gate.Script, $gateExit) }
+            if ($gateExit -ne 0) {
+                # Surface the failing STEP from inside the clone instead of a bare exit code: the
+                # clone keeps its own verify-summary.json + per-step logs, so the real reason is
+                # readable without guessing.
+                $summaryPath = Join-Path $cloneDir 'artifacts\execution-logs\verify-summary.json'
+                $detail = ''
+                if (Test-Path -LiteralPath $summaryPath -PathType Leaf) {
+                    try {
+                        $summary = ([System.IO.File]::ReadAllText($summaryPath) | ConvertFrom-Json)
+                        $bad = @($summary.steps | Where-Object { $_.exitCode -ne 0 })
+                        foreach ($step in $bad) {
+                            $detail += ("`n  failed step: {0}" -f $step.name)
+                            $stepLog = Join-Path (Split-Path -Parent $summaryPath) $step.log
+                            if (Test-Path -LiteralPath $stepLog -PathType Leaf) {
+                                $detail += ("`n  tail: " + ((Get-Content -LiteralPath $stepLog -Tail 12) -join [Environment]::NewLine))
+                            }
+                        }
+                    } catch {
+                        $detail = ("`n  (could not parse the clone summary: " + $_.Exception.Message + ')')
+                    }
+                } else {
+                    $detail = "`n  (the clone produced no verify-summary.json)"
+                }
+                throw ("gate {0} failed (exit={1}) in the fresh clone.{2}" -f $gate.Script, $gateExit, $detail)
+            }
             Write-Step ("gate:" + $gate.Script) 'passed' ''
         }
     }
