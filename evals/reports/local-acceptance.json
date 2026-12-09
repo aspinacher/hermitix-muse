@@ -1,90 +1,45 @@
 {
-  "project": "hermitix-muse",
-  "version": "0.4.0-dev",
-  "scope": "local-development-only",
-  "generatedAt": "2026-12-07T03:50:00+08:00",
-  "evidence": {
-    "gate": "artifacts/execution-logs/gate-after-unblock.log (six steps exit 0, status passed)",
-    "e2e": "artifacts/reports/e2e-20261206-*.json + round-10 rerun (offline, six channels passed)",
-    "liveData": "rounds 3-4 live API reconciliation (12 categories / 2438 terms / 36 settings / fiction 7 + real 5)",
-    "visual": "round-21 PrintWindow + built-in hook captures (draw page results panel-card + params + manage button; 词条管理 compact rows one-screen-5)"
-  },
-  "javaTests": {
-    "run": 118,
-    "failures": 0,
-    "errors": 0,
-    "source": "verify-muse.ps1 java-tests step"
-  },
-  "rustTests": {
-    "workspace": {
-      "museCore": 30,
-      "museCoreIntegration": {
-        "drawRules": 3,
-        "oracleVectors": 3
-      },
-      "museClient": 6,
-      "museCli": 36
-    },
-    "desktop": {
-      "bin": "hermitix-muse-desktop",
-      "run": 8,
-      "note": "prefs 2 + parse_import_file 6; excluded from workspace, runs in gate step desktop-test"
-    },
-    "source": "cargo test --workspace + cargo test --bin hermitix-muse-desktop (round 28 recount: cli 36 / client 6 / core 30+3+3 = 75 workspace + 8 desktop)"
-  },
-  "desktop": {
-    "cargoCheck": "passed",
-    "cargoBuild": "passed (03:28:02, 0 errors)",
-    "visualReview": "performed_2026-12-07 (three pages captured; connected state; compact rows verified)"
-  },
-  "e2e": {
-    "status": "passed",
-    "scope": "offline",
-    "channels": [
-      "purposeChannel",
-      "preferenceChannel",
-      "projectChannel",
-      "tagChannel",
-      "entryChannel",
-      "importExportChannel"
-    ],
-    "categories": 12,
-    "bootstrapSettings": 36,
-    "importCounters": "2+1+1",
-    "exportRoundTripIdempotent": true
-  },
-  "materials": {
-    "categories": 12,
-    "perCategory": "about 200 (historical-figure 238)",
-    "total": 2438,
-    "note": "V6 single-dimension governance replaced the V4 240 composite cards"
-  },
-  "oracle": {
-    "families": 2,
-    "perFamily": 1080,
-    "totalGroups": 2160,
-    "verifiedBy": "fixture vectorCount + Java VECTOR_COUNT + rust replay (round 17 three-source)"
-  },
-  "contractDiff": {
-    "openApiPaths": 18,
-    "serverRoutes": 18,
-    "methodSetDiff": 0,
-    "verifiedAt": "2026-12-07 round 16"
-  },
-  "notVerified": [
-    "production load (0.3.0 baseline not re-run this cycle)",
-    "non-Windows runtime",
-    "desktop FileChooser dialog flows (async FileDialog migration pending — §116.2 task book)",
-    "W-01~12 manual walkthrough (user-side)",
-    "G6-G9 release gates",
-    "MySQL long-running soak (migrations V1-V15 functionally verified on MySQL 8.4 in round 43; soak still open)"
-  ],
-  "mysqlMigrationSmoke": {
-    "verifiedAt": "2026-12-07",
-    "scope": "V1 to V15 on real MySQL 8.4 (dev01 temp container, network-mode)",
-    "result": "health UP, bootstrap 12 categories (200 per class), draw OK, muse_setting=36 (V15 combo config removal applied), 0 server ERROR lines",
-    "bugFoundAndFixed": "V15 DROP INDEX bare form rejected by MySQL (error 1064); H2 MySQL-mode tolerates it; fixed to DROP INDEX ... ON muse_draw (both dialects); H2 regression 37 schema tests pass; local dev DB flyway checksum repaired",
-    "functionalWritePaths": "round 46 (2026-12-07): project CRUD 4/4, purpose create+update+draw 3/3, material create+update+disable+enable+delete 5/5, preference create, tag create, import, export, cleanup deletes — all ok, 0 server ERROR",
-    "note": "migrations V1-V15 + read paths (round 43) + write paths (round 46) all verified on real MySQL 8.4; only long-running soak remains open (R1)"
-  }
+    "project":  "hermitix-muse",
+    "version":  "0.4.0-dev",
+    "scope":  "local-development-only",
+    "generatedAt":  "2026-12-09T23:46:55Z",
+    "generatedBy":  "scripts/build-local-acceptance-report.ps1",
+    "gate":  {
+                 "status":  "passed",
+                 "steps":  36,
+                 "failedSteps":  [
+
+                                 ],
+                 "source":  "artifacts/execution-logs/verify-summary.json"
+             },
+    "javaTests":  {
+                      "run":  157,
+                      "failures":  0,
+                      "source":  "server/target/surefire-reports/*.txt"
+                  },
+    "rustTests":  {
+                      "workspacePassed":  105,
+                      "desktopPassed":  25,
+                      "source":  "gate step logs (rust-tests, desktop-test)"
+                  },
+    "contract":  {
+                     "openApiPaths":  18,
+                     "openApiOperations":  31,
+                     "source":  "contracts/muse-openapi.yaml"
+                 },
+    "e2e":  {
+                "status":  "passed",
+                "source":  "artifacts/reports/e2e-result.json"
+            },
+    "oracle":  {
+                   "vectorsPerFamily":  1080,
+                   "families":  2,
+                   "groups":  2160,
+                   "source":  "evals/draw-vectors.json"
+               },
+    "notes":  [
+                  "本报告由脚本从门禁产物采集生成，数字与最近一次门禁一致；不要手工编辑。",
+                  "改动实现后重跑 scripts/run-gate.ps1，再跑 scripts/build-local-acceptance-report.ps1 刷新。",
+                  "生产压测、跨平台运行、回滚演练等仍属未验证项，见 docs/评审记录/阶段门评审.md。"
+              ]
 }
