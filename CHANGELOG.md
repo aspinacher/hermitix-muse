@@ -19,6 +19,10 @@
 - **项目概念重设计 P1–P4**：项目成为创作工程容器（先项目后目的两级容器）、工作区目的管理、归档强制退出、组合管理页。
 - **可交互 HTML 原型交付 + dev01 容器化部署**（proto-hub 共用容器，http://10.110.120.10/hermitix-muse/）与远程部署测试链（deploy-test-muse.sh + JSON 报告）。
 
+### 新增
+
+- **全量文档尺寸机检** `scripts/check-doc-sizes.ps1`（门禁第 17 步）：`docs/**/*.md` 全量口径（含归档区与分卷区）均 ≤15,000 UTF-8 **字节**（中文 1.74–2.23 字节/字符，按字符判会漏全部中文超限文件）；反例：注入 15,001 B 探针 → exit 1 精确报出。
+- **超限文档切分工具链** `scripts/split-oversized-docs.py`（按章节边界切为分卷，逐卷**严格核验**：写入正文与原文所载行逐行相等）+ `scripts/build-volume-index.ps1`（原文件替换为索引卷）。
 ### 变更
 
 - **双侧安全审计落地**：Rust 侧 cargo-audit 纳入门禁第七步（RUSTSEC advisory 阻断、yanked 警告不阻断的分级判据，正反例双验）；serde/serde_json 升 1.0.157 修复 RUSTSEC-2026-0649/0650；Java 侧 OWASP dependency-check 跑通（NVD 本地缓存，17 依赖 0 漏洞，CVE-2026-0994 核为 Python-only 误报已 suppress）。
