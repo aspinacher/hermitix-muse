@@ -361,6 +361,8 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
         Command::Materials(args) => run_materials(&cli, &config, args),
         Command::Favorites(args) => run_favorites(&cli, &config, args),
         Command::Projects(args) => run_projects(&cli, &config, args),
+        Command::Sync(args) => crate::run_sync::run_sync(&cli, &config, args),
+        Command::DrawNote(args) => crate::run_sync::run_draw_note(&cli, &config, args),
         Command::Config(config_args) => run_config(&cli, config, config_args.clone()),
     }
 }
@@ -374,8 +376,22 @@ fn check_offline_command(cli: &Cli) -> Result<(), CommandError> {
         Command::Bootstrap(_) => Some("bootstrap 定义上从服务端拉取"),
         Command::Draws(_) => Some("抽卡历史需要服务端"),
         Command::Materials(_) => Some("素材读写需要服务端"),
-        Command::Favorites(_) => Some("收藏需要服务端"),
+        // favorites toggle 在离线时**入队**（不触网），故离线可用；list 仍需服务端。
+        Command::Favorites(args) => match args.command {
+            crate::cli::FavoritesCommand::Toggle { .. } => None,
+            _ => Some("收藏列表需要服务端"),
+        },
         Command::Projects(_) => Some("创作工程管理需要服务端"),
+        // sync 需要服务端才能推送队列，但「只看队列状态」（--status）离线可用。
+        Command::Sync(args) => {
+            if args.status {
+                None
+            } else {
+                Some("同步离线写队列需要服务端")
+            }
+        }
+        // draw-note 离线时入队（不触网），故离线可用。
+        Command::DrawNote(_) => None,
         Command::Completions { .. } => None,
     };
     match rejection {

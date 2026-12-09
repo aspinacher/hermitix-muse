@@ -63,6 +63,11 @@ pub struct BootstrapCache {
     pub tags: Option<TagsSnapshot>,
 }
 
+/// 缓存目录访问器（供离线写队列 outbox 使用；同一目录 ⇒ 测试隔离方式一致）。
+pub(crate) fn cache_dir_for_outbox() -> PathBuf {
+    cache_dir()
+}
+
 fn cache_dir() -> PathBuf {
     // MUSE_CACHE_DIR 覆盖（测试隔离；缺省 ~/.muse/cache）
     if let Some(dir) = std::env::var_os("MUSE_CACHE_DIR") {

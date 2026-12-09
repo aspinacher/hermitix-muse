@@ -47,6 +47,9 @@
 ### 新增
 
 - **CLI `--dry-run` 覆盖补齐 + 覆盖完整性机检**：补上 `materials update`（PUT 全量覆盖，旧值不保留、**无 undo**，是本项目最不可逆的操作）——预览逐字段 diff 并列出 `changedFields`，**旧值有/新值为空**的档案字段标记「将被清空」。另新增 `scripts/check-dry-run-coverage.ps1`（门禁第 21 步）断言**每个破坏性命令分支都必须含 `cli.dry_run` 守卫**——`--dry-run` 的价值取决于覆盖是否完整，漏一个最危险的命令用户就会误以为安全。CLI 54→56 测试全绿（含 dry-run update 只发 GET、不发 PUT 的强验证）。
+### 新增
+
+- **CLI 离线写队列 + `musectl sync`**：`--offline` 模式此前**只能抽卡不能写**；现离线时 `favorites toggle` 与新增的 `draw-note` 会**入队并立即回报**，联网后 `musectl sync` 按 **FIFO** 逐条推送，服务端确认后移出队列。队列持久化于 `~/.muse/cache/outbox.json`（原子写回；文件损坏**显式失败**，绝不静默丢弃用户离线写入）。失败分类：业务拒绝（4xx）⇒ 隔离并保留可见、不阻塞后续；网络/5xx ⇒ 保留待重试。**只收设值型操作**（收藏目标状态、备注目标文本）⇒ 天然幂等、重放安全，**服务端零改动**；新建词条不入队（服务端按同名查重，重放有歧义）。另提供 `sync --status`（离线可用、不触网）与 `--discard-failed`（用户显式丢弃已隔离条目）。依据 Outbox 模式与幂等键成熟实践（PowerSync / Filmo / monday / Corsa 等 8 个来源）。CLI 56→63 测试全绿。
 ### 变更
 
 - **双侧安全审计落地**：Rust 侧 cargo-audit 纳入门禁第七步（RUSTSEC advisory 阻断、yanked 警告不阻断的分级判据，正反例双验）；serde/serde_json 升 1.0.157 修复 RUSTSEC-2026-0649/0650；Java 侧 OWASP dependency-check 跑通（NVD 本地缓存，17 依赖 0 漏洞，CVE-2026-0994 核为 Python-only 误报已 suppress）。

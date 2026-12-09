@@ -16,11 +16,11 @@ use std::collections::HashMap;
 use std::fs;
 
 /// 与 cache.rs 测试共用的进程级环境变量锁（MUSE_CACHE_DIR 跨线程共享）。
-fn env_guard() -> std::sync::MutexGuard<'static, ()> {
+pub(crate) fn env_guard() -> std::sync::MutexGuard<'static, ()> {
     crate::cache::tests::locked_env_guard()
 }
 
-fn temp_dir(tag: &str) -> std::path::PathBuf {
+pub(crate) fn temp_dir(tag: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("muse-cli-s6-{tag}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("创建测试目录");
@@ -568,7 +568,7 @@ fn examples_help_text_contains_all_examples() {
 
 /// 起一个**只接受一个连接**的 mock server：接受并记录首个请求后 listener 随线程结束被 drop，
 /// 于是任何后续请求都会连接失败——这正是「dry-run 不发写请求」的可证伪断言手段。
-fn one_shot_server(response_body: &'static str) -> (u16, std::thread::JoinHandle<String>) {
+pub(crate) fn one_shot_server(response_body: &'static str) -> (u16, std::thread::JoinHandle<String>) {
     use std::io::{Read, Write};
     use std::net::TcpListener;
     let listener = TcpListener::bind("127.0.0.1:0").expect("绑定 mock 端口");

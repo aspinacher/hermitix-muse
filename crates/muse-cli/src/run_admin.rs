@@ -134,6 +134,13 @@ pub(crate) fn run_favorites(cli: &Cli, config: &MuseConfig, args: &crate::cli::F
         FavoritesCommand::List(list) => run_draws(cli, config, list, true),
         FavoritesCommand::Toggle { id, off, format } => {
             let resolved = resolved(cli, config);
+            // 离线模式：收藏切换入队（设值语义 ⇒ 可安全重放），联网后由 sync 推送。
+            // 注意：入队检查必须在 build_client **之前**——离线时用户可能根本没配服务端地址，
+            // 先建 client 会误报「未配置服务地址」。
+            if let Some(operation_id) = crate::run_sync::enqueue_favorite_if_offline(cli, id, !off)? {
+                println!("已离线排队：收藏切换（目标 {id}）。队列操作 {operation_id}；联网后运行 `musectl sync` 推送。", id = id);
+                return Ok(EXIT_OK);
+            }
             let client = build_client(&resolved)?;
             let format = resolve_human_json_format(format.as_ref(), cli.output.as_ref(), &resolved)?;
             let patch = HistoryPatch { favorite: Some(!off), note: None };

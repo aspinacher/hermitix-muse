@@ -26,6 +26,8 @@ pub const EXAMPLES: &[(&str, &str)] = &[
     ("列出创作工程（含已归档）", "musectl projects list"),
     ("只列出已归档工程（便于恢复）", "musectl projects list --archived"),
     ("破坏性操作先预览（不执行变更）", "musectl --dry-run materials delete <词条ID>"),
+    ("离线写队列状态（离线可用）", "musectl --offline sync --status"),
+    ("联网后推送离线期间的写入", "musectl sync"),
     ("机器可读输出（成功与失败均为 JSON）", "musectl --output json draw -c character --seed 42"),
 ];
 
@@ -100,8 +102,12 @@ pub enum Command {
     Materials(MaterialsArgs),
     /// 收藏管理（list = 仅收藏历史；toggle = 收藏/取消）
     Favorites(FavoritesArgs),
+    /// 抽卡历史备注写入（离线时入队，联网后 sync 推送）
+    DrawNote(DrawNoteArgs),
     /// 创作工程管理（list/create/archive/restore）——需求 FUNC-01「新建、归档/恢复」的客户端入口
     Projects(ProjectsArgs),
+    /// 同步离线写队列（把离线期间的收藏/备注写入推送到服务端）
+    Sync(SyncArgs),
     /// profile 配置管理（~/.muse/config.toml）
     Config(ConfigArgs),
     /// 生成 shell 补全脚本（bash/zsh/fish/elvish——优秀 CLI 标配）
@@ -171,6 +177,19 @@ pub struct DrawsArgs {
     #[arg(long)]
     pub favorite_only: bool,
     /// 输出格式：human（表格，默认）| json（完整信封）
+    #[arg(long)]
+    pub format: Option<String>,
+}
+
+/// 抽卡历史备注写入参数（PATCH /api/muse/draws/{id}，设值语义 ⇒ 天然幂等）。
+#[derive(Debug, Clone, Args)]
+pub struct DrawNoteArgs {
+    /// 抽卡历史 id
+    pub id: String,
+    /// 备注内容（留空表示清除备注）
+    #[arg(long)]
+    pub note: String,
+    /// 输出格式：human（摘要，默认）| json（完整信封）
     #[arg(long)]
     pub format: Option<String>,
 }
@@ -315,6 +334,19 @@ pub enum FavoritesCommand {
     },
 }
 
+/// 同步离线写队列参数。
+#[derive(Debug, Clone, Args)]
+pub struct SyncArgs {
+    /// 只报告队列状态，不推送任何条目
+    #[arg(long)]
+    pub status: bool,
+    /// 丢弃已隔离（永久失败）的条目，让它们不再显示在队列里
+    #[arg(long)]
+    pub discard_failed: bool,
+    /// 输出格式：human（摘要，默认）| json（完整信封）
+    #[arg(long)]
+    pub format: Option<String>,
+}
 /// 创作工程管理子命令（需求 FUNC-01「新建、归档/恢复」的客户端入口；服务端语义已实现）。
 /// 2026-12-09 落地：此前服务端 archiveProject/restoreProject 已实现且在契约内，但 CLI 无 projects
 /// 子命令、桌面端无入口 ⇒ 归档/恢复对用户完全不可达（误归档无法恢复）。

@@ -5,13 +5,17 @@ mod cli;
 mod commands;
 mod config;
 mod draw_offline;
+mod outbox;
 mod output;
 mod output_offline;
 mod run_admin;
 mod run_dryrun;
 mod run_projects;
+mod run_sync;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
+#[cfg(test)]
+mod tests_offline;
 
 use clap::CommandFactory;
 use clap::FromArgMatches;
