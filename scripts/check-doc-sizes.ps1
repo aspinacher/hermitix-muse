@@ -26,9 +26,18 @@ $docsRoot = Join-Path $root 'docs'
 if (-not (Test-Path -LiteralPath $docsRoot -PathType Container)) { throw 'docs dir missing' }
 
 $files = @(Get-ChildItem -LiteralPath $docsRoot -Recurse -File -Filter '*.md')
-# 根目录文档同样受规则22 约束（开发交接/CHANGELOG/README 等母文件也在上下文读取路径上）。
-$rootDocs = @(Get-ChildItem -LiteralPath $root -File -Filter '*.md')
-$files = @($files) + @($rootDocs)
+# 仓库内**所有** Markdown 都受规则22 约束（开发交接/CHANGELOG/README 等母文件也在上下文读取路径上）。
+# 范围此前只到 docs/ 全树 + 根目录文件，漏掉了根目录下的**分卷目录**（开发交接-分卷/、CHANGELOG-分卷/）——
+# 那里出现过 16.5 KB 的超限卷而机检报「全部达标」。故改为扫仓库全量 .md，排除生成目录。
+# 排除：构建产物目录 + **工具自己的工作区**（.workbuddy/ 是外部工具的记忆库，不是本项目文档，
+# 按清理边界原则不应由本会话改动；.workbuddy/memory/*.md 动辄 16-33 KB，但它们不在本项目版本控制内）。
+$generatedDirs = @('target', 'node_modules', '.git', 'artifacts', '.tmp', '.workbuddy')
+$repoDocs = @(Get-ChildItem -LiteralPath $root -Recurse -File -Filter '*.md' | Where-Object {
+    $relative = $_.FullName.Replace($root + '\', '')
+    $parts = $relative -split '\\'
+    -not ($parts | Where-Object { $generatedDirs -contains $_ })
+})
+$files = @($repoDocs | Sort-Object FullName -Unique)
 if ($Scope -eq 'live') {
     $files = $files | Where-Object { $_.FullName -notmatch '[\\/]归档[\\/]' -and $_.FullName -notmatch '[\\/]分卷[\\/]' }
 }

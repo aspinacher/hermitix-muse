@@ -68,3 +68,7 @@
 
 - **待裁定事项决策包**：把散落在多份治理文档里的待裁定项集中为一份**一次可回答的清单**（`docs/评审记录/待裁定事项-2026-12-09.md`，5 条），每条含**现状事实（带文件/节证据位置）+ 影响面 + A/B/C 方案与代价 + 我的建议 + 回答格式**（如「Q-0909-1 选 C」）——此前 Q 项等在多轮，用户要翻多份文档才能判断。另消除**编号冲突**：`P1-1`/`P1-2`/`P1-3` 在 2026-12-07 阶段总结与审计偏差表里同号异义 ⇒ 启用带日期前缀的**唯一编号 `Q-0909-N`**，旧号仅作别名；并新增 `scripts/check-decision-package.ps1`（门禁第 25 步）保证决策包不退化成一句话条目。
 ### 新增
+
+### 修复
+
+- **发布链三处断裂修复（干跑首次完整走通）**：按规则先跑发布干跑（纯演算、不需 token），连续暴露三处从未被发现的断链——① `scripts/release-muse.ps1`（995 个非 ASCII 字符）**无 UTF-8 BOM**，PowerShell 5.1 按 ANSI 解码致中文乱码并破坏字符串字面量 ⇒ **脚本根本跑不起来**；② CHANGELOG 按规则22⑪ 分层后，发版脚本只读根文件 ⇒ 找不到 `[未发布]` 段（现去分卷目录定位承载文件，且 `git add` 改用实际路径）；③ V16 迁移时我漏改 e2e 脚本的 settings 键数断言（36 vs 37）⇒ 发版链在 E2E 步断。现新增 `scripts/check-ps1-encoding.ps1`（门禁第 26 步）、`scripts/check-settings-key-count.ps1`（门禁第 28 步）与 `scripts/ensure-ps1-bom.ps1`（字节级补 BOM，因编辑助手重写 .ps1 会丢 BOM）。**干跑全链首次 exit=0**：precheck → version-bump → changelog-locate → changelog-cut → preflight → verify-muse（28 步）→ e2e → artifacts（jar/exe SHA-256）→ smoke（health=UP, 12 分类）。
