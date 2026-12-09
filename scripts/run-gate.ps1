@@ -1,4 +1,4 @@
-# 门禁入口（pre-push hook 调用）：设置 MSVC/JAVA 环境 → 跑 verify-muse 全链 → 落盘日志并透传退出码。
+﻿# 门禁入口（pre-push hook 调用）：设置 MSVC/JAVA 环境 → 跑 verify-muse 全链 → 落盘日志并透传退出码。
 # 路径全部由 $PSScriptRoot 推导：写死绝对路径会让干净克隆（G7 复验）跑到本机原工作区上，门禁结论失真（2026-12-08 修）。
 $root = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $env:JAVA_HOME = "D:\SoftWare\jdk\jdk-25.0.5.1+2"

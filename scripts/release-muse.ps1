@@ -1,4 +1,4 @@
-# 一键发版脚本：版本四处统一 → CHANGELOG 切段 → 门禁三连 → 提交/打 tag/推送 → G7 干净克隆复验 →
+﻿# 一键发版脚本：版本四处统一 → CHANGELOG 切段 → 门禁三连 → 提交/打 tag/推送 → G7 干净克隆复验 →
 # 制品构建与 SHA-256 → Gitee Release 创建 + 制品附件上传 → 删旧 Release（只保留最新版策略）→ 制品冒烟。
 # 用法：powershell -File scripts\release-muse.ps1 -Version 0.4.0
 # 凭据：Gitee 私人令牌经环境变量 GITEE_TOKEN 或 -Token 传入，脚本不落盘、不入 Git。
