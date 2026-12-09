@@ -11,15 +11,20 @@
 # Safety: refuses to overwrite existing volumes; writes to a fresh directory first.
 
 param(
-    [int]$MaxBytes = 12000
+    [int]$MaxBytes = 12000,
+    [string]$Source = 'docs\数据资料\归档\交接记录-§1-§164.md',
+    [string]$TargetDir = 'docs\数据资料\归档\交接记录-§1-§164-分卷',
+    [string]$NamePattern = '交接记录-§1-§164-卷{0:d2}.md',
+    [string]$TitlePrefix = '交接记录归档',
+    [string]$PointerNote = '2026-12-09：本文件按章节边界切为 {0} 卷（规则22：单文件 ≤15,000 B），原单文件由索引卷取代。'
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $root = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$source = Join-Path $root 'docs\数据资料\归档\交接记录-§1-§164.md'
-$targetDir = Join-Path $root 'docs\数据资料\归档\交接记录-§1-§164-分卷'
+$source = Join-Path $root $Source
+$targetDir = Join-Path $root $TargetDir
 
 if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "source missing: $source" }
 if (Test-Path -LiteralPath $targetDir) { throw "target dir exists (refusing to overwrite): $targetDir" }
@@ -31,7 +36,7 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)
 # too large, fall back to its '### ' subsections so a single huge section can still be split.
 $boundaries = @()
 for ($i = 0; $i -lt $lines.Length; $i++) {
-    if ($lines[$i] -match '^## \d+\.') { $boundaries += $i }
+    if ($lines[$i] -match '^#{2,3} \d') { $boundaries += $i }
 }
 if ($boundaries.Count -eq 0) { throw 'no top-level sections found' }
 
@@ -47,7 +52,7 @@ for ($idx = 0; $idx -lt $boundaries.Count; $idx++) {
     }
     $subs = @()
     for ($i = $start + 1; $i -le $end; $i++) {
-        if ($lines[$i] -match '^### ') { $subs += $i }
+        if ($lines[$i] -match '^#{3,} ') { $subs += $i }
     }
     if ($subs.Count -eq 0) {
         throw ('section at line ' + ($start + 1) + ' is ' + $sectionBytes + ' bytes > cap ' + $MaxBytes + ' and has no ### subsection to split at')
@@ -96,7 +101,7 @@ for ($g = 0; $g -lt $groups.Count; $g++) {
     if ($g -eq 0) { $first = 0 }
     $firstTitle = $lines[$first].Trim()
     $lastTitle = $lines[$last].Trim()
-    $name = '交接记录-§1-§164-卷{0:d2}.md' -f ($g + 1)
+    $name = $NamePattern -f ($g + 1)
     $path = Join-Path $targetDir $name
     $headerLines = @(
         ('# ' + $firstTitle + '（归档分卷 ' + ($g + 1) + '/' + $groups.Count + '）'),
