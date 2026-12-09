@@ -71,8 +71,17 @@ try {
             if (-not (Test-Path -LiteralPath $gatePath -PathType Leaf)) { throw ("cloned repo has no scripts/{0}" -f $gate.Script) }
             $previous = $ErrorActionPreference
             $ErrorActionPreference = 'Continue'
-            & powershell -NoProfile -ExecutionPolicy Bypass -File $gatePath @($gate.Args) -JavaHome $javaHome -Maven $maven 2>&1 | Out-Null
-            $gateExit = $LASTEXITCODE
+            # Run the gate **from inside the clone**: the gate resolves some paths relative to the
+            # current working directory, so running it from the invoking directory would point the
+            # fresh clone checks at the ORIGINAL working tree (cargo then prints its help text and
+            # exits non-zero -- a false failure that hides the real state of the clone).
+            Push-Location -LiteralPath $cloneDir
+            try {
+                & powershell -NoProfile -ExecutionPolicy Bypass -File $gatePath @($gate.Args) -JavaHome $javaHome -Maven $maven 2>&1 | Out-Null
+                $gateExit = $LASTEXITCODE
+            } finally {
+                Pop-Location
+            }
             $ErrorActionPreference = $previous
             if ($gateExit -ne 0) { throw ("gate {0} failed (exit={1}) in the fresh clone" -f $gate.Script, $gateExit) }
             Write-Step ("gate:" + $gate.Script) 'passed' ''
