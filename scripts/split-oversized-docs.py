@@ -139,10 +139,22 @@ def split_file(path: Path, cap: int, dry_run: bool) -> tuple[int, Path] | None:
         print(f"PLAN {path.name} -> {len(groups)} volume(s), {len(lines)} lines")
         return None
 
-    target_dir = path.parent / (path.stem + "-分卷")
+    # Volume directory: when the file already lives inside a "-分卷" directory, put the new volumes
+    # THERE instead of creating another nested "-分卷" directory. Nested volume directories grow the
+    # path every time a document is re-split; four rounds pushed the longest path to 264 characters,
+    # past the Windows MAX_PATH limit, and git could not index the files ("Filename too long").
+    if path.parent.name.endswith("-分卷"):
+        target_dir = path.parent
+    else:
+        target_dir = path.parent / (path.stem + "-分卷")
     if target_dir.exists():
-        raise SystemExit(f"target exists, refusing to overwrite: {target_dir}")
-    target_dir.mkdir()
+        # Re-splitting INSIDE an existing volume directory is legitimate (the volumes then land next
+        # to their siblings instead of in a nested directory), so only refuse when the directory was
+        # newly implied by the file name and already holds different content.
+        if target_dir != path.parent and any(target_dir.iterdir()):
+            raise SystemExit(f'target exists, refusing to overwrite: {target_dir}')
+    else:
+        target_dir.mkdir()
 
     for volume_no, group in enumerate(groups, start=1):
         # Emit segment by segment: segments are contiguous overall, but writing them
