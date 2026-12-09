@@ -36,6 +36,20 @@ pub(crate) fn sync_active_purpose_to_project(ui: &Rc<Ui>) {
 
 // ===== 项目一级页：项目是抽卡目的的唯一归属（Project 1..* Purpose），有独立管理入口，不藏在目的表单里 =====
 
+/// 清除当前分类勾选（互斥用）：目的与分类二选一（原型 W-04 / H4）。
+/// 返回是否真的清掉了勾选（用于反馈文案区分「已取消分类选择」与原本就未勾选）。
+/// 注：取消 ToggleButton 会触发它自己的 toggled 处理器，而分类处理器只在 `is_active()` 为真时动作，
+/// 故此处不会递归触发「清目的」的分支。
+fn clear_category_selection(ui: &Rc<Ui>) -> bool {
+    let mut cleared = false;
+    for (_, button) in ui.categories.borrow().iter() {
+        if button.is_active() {
+            button.set_active(false);
+            cleared = true;
+        }
+    }
+    cleared
+}
 /// 抽卡页「管理目的」面板（项目工作台移除后迁入，2026-12-06）：
 /// 每行 = 目的名 + 编辑 / 停用启用 / 删除（两步确认）；点击名选用并留在抽卡页；
 /// 归档工程冻结管理操作；列表重建即解除删除确认态。
@@ -89,8 +103,16 @@ pub(crate) fn render_purpose_manage_list(ui: &Rc<Ui>) {
             move |toggled| {
                 if toggled.is_active() {
                     *ui.active_purpose_id.borrow_mut() = Some(pid.clone());
+                    // 互斥即时清除（原型 W-04「互斥选择即时清除并反馈」+ H4「冲突即时清除并告知」）：
+                    // 选中目的即取消**全部分类勾选**——与分类侧对称（分类侧勾选时清目的选择）。
+                    // 此前只有分类侧有清除、目标侧缺，用户会看到「目的已选 + 分类也勾着」直到抽卡才被拦。
+                    let cleared = clear_category_selection(&ui);
                     refresh_purpose_chips(&ui);
-                    ui.status.set_text(&format!("已选用目的「{}」：点「随机抽卡」开始。", name));
+                    ui.status.set_text(&format!(
+                        "已选用目的「{}」{}：点「随机抽卡」开始。",
+                        name,
+                        if cleared { "；已取消分类选择" } else { "" }
+                    ));
                 }
             }
         });
