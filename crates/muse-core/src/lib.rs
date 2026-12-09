@@ -179,6 +179,10 @@ pub struct DrawRequest {
     /// 偏好收窄：None = 适用该目的（或全局 *）的全部启用偏好；Some(空) = 显式不带；Some(非空) = 仅生效列出的偏好。
     #[serde(default)]
     pub preference_ids: Option<Vec<String>>,
+    /// 显式负反馈「换一批／不喜欢」（2026-12-09 第八批）：被点名的素材 id 集合，抽卡时从池中移除。
+    /// 缺省/空 = 不排除（默认行为与既有完全一致，故 oracle 向量零影响）。
+    #[serde(default)]
+    pub exclude_material_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

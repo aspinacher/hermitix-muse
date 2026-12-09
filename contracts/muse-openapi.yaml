@@ -647,6 +647,11 @@ components:
           uniqueItems: true
           description: 标签筛选（V11）：多标签为 AND 语义（素材需同时具有全部给定标签）；MERGED 标签读时归一到合并目标，DISABLED/未知标签返回 400；筛选后池为空返回 400，不静默回全池；数量上限为设置 draw.tags.max.count（默认 8，0=禁用标签筛选）
           items: { type: string }
+        excludeMaterialIds:
+          type: array
+          uniqueItems: true
+          description: 显式负反馈「换一批／不喜欢」：被点名的素材 id 集合，抽卡时从池中移除；缺省/空 = 不排除（默认行为与既有完全一致）。语义优先级：用户显式否定高于偏好——即便某素材在白名单里，被排除后也不参与抽卡（白名单严格模式命中 0 时按 FUNC-09 失败并提示，不静默回全池）。未知 id 忽略（容错）
+          items: { type: string }
         count: { type: integer, minimum: 1, default: 1, description: 抽卡轮数；上限为设置 draw.count.max（默认 20），每个已选分类每轮各抽一张 }
         format: { type: string, enum: [markdown, json, text], default: markdown }
         online: { type: boolean, default: false }

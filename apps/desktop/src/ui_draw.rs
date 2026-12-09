@@ -89,6 +89,8 @@ pub(crate) fn draw_cards_with_seed(ui: &Ui, replay: Option<DrawResponse>, force_
         purpose_id: ui.active_purpose_id.borrow().clone(),
         // 偏好收窄（V9）：None = 该目的（或全局 *）的全部启用偏好在服务端自动生效。
         preference_ids: None,
+        // 显式负反馈（第八批）：本会话累计排除的素材 id（空集 = 不排除，默认行为与既有一致）。
+        exclude_material_ids: ui.excluded_material_ids.borrow().clone(),
     };
     let client = match client(ui) {
         Ok(value) => value,
@@ -207,6 +209,39 @@ pub(crate) fn apply_card_layout(ui: &Ui) {
         _ => ui.card_area.append(&ui.cards),
     }
 }
+/// 把给定素材 id 并入排除集合（去重）：「换一批」按钮的纯逻辑，抽成函数便于单测。
+fn append_excluded(excluded: &mut Vec<String>, ids: &[String]) {
+    for id in ids {
+        if !excluded.iter().any(|existing| existing == id) {
+            excluded.push(id.clone());
+        }
+    }
+}
+/// 显式负反馈「换一批」（第八批）：把给定素材 id 加入排除集合并立即重抽。
+/// 语义：用户点名「不要这些」，下一次抽卡从池中移除它们；「清除排除」可复位（否则无法恢复）。
+pub(crate) fn reroll_excluding(ui: &Ui, ids: &[String]) {
+    {
+        let mut excluded = ui.excluded_material_ids.borrow_mut();
+        append_excluded(&mut excluded, ids);
+    }
+    let count = ui.excluded_material_ids.borrow().len();
+    ui.status.set_text(&format!("已标记 {count} 个素材为不要，正在换一批。"));
+    append_log(ui, LogLevel::Info, &format!("换一批：累计排除 {count} 个素材"));
+    // 用新的随机种子重抽（同种子会被排除集影响而复现旧结果）。
+    draw_random(ui);
+}
+
+/// 清除显式负反馈集合：把之前标记「不要」的素材放回池中。
+pub(crate) fn clear_exclusions(ui: &Ui) {
+    let count = ui.excluded_material_ids.borrow().len();
+    if count == 0 {
+        ui.status.set_text("当前没有已标记为不要的素材。");
+        return;
+    }
+    ui.excluded_material_ids.borrow_mut().clear();
+    ui.status.set_text(&format!("已清除 {count} 个「不要」的素材，它们重新参与抽卡。"));
+    append_log(ui, LogLevel::Info, &format!("已清除 {count} 个排除项"));
+}
 /// 结果卡（单列/网格共用）：外层 CSS 卡片 + 内层留白；头部「第 N 组」徽章、分类速览与本卡复制按钮；
 /// grid=true 时限制宽度以对齐网格列。
 pub(crate) fn render_group_card(
@@ -251,8 +286,19 @@ pub(crate) fn render_group_card(
         let text = group_text(&ui, group);
         move |_| copy_text(&ui, &text, "已复制本卡内容（含档案与当前状态）到剪贴板。")
     });
+    // 「换一批」（第八批）：把本卡素材加入显式负反馈集合并立即重抽——用户抽到不喜欢的能换掉。
+    let reroll_button = gtk::Button::with_label("↻");
+    reroll_button.add_css_class("card-copy");
+    reroll_button.set_valign(gtk::Align::Center);
+    reroll_button.set_tooltip_text(Some("换一批：把这张卡的素材标记为不要并重新抽卡"));
+    let reroll_ids: Vec<String> = group.items.iter().map(|item| item.id.clone()).collect();
+    reroll_button.connect_clicked({
+        let ui = ui.clone();
+        move |_| reroll_excluding(&ui, &reroll_ids)
+    });
     head.append(&badge);
     head.append(&glance);
+    head.append(&reroll_button);
     head.append(&copy_button);
     body.append(&head);
     // 素材块：分类徽章 + 素材名 + 摘要 + 标签来源 + 档案，逐项清晰分隔。
@@ -562,5 +608,27 @@ mod tests {
             HashMap::from([("plant".to_string(), HashMap::from([("p9".to_string(), vec!["m1".to_string()])]))]);
         let names = reason_names(&reasons, &[], "plant", "m1");
         assert_eq!(names, vec!["p9（命中 1 条）".to_string()]);
+    }
+}
+
+#[cfg(test)]
+mod exclusion_tests {
+    use super::append_excluded;
+
+    /// 正例：排除集合累积且去重（同一素材重复点「换一批」不重复计入）。
+    #[test]
+    fn excluded_ids_accumulate_without_duplicates() {
+        let mut excluded: Vec<String> = Vec::new();
+        append_excluded(&mut excluded, &["a".to_string(), "b".to_string()]);
+        append_excluded(&mut excluded, &["a".to_string()]);
+        assert_eq!(excluded, vec!["a".to_string(), "b".to_string()], "排除集合应去重");
+    }
+
+    /// 反例：空输入不改变集合。
+    #[test]
+    fn excluded_ids_ignore_empty_input() {
+        let mut excluded: Vec<String> = vec!["a".to_string()];
+        append_excluded(&mut excluded, &[]);
+        assert_eq!(excluded, vec!["a".to_string()]);
     }
 }

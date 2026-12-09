@@ -15,6 +15,8 @@ pub(crate) struct ResultViews {
     pub(crate) copy: gtk::Button,
     pub(crate) copy_all: gtk::Button,
     pub(crate) export: gtk::Button,
+    /// 「清除排除」按钮（第八批）：复位显式负反馈集合。
+    pub(crate) clear_excluded: gtk::Button,
     pub(crate) cards: gtk::Box,
     pub(crate) cards_grid: gtk::Grid,
     pub(crate) cards_compact: gtk::Box,
@@ -54,7 +56,10 @@ pub(crate) fn build_result_views() -> ResultViews {
     copy_all.set_tooltip_text(Some("复制当前全部结果卡片内容（含档案与当前状态）"));
     let export = gtk::Button::with_label("💾 导出");
     export.set_tooltip_text(Some("把当前格式化输出保存为文件"));
-    for button in [&favorite, &history, &copy, &copy_all, &export] {
+    // 「清除排除」（第八批）：把此前点「换一批」标记为不要的素材放回池中——否则用户无法恢复。
+    let clear_excluded = gtk::Button::with_label("↺ 清除排除");
+    clear_excluded.set_tooltip_text(Some("清除「换一批」标记为不要的素材，它们重新参与抽卡"));
+    for button in [&favorite, &history, &copy, &copy_all, &export, &clear_excluded] {
         button.add_css_class("tool-btn");
         toolbar.append(button);
     }
@@ -147,6 +152,7 @@ pub(crate) fn build_result_views() -> ResultViews {
         copy,
         copy_all,
         export,
+        clear_excluded,
         cards,
         cards_grid,
         cards_compact,

@@ -558,6 +558,8 @@ public final class MuseService implements AutoCloseable {
         boolean directCategories = request.categories() != null && !request.categories().isEmpty();
         boolean tagFiltered = request.tags() != null && !request.tags().isEmpty();
         boolean prefSpecified = request.preferenceIds() != null && !request.preferenceIds().isEmpty();
+        // 显式负反馈的排除集（第八批）：缺省空集 ⇒ 不改变既有行为。
+        java.util.Set<String> excludedIds = request.excludedMaterialIdSet();
         if (purposeId != null && directCategories) {
             throw new IllegalArgumentException("抽卡目的与分类选择不能同时使用：请二选一");
         }
@@ -636,6 +638,12 @@ public final class MuseService implements AutoCloseable {
             List<MuseMaterial> pool = purposePool.containsKey(category.id())
                     ? new ArrayList<>(purposePool.get(category.id()))
                     : new ArrayList<>(enabledMaterials(category.id(), owner));
+            // 显式负反馈（第八批）：用户点名「不喜欢」的素材从池中移除。
+            // 位置在标签筛选与偏好解析**之前**——用户显式否定优先于偏好：
+            // 即便某素材在白名单里，被排除后也不参与抽卡。缺省空集 ⇒ 池不变（oracle 向量零影响）。
+            if (!excludedIds.isEmpty()) {
+                pool.removeIf(material -> excludedIds.contains(material.getId()));
+            }
             // 标签筛选（V11）：仅 legacy 通道（目的词条组合已定池且与标签互斥）。
             if (purposePool.isEmpty() && !tagFilterGroups.isEmpty()) {
                 applyTagFilter(pool, tagFilterGroups, category);

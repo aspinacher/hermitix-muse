@@ -164,6 +164,9 @@ pub(crate) struct Ui {
     pub(crate) connection_detail: Rc<RefCell<String>>,
     /// 状态栏常驻连接摘要：成功「已连接 {service} · {server}」/ 失败「未连接」/ 初始空串（不显示前缀）。
     pub(crate) connection_summary: Rc<RefCell<String>>,
+    /// 显式负反馈「换一批／不喜欢」的素材 id 集合（第八批）：用户在结果卡点「换一批」时累积，
+    /// 下一次抽卡从池中移除这些素材；「清除排除」可复位。空集 = 不排除（默认行为与既有一致）。
+    pub(crate) excluded_material_ids: Rc<RefCell<Vec<String>>>,
     /// 新建项目后待选中的项目 id：项目列表异步刷新完成后定位（重载不丢归属选择）。
     pub(crate) project_pending_select: Rc<RefCell<Option<String>>>,
     /// 抽卡目的缓存：load_purposes 后供工作区即时重渲染（不重复请求）。

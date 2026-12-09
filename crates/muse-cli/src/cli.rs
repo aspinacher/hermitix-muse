@@ -146,6 +146,9 @@ pub struct DrawArgs {
     /// 结果后附 catalogFingerprint / 种子 / 算法 / 复现命令（复现归因）
     #[arg(long)]
     pub explain: bool,
+    /// 显式负反馈「换一批／不喜欢」：被排除的素材 id（逗号分隔可多值）；抽卡时从池中移除。缺省 = 不排除
+    #[arg(long, value_delimiter = ',')]
+    pub exclude: Vec<String>,
     /// 关闭「连接失败按种子幂等重试一次」（设计 §5.6 默认开启）
     #[arg(long)]
     pub no_retry: bool,

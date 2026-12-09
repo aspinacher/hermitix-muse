@@ -332,6 +332,8 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
                 seed: args.seed,
                 purpose_id: purpose.clone(),
                 preference_ids: preference_ids.clone(),
+                // 显式负反馈（第八批）：排除集原样下发（去空白去空串由服务端归一）。
+                exclude_material_ids: args.exclude.clone(),
             };
             // §5.6 幂等重试：连接类失败（退出码 3）且已给定种子 ⇒ 网络层重试一次；--no-retry 可关
             let (response, trace_id) = match client.draw_with_trace(&request) {

@@ -403,6 +403,7 @@ mod tests {
                 seed: Some(42),
                 purpose_id: None,
                 preference_ids: None,
+                exclude_material_ids: Vec::new(),
             })
             .unwrap();
         assert_eq!(response.seed, 42);
@@ -498,6 +499,7 @@ mod tests {
                 seed: Some(42),
                 purpose_id: None,
                 preference_ids: None,
+                exclude_material_ids: Vec::new(),
             })
             .unwrap();
         assert_eq!(response.id, "d1");

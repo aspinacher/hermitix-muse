@@ -186,6 +186,7 @@ fn legacy_tags_split_chinese_separators_like_desktop() {
         seed: None,
         preference: Vec::new(),
         tags: vec!["甲，乙、丙".to_string(), " 丁 ".to_string()],
+        exclude: Vec::new(),
         format: None,
         out: None,
         explain: false,

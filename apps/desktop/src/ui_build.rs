@@ -333,6 +333,7 @@ pub(crate) fn build(app: &gtk::Application) {
         preferences: Rc::new(RefCell::new(Vec::new())),
         active_project: Rc::new(RefCell::new(None)),
         project_pending_select: Rc::new(RefCell::new(None)),
+        excluded_material_ids: Rc::new(RefCell::new(Vec::new())),
         purposes_cache: Rc::new(RefCell::new(Vec::new())),
         stack: stack.clone(),
         tab_draw: tab_draw.clone(),
@@ -443,6 +444,10 @@ pub(crate) fn build(app: &gtk::Application) {
             let name = ["单列", "网格", "紧凑列表"][ui.layout.selected().min(2) as usize];
             ui.status.set_text(&format!("已切换到{name}布局；信息内容不变。"));
         }
+    });
+    views.clear_excluded.connect_clicked({
+        let ui = ui.clone();
+        move |_| crate::ui_draw::clear_exclusions(&ui)
     });
     views.copy_all.connect_clicked({
         let ui = ui.clone();
