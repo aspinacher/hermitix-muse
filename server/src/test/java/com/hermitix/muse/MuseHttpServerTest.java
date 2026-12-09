@@ -245,15 +245,32 @@ class MuseHttpServerTest {
             out.flush();
             byte[] chunk = new byte[2_100_000];
             java.util.Arrays.fill(chunk, (byte) 'x');
-            out.write(Integer.toHexString(chunk.length).getBytes(StandardCharsets.UTF_8));
-            out.write("\r\n".getBytes(StandardCharsets.UTF_8));
-            out.write(chunk);
-            out.write("\r\n0\r\n\r\n".getBytes(StandardCharsets.UTF_8));
-            out.flush();
+            // 服务端在**累积体长超限**时立即回 413 并关闭连接（尽早拒绝超大请求，不再继续收流量）——
+            // 这会让「先把整个 body 写完再读响应」的客户端在写阶段收到连接重置，**读不到 413**。
+            // 那是协议层的固有竞态，不是服务端缺陷：HTTP 允许服务端在请求体未发完时提前拒绝，
+            // 客户端应能并发读写。旧写法单线程先写后读 ⇒ 本用例在时序不同的机器上会偶发失败
+            // （本机常过，干净克隆复验时暴露）。现改为：写线程负责发 body 并忽略预期的重置，
+            // 主线程同时读响应 —— 断言意图不变（客户端能拿到带信封的 413），但不再有竞态。
+            var writerFailure = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+            var writer = new Thread(() -> {
+                try {
+                    out.write(Integer.toHexString(chunk.length).getBytes(StandardCharsets.UTF_8));
+                    out.write("\r\n".getBytes(StandardCharsets.UTF_8));
+                    out.write(chunk);
+                    out.write("\r\n0\r\n\r\n".getBytes(StandardCharsets.UTF_8));
+                    out.flush();
+                } catch (java.io.IOException expected) {
+                    // 服务端已回 413 并关闭连接 ⇒ 写被中断属预期。
+                    writerFailure.set(expected);
+                }
+            }, "chunked-body-writer");
+            writer.setDaemon(true);
+            writer.start();
             var buffer = new java.io.ByteArrayOutputStream();
             var in = socket.getInputStream();
             int b;
             while ((b = in.read()) != -1) buffer.write(b);
+            writer.join(4000);
             raw = buffer.toString(StandardCharsets.UTF_8);
         }
         assertTrue(raw.startsWith("HTTP/1.1 413"), "实际响应: " + raw);
