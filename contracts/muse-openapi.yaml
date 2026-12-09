@@ -732,7 +732,7 @@ components:
       required: [projectId, name, materialIds]
       properties:
         projectId: { type: string, format: uuid, description: 归属项目 ID；必须为当前用户拥有的 ACTIVE 项目，创建后不可变更 }
-        name: { type: string, minLength: 1, maxLength: 80, description: 目的名称，同一用户内唯一；上限为设置 purpose.name.max.length }
+        name: { type: string, minLength: 1, maxLength: 80, description: 目的名称，**同一项目内唯一**（唯一约束 uk_muse_purpose_project_name = (project_id, name)；不同项目可有同名目的）。上限为设置 purpose.name.max.length }
         description: { type: string, nullable: true, maxLength: 500, description: 上限为设置 purpose.description.max.length }
         enabled: { type: boolean, default: true, description: 停用后不可用于抽卡 }
         materialIds:

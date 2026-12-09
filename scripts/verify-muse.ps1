@@ -53,6 +53,8 @@ Invoke-Step -Name 'security-audit' -FilePath 'powershell' -ArgumentList @('-NoPr
 Invoke-Step -Name 'migration-defaults' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-migration-defaults.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'hardcoded-thresholds' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-hardcoded-thresholds.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'doc-sections' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-doc-sections.ps1')) -WorkingDirectory $root
+Invoke-Step -Name 'contract-uniqueness' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-contract-uniqueness.ps1')) -WorkingDirectory $root
+Invoke-Step -Name 'dangling-refs' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-dangling-refs.ps1')) -WorkingDirectory $root
     $summary = [ordered]@{ status = 'passed'; stepCount = $steps.Count; steps = $steps } | ConvertTo-Json -Depth 6
     $summaryPath = Join-Path $root 'artifacts\execution-logs\verify-summary.json'
     $summary | Out-File -LiteralPath $summaryPath -Encoding utf8
