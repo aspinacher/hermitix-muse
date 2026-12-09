@@ -40,6 +40,7 @@ pub(crate) fn preview_delete_material(client: &MuseClient, id: &str) -> Result<D
         danger_level: "irreversible".to_string(),
         scope: "该词条将从库中移除；若它曾被历史抽卡引用，历史记录保留但不可再抽到".to_string(),
         affected_count: 1,
+        changed_fields: Vec::new(),
         not_simulated: vec![
             "服务端删除前的写入校验与唯一键约束".to_string(),
             "删除后对历史抽卡记录与偏好的实际影响".to_string(),
@@ -60,6 +61,7 @@ pub(crate) fn preview_disable_material(client: &MuseClient, id: &str) -> Result<
         danger_level: "reversible".to_string(),
         scope: "该词条将退出抽卡池（不再被抽到），可随时用 enable 恢复".to_string(),
         affected_count: 1,
+        changed_fields: Vec::new(),
         not_simulated: vec!["服务端状态写入校验".to_string(), "并发变更（预览后到执行前目标可能已变）".to_string()],
     })
 }
@@ -78,10 +80,70 @@ pub(crate) fn preview_archive_project(client: &MuseClient, id: &str) -> Result<D
         danger_level: "reversible".to_string(),
         scope: format!("该工程将归档，其名下 {purposes} 个抽卡目的被冻结（不可抽卡、不可增删改）；可用 restore 恢复"),
         affected_count: 1 + purposes,
+        changed_fields: Vec::new(),
         not_simulated: vec![
             "服务端归档前的写入校验".to_string(),
             "名下目的冻结后的实际抽卡行为差异".to_string(),
             "并发变更（预览后到执行前目标可能已变）".to_string(),
         ],
+    })
+}
+/// 更新词条预览：PUT **全量覆盖**语义——未提供的字段会被清空，旧值不保留、**无法撤销**。
+/// 这是本项目最不可逆的操作（删除至少还能靠服务端回收站，覆写则旧值直接消失），
+/// 故预览必须逐字段列出「将被改动」的字段，供人在执行前核对。
+pub(crate) fn preview_update_material(
+    client: &MuseClient,
+    id: &str,
+    input: &muse_core::MaterialInput,
+) -> Result<DryRunPreview, MuseClientError> {
+    let current = find_material(client, id)?;
+    let name = current.as_ref().map(|item| item.name.clone()).unwrap_or_else(|| "（不存在或不可见）".to_string());
+    let mut changed: Vec<String> = Vec::new();
+    if let Some(item) = current.as_ref() {
+        if item.name != input.name {
+            changed.push("名称".to_string());
+        }
+        if item.summary != input.summary {
+            changed.push("摘要".to_string());
+        }
+        if item.tags != input.tags {
+            changed.push("标签".to_string());
+        }
+        let archive_fields: [(&str, &Option<String>, &Option<String>); 7] = [
+            ("档案·外貌", &item.appearance, &input.appearance),
+            ("档案·性格", &item.personality, &input.personality),
+            ("档案·背景", &item.background, &input.background),
+            ("档案·能力", &item.abilities, &input.abilities),
+            ("档案·习惯", &item.habits, &input.habits),
+            ("档案·人际关系", &item.relations, &input.relations),
+            ("档案·当前状态", &item.current_status, &input.current_status),
+        ];
+        for (label, old, new) in archive_fields {
+            if old != new {
+                // 旧值有、新值为空 ⇒ 该字段将被**清空**（全量覆盖语义的最易踩坑点）。
+                let detail = if old.is_some() && new.is_none() { format!("{label}（将被清空）") } else { label.to_string() };
+                changed.push(detail);
+            }
+        }
+    }
+    let scope = if changed.is_empty() {
+        "内容无变化（仍会执行一次全量覆盖写入）".to_string()
+    } else {
+        format!("将全量覆盖 {} 个字段：{}（旧值不保留，无法撤销）", changed.len(), changed.join("、"))
+    };
+    Ok(DryRunPreview {
+        dry_run: true,
+        action: "全量覆盖词条".to_string(),
+        target: name,
+        target_id: id.to_string(),
+        danger_level: "irreversible".to_string(),
+        scope,
+        affected_count: 1,
+        not_simulated: vec![
+            "服务端写入校验（名称唯一、摘要长度等）".to_string(),
+            "并发变更（预览后到执行前目标可能已变）".to_string(),
+            "标签关联表同步（V11 结构化标签的实际写入结果）".to_string(),
+        ],
+        changed_fields: changed,
     })
 }

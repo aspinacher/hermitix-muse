@@ -44,6 +44,9 @@
 ### 新增
 
 - **CLI `--dry-run` 破坏性操作预览**：新增全局 `--dry-run`（env `MUSE_DRY_RUN`），覆盖 `materials delete` / `materials disable` / `projects archive`——预览**只发读请求、不执行变更**，输出含机器可读的 danger 分类（`dryRun` / `dangerLevel` / `scope` / `affectedCount` / `notSimulated`）。依据成熟实践：cli-agent-spec（`--dry-run`/`--apply` 两阶段近通用约定）、Kubernetes server-side dry-run（同授权与校验但不持久化）、oneuptime 可信 dry-run 窄契约（须说明未模拟部分）、Agent-First CLI（结构化 danger 分类，不让人从散文判断危险程度）。本项目服务端无 dryRun 机制，故采用客户端侧预览并**诚实声明**服务端校验与并发变更未被模拟。回归：CLI 47→54 测试全绿（含 mock server 强验证「dry-run 只发 GET」与反例「去掉 dry-run 确实发 DELETE」）。
+### 新增
+
+- **CLI `--dry-run` 覆盖补齐 + 覆盖完整性机检**：补上 `materials update`（PUT 全量覆盖，旧值不保留、**无 undo**，是本项目最不可逆的操作）——预览逐字段 diff 并列出 `changedFields`，**旧值有/新值为空**的档案字段标记「将被清空」。另新增 `scripts/check-dry-run-coverage.ps1`（门禁第 21 步）断言**每个破坏性命令分支都必须含 `cli.dry_run` 守卫**——`--dry-run` 的价值取决于覆盖是否完整，漏一个最危险的命令用户就会误以为安全。CLI 54→56 测试全绿（含 dry-run update 只发 GET、不发 PUT 的强验证）。
 ### 变更
 
 - **双侧安全审计落地**：Rust 侧 cargo-audit 纳入门禁第七步（RUSTSEC advisory 阻断、yanked 警告不阻断的分级判据，正反例双验）；serde/serde_json 升 1.0.157 修复 RUSTSEC-2026-0649/0650；Java 侧 OWASP dependency-check 跑通（NVD 本地缓存，17 依赖 0 漏洞，CVE-2026-0994 核为 Python-only 误报已 suppress）。

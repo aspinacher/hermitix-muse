@@ -282,6 +282,9 @@ pub struct DryRunPreview {
     pub affected_count: u32,
     /// 未被模拟的部分（诚实声明，避免把预览当保证）。
     pub not_simulated: Vec<String>,
+    /// 将被改动的字段清单（覆盖类操作用；删除/停用/归档为空）。
+    #[serde(default)]
+    pub changed_fields: Vec<String>,
 }
 
 impl DryRunPreview {
@@ -291,6 +294,9 @@ impl DryRunPreview {
             "[预览] 将{}「{}」（{}）：{}\n  危险等级：{}\n  影响范围：{}（影响 {} 项）\n",
             self.action, self.target, self.target_id, self.scope, self.danger_level, self.scope, self.affected_count
         );
+        if !self.changed_fields.is_empty() {
+            out.push_str(&format!("  将被改动的字段：{}\n", self.changed_fields.join("、")));
+        }
         out.push_str("  未模拟：服务端写入校验与并发变更（预览基于当前读到的状态）\n");
         out.push_str("  提示：去掉 --dry-run 才会真正执行。\n");
         out

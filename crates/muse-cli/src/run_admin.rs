@@ -55,6 +55,18 @@ pub(crate) fn run_materials(cli: &Cli, config: &MuseConfig, args: &crate::cli::M
         }
         MaterialsCommand::Update(update) => {
             let format = resolve_human_json_format(update.write.format.as_ref(), cli.output.as_ref(), &resolved)?;
+            // 预览模式（--dry-run）：PUT 全量覆盖是最不可逆的操作（旧值不保留、无 undo），
+            // 预览逐字段列出「将被改动/清空」的字段，**不发写请求**。
+            if cli.dry_run {
+                let input = material_input(&update.write);
+                let preview = crate::run_dryrun::preview_update_material(&client, &update.id, &input).map_err(api_error)?;
+                let text = match format {
+                    CliFormat::Human => preview.render(),
+                    _ => render_envelope(&preview, None),
+                };
+                print!("{text}");
+                return Ok(EXIT_OK);
+            }
             let (material, trace_id) = client.update_material_with_trace(&update.id, &material_input(&update.write)).map_err(api_error)?;
             let text = match format {
                 CliFormat::Human => render_material(&material),
