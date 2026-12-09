@@ -564,3 +564,126 @@ fn examples_help_text_contains_all_examples() {
     assert!(text.contains("MUSE_SERVER_URL"), "应说明环境变量");
     assert!(text.contains("退出码"), "应说明退出码契约");
 }
+// ---- 破坏性命令的 --dry-run 预览（成熟 CLI 通行实践） ----
+
+/// 起一个**只接受一个连接**的 mock server：接受并记录首个请求后 listener 随线程结束被 drop，
+/// 于是任何后续请求都会连接失败——这正是「dry-run 不发写请求」的可证伪断言手段。
+fn one_shot_server(response_body: &'static str) -> (u16, std::thread::JoinHandle<String>) {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    let listener = TcpListener::bind("127.0.0.1:0").expect("绑定 mock 端口");
+    let port = listener.local_addr().expect("读本地地址").port();
+    let handle = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("接受连接");
+        let mut buffer = vec![0_u8; 8192];
+        let size = stream.read(&mut buffer).expect("读请求");
+        let request = String::from_utf8_lossy(&buffer[..size]).to_string();
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            response_body.len(),
+            response_body
+        )
+        .expect("写响应");
+        request
+    });
+    (port, handle)
+}
+
+/// 正例：--dry-run 删除词条**只发读请求、不发 DELETE**；且服务端状态不变（mock 只被读一次）。
+#[test]
+fn dry_run_delete_material_only_reads_and_never_deletes() {
+    let body = r#"{"code":0,"message":"ok","data":{"items":[{"id":"m1","category":"plant","name":"待删素材","summary":"摘要","source":"builtin","tags":[],"status":"ENABLED"}],"total":1,"page":1,"size":200},"traceId":"t1"}"#;
+    let (port, handle) = one_shot_server(body);
+    let cli = Cli::parse_from([
+        "musectl",
+        "--server",
+        &format!("http://127.0.0.1:{port}"),
+        "--token",
+        "smoke-token",
+        "--dry-run",
+        "materials",
+        "delete",
+        "m1",
+    ]);
+    let code = commands::run(cli, MuseConfig::default()).expect("dry-run 应成功返回");
+    assert_eq!(code, commands::EXIT_OK);
+    let request = handle.join().expect("mock 线程结束");
+    assert!(request.contains("GET /api/muse/materials"), "dry-run 应只读目标：{request}");
+    assert!(!request.contains("DELETE"), "dry-run 绝不能发删除请求：{request}");
+}
+
+/// 反例：去掉 --dry-run 时确实会发写请求（DELETE）——证明上面的断言不是因为命令压根没实现。
+#[test]
+fn delete_without_dry_run_sends_the_delete_request() {
+    let body = r#"{"code":0,"message":"ok","data":{"id":"m1","deleted":true},"traceId":"t1"}"#;
+    let (port, handle) = one_shot_server(body);
+    let cli = Cli::parse_from([
+        "musectl",
+        "--server",
+        &format!("http://127.0.0.1:{port}"),
+        "--token",
+        "smoke-token",
+        "materials",
+        "delete",
+        "m1",
+    ]);
+    // 非 dry-run 时第一个请求就是 DELETE；mock 只接受一个连接，故若实现误发 GET 也会失败。
+    let result = commands::run(cli, MuseConfig::default());
+    let request = handle.join().expect("mock 线程结束");
+    assert!(request.contains("DELETE /api/muse/materials/m1"), "非 dry-run 应发删除请求：{request}");
+    let ok = match &result {
+        Ok(code) => *code == commands::EXIT_OK,
+        Err(_) => true,
+    };
+    assert!(ok, "结果应为连接失败或成功：{result:?}");
+}
+
+/// 正例：--dry-run 归档工程只读、不发归档写请求；预览 JSON 含 dryRun 与 danger 字段（机器可读）。
+#[test]
+fn dry_run_archive_project_outputs_structured_preview() {
+    let body = r#"{"code":0,"message":"ok","data":[{"id":"p1","name":"长篇项目","description":null,"status":"ACTIVE","purposeCount":3,"createdAt":null,"updatedAt":null}],"traceId":"t1"}"#;
+    let (port, handle) = one_shot_server(body);
+    let cli = Cli::parse_from([
+        "musectl",
+        "--server",
+        &format!("http://127.0.0.1:{port}"),
+        "--token",
+        "smoke-token",
+        "--output",
+        "json",
+        "--dry-run",
+        "projects",
+        "archive",
+        "p1",
+    ]);
+    let code = commands::run(cli, MuseConfig::default()).expect("dry-run 归档预览应成功");
+    assert_eq!(code, commands::EXIT_OK);
+    let request = handle.join().expect("mock 线程结束");
+    assert!(request.contains("GET /api/muse/projects"), "dry-run 归档应只读工程列表：{request}");
+    assert!(!request.contains("action=archive"), "dry-run 绝不能发归档请求：{request}");
+}
+
+/// 正例：预览结构化字段齐备（dryRun / danger 分类 / 影响范围 / 未模拟说明）——
+/// 依据 Agent-First CLI 原则：机器可读的 danger 分类，不让人从散文里猜危险程度。
+#[test]
+fn dry_run_preview_contains_machine_readable_danger_fields() {
+    let preview = crate::output::DryRunPreview {
+        dry_run: true,
+        action: "删除词条".to_string(),
+        target: "待删素材".to_string(),
+        target_id: "m1".to_string(),
+        danger_level: "irreversible".to_string(),
+        scope: "该词条将从库中移除".to_string(),
+        affected_count: 1,
+        not_simulated: vec!["服务端写入校验".to_string()],
+    };
+    let json = serde_json::to_string(&preview).expect("预览可序列化");
+    assert!(json.contains("\"dryRun\":true"), "应含 dryRun 标记：{json}");
+    assert!(json.contains("\"dangerLevel\":\"irreversible\""), "应含危险等级：{json}");
+    assert!(json.contains("\"affectedCount\":1"), "应含影响数量：{json}");
+    assert!(json.contains("notSimulated"), "应声明未模拟的部分：{json}");
+    let text = preview.render();
+    assert!(text.contains("[预览]"), "人读渲染应标明是预览：{text}");
+    assert!(text.contains("--dry-run"), "应提示去掉 --dry-run 才会执行：{text}");
+}

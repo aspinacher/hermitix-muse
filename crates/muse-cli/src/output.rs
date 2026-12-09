@@ -256,6 +256,47 @@ pub fn render_history_toggle(response: &DrawResponse) -> String {
     format!("抽卡历史 {} 收藏状态：{}\n", response.id, if response.favorite { "★ 已收藏" } else { "未收藏" })
 }
 
+/// 破坏性命令的预览结果（dry-run）：只报告「将要做什么 + 影响范围 + 危险等级」，不执行。
+///
+/// 字段设计依据成熟实践：
+///   * Agent-First CLI 原则：结构化输出应带**机器可读的 danger 分类**（是否可逆、影响范围、
+///     影响资源数），让人/agent 不必从散文里猜危险程度；
+///   * oneuptime「可信 dry-run 的窄契约」：dry-run 必须**说明未模拟的部分**——
+///     这里明确告知服务端校验与并发变更未被模拟。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DryRunPreview {
+    /// 恒为 true：确认本次调用**未执行**变更。
+    pub dry_run: bool,
+    /// 将要执行的动作（如「删除词条」）。
+    pub action: String,
+    /// 作用对象（词条名/工程名）。
+    pub target: String,
+    /// 目标标识（id）。
+    pub target_id: String,
+    /// 危险等级：reversible（可恢复）/ irreversible（不可恢复，如删除）。
+    pub danger_level: String,
+    /// 影响范围描述（如「该词条将退出抽卡池」）。
+    pub scope: String,
+    /// 受影响的资源数（当前恒为 1；保留字段以便未来级联操作填充）。
+    pub affected_count: u32,
+    /// 未被模拟的部分（诚实声明，避免把预览当保证）。
+    pub not_simulated: Vec<String>,
+}
+
+impl DryRunPreview {
+    /// 预览渲染（human）：一行摘要 + 危险等级 + 未模拟说明。
+    pub fn render(&self) -> String {
+        let mut out = format!(
+            "[预览] 将{}「{}」（{}）：{}\n  危险等级：{}\n  影响范围：{}（影响 {} 项）\n",
+            self.action, self.target, self.target_id, self.scope, self.danger_level, self.scope, self.affected_count
+        );
+        out.push_str("  未模拟：服务端写入校验与并发变更（预览基于当前读到的状态）\n");
+        out.push_str("  提示：去掉 --dry-run 才会真正执行。\n");
+        out
+    }
+}
+
 /// 创作工程列表渲染（human）：工程名 + 状态 + 目的数 + id（id 供 archive/restore 使用）。
 pub fn render_projects(projects: &[muse_core::Project]) -> String {
     if projects.is_empty() {

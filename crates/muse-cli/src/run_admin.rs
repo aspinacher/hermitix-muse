@@ -65,6 +65,16 @@ pub(crate) fn run_materials(cli: &Cli, config: &MuseConfig, args: &crate::cli::M
         }
         MaterialsCommand::Delete { id, format } => {
             let format = resolve_human_json_format(format.as_ref(), cli.output.as_ref(), &resolved)?;
+            // 预览模式（--dry-run）：只报告将删除什么，**不发写请求**。
+            if cli.dry_run {
+                let preview = crate::run_dryrun::preview_delete_material(&client, id).map_err(api_error)?;
+                let text = match format {
+                    CliFormat::Human => preview.render(),
+                    _ => render_envelope(&preview, None),
+                };
+                print!("{text}");
+                return Ok(EXIT_OK);
+            }
             let (deleted, trace_id) = client.delete_material_with_trace(id).map_err(api_error)?;
             let text = match format {
                 CliFormat::Human => render_delete(&deleted),
@@ -75,6 +85,16 @@ pub(crate) fn run_materials(cli: &Cli, config: &MuseConfig, args: &crate::cli::M
         }
         MaterialsCommand::Disable { id, format } => {
             let format = resolve_human_json_format(format.as_ref(), cli.output.as_ref(), &resolved)?;
+            // 预览模式（--dry-run）：只报告将停用什么，**不发写请求**。
+            if cli.dry_run {
+                let preview = crate::run_dryrun::preview_disable_material(&client, id).map_err(api_error)?;
+                let text = match format {
+                    CliFormat::Human => preview.render(),
+                    _ => render_envelope(&preview, None),
+                };
+                print!("{text}");
+                return Ok(EXIT_OK);
+            }
             let (material, trace_id) = client.set_material_status_with_trace(id, false).map_err(api_error)?;
             let text = match format {
                 CliFormat::Human => render_material(&material),

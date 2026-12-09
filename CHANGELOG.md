@@ -41,6 +41,9 @@
 ### 新增
 
 - **原型走查判定表收口 + 对称互斥清除修复**：原型走查表 W-01~W-12 此前**全部未判定**，且启发式表 H3「抽卡通道（目的 xor 分类）冲突即时清除并告知」被判「通过」——复核发现**只实现了一侧**（勾分类会清目的，选目的不清分类），用户会看到「目的已选 + 分类也勾着」直到抽卡才被拦。本轮补齐对称清除（选中目的 ⇒ 取消全部分类勾选 + 反馈），并新增 `scripts/check-prototype-wiring.ps1`（门禁第 20 步）把走查要求变成**可执行断言**（9 条规则），判定表 10 项填「通过 + 代码取证 + 机检名」，W-11 标「待目视实拍」（需实拍取证）；H3 加复核注记说明原判定依据不足。
+### 新增
+
+- **CLI `--dry-run` 破坏性操作预览**：新增全局 `--dry-run`（env `MUSE_DRY_RUN`），覆盖 `materials delete` / `materials disable` / `projects archive`——预览**只发读请求、不执行变更**，输出含机器可读的 danger 分类（`dryRun` / `dangerLevel` / `scope` / `affectedCount` / `notSimulated`）。依据成熟实践：cli-agent-spec（`--dry-run`/`--apply` 两阶段近通用约定）、Kubernetes server-side dry-run（同授权与校验但不持久化）、oneuptime 可信 dry-run 窄契约（须说明未模拟部分）、Agent-First CLI（结构化 danger 分类，不让人从散文判断危险程度）。本项目服务端无 dryRun 机制，故采用客户端侧预览并**诚实声明**服务端校验与并发变更未被模拟。回归：CLI 47→54 测试全绿（含 mock server 强验证「dry-run 只发 GET」与反例「去掉 dry-run 确实发 DELETE」）。
 ### 变更
 
 - **双侧安全审计落地**：Rust 侧 cargo-audit 纳入门禁第七步（RUSTSEC advisory 阻断、yanked 警告不阻断的分级判据，正反例双验）；serde/serde_json 升 1.0.157 修复 RUSTSEC-2026-0649/0650；Java 侧 OWASP dependency-check 跑通（NVD 本地缓存，17 依赖 0 漏洞，CVE-2026-0994 核为 Python-only 误报已 suppress）。

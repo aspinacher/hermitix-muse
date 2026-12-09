@@ -43,6 +43,16 @@ pub(crate) fn run_projects(cli: &Cli, config: &MuseConfig, args: &ProjectsArgs) 
         }
         ProjectsCommand::Archive { id, format } => {
             let format = resolve_human_json_format(format.as_ref(), cli.output.as_ref(), &resolved)?;
+            // 预览模式（--dry-run）：只报告将归档什么（及其冻结多少目的），**不发写请求**。
+            if cli.dry_run {
+                let preview = crate::run_dryrun::preview_archive_project(&client, id).map_err(api_error)?;
+                let text = match format {
+                    CliFormat::Human => preview.render(),
+                    _ => render_envelope(&preview, None),
+                };
+                print!("{text}");
+                return Ok(EXIT_OK);
+            }
             let project = client.archive_project(id).map_err(api_error)?;
             let text = match format {
                 CliFormat::Human => render_project(&project),

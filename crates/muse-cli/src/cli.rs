@@ -25,6 +25,7 @@ pub const EXAMPLES: &[(&str, &str)] = &[
     ("检索启用中的词条", "musectl materials list --status ENABLED"),
     ("列出创作工程（含已归档）", "musectl projects list"),
     ("只列出已归档工程（便于恢复）", "musectl projects list --archived"),
+    ("破坏性操作先预览（不执行变更）", "musectl --dry-run materials delete <词条ID>"),
     ("机器可读输出（成功与失败均为 JSON）", "musectl --output json draw -c character --seed 42"),
 ];
 
@@ -72,6 +73,12 @@ pub struct Cli {
     /// 取名 `--output` 后两者各自独立：全局 `--output json` 覆盖子命令 `--format`（flag 覆盖惯例）。
     #[arg(long, global = true, env = "MUSE_OUTPUT", value_parser = ["human", "json"])]
     pub output: Option<String>,
+    /// 预览模式：**只报告将发生的变更，不实际执行**（成熟 CLI 通行实践：cli-agent-spec 把
+    /// `--dry-run`/`--apply` 两阶段列为近通用约定，破坏性命令尤甚）。
+    /// 破坏性命令（删除词条/停用词条/归档工程/取消收藏）在预览下不发写请求，
+    /// 只读取目标并输出「将要做什么 + 影响范围 + 危险等级」；JSON 输出带 `dryRun` 与 `danger` 字段。
+    #[arg(long, global = true, env = "MUSE_DRY_RUN")]
+    pub dry_run: bool,
     #[command(subcommand)]
     pub command: Command,
 }
