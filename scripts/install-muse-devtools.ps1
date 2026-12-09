@@ -24,8 +24,16 @@ Write-Output $result
 # 可选：pre-push hook（推送前自动跑六步门禁，约 45s；--no-verify 可跳过）
 Write-Host "→ 安装 pre-push hook..."
 $hookSrc = Join-Path $PSScriptRoot "pre-push-hook.sh"
-$hookDst = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) ".git/hooks/pre-push"
+# 仓库根用 git 自己的答案，不靠目录层级假设：旧的 Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+# 多退了一层，在干净克隆里会把 hook 装到 <克隆目录的上一级>/.git/hooks（= 找不到路径 ⇒ 安装失败）。
+$repoRoot = ''
+$gitRootOutput = & git -c 'safe.directory=*' -C $PSScriptRoot rev-parse --show-toplevel 2>$null
+if ($LASTEXITCODE -eq 0 -and $gitRootOutput) { $repoRoot = ($gitRootOutput | Select-Object -First 1).Trim() }
+if ([string]::IsNullOrWhiteSpace($repoRoot)) { $repoRoot = (Split-Path -Parent $PSScriptRoot) }
+$hookDir = Join-Path $repoRoot '.git\hooks'
+$hookDst = Join-Path $hookDir 'pre-push'
 if (Test-Path $hookSrc) {
+  New-Item -ItemType Directory -Force -Path $hookDir | Out-Null
   Copy-Item $hookSrc $hookDst -Force
   Write-Host "  hook 已安装到 $hookDst"
 } else {
