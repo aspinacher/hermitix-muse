@@ -74,6 +74,7 @@ Invoke-Step -Name 'stage-gate-evidence' -FilePath 'powershell' -ArgumentList @('
 Invoke-Step -Name 'release-runbook-claims' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-release-runbook-claims.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'openapi-endpoint-coverage' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-openapi-endpoint-coverage.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'endpoint-test-coverage' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-endpoint-test-coverage.ps1')) -WorkingDirectory $root
+Invoke-Step -Name 'client-endpoint-usage' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-client-endpoint-usage.ps1')) -WorkingDirectory $root
     $summary = [ordered]@{ status = 'passed'; stepCount = $steps.Count; steps = $steps } | ConvertTo-Json -Depth 6
     $summaryPath = Join-Path $root 'artifacts\execution-logs\verify-summary.json'
     $summary | Out-File -LiteralPath $summaryPath -Encoding utf8
