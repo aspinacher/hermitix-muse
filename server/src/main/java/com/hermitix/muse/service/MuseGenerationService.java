@@ -32,8 +32,8 @@ public final class MuseGenerationService {
     public static final String GENERATION_BATCH = "vocab-fallback-20261130";
     /** 单个素材最多随机组合尝试次数：词库组合空间不足或撞名时给出可读失败，绝不死循环。 */
     static final int MAX_ATTEMPTS = 60;
-    /** 档案字段单条上限：与 MuseService.ARCHIVE_FIELD_MAX 一致。 */
-    static final int ARCHIVE_FIELD_MAX = 500;
+    /** 档案字段单条上限的设置键（V16）：与 MuseMaterialAdmin 同源（单一事实源，避免两处漂移）。 */
+    static final String ARCHIVE_FIELD_MAX_KEY = MuseMaterialAdmin.ARCHIVE_FIELD_MAX_KEY;
 
     private final MuseRepository repository;
     private final MuseRuntimeCatalog catalog;
@@ -308,11 +308,13 @@ public final class MuseGenerationService {
             }
         }
         // Arrays.asList 允许 null 元素（List.of 遇 null 抛 NPE）：档案字段整体可空，逐项非空才校验上限。
+        // 上限读 muse_setting（V16 单一事实源，与 MuseMaterialAdmin 同键）：改库即时生效。
+        int archiveMax = Math.max(1, setting(ARCHIVE_FIELD_MAX_KEY));
         for (String value : java.util.Arrays.asList(material.getAppearance(), material.getPersonality(),
                 material.getBackground(), material.getAbilities(), material.getHabits(), material.getRelations(),
                 material.getCurrentStatus())) {
-            if (value != null && value.length() > ARCHIVE_FIELD_MAX) {
-                throw new IllegalArgumentException("档案字段最多 " + ARCHIVE_FIELD_MAX + " 个字符");
+            if (value != null && value.length() > archiveMax) {
+                throw new IllegalArgumentException("档案字段最多 " + archiveMax + " 个字符");
             }
         }
         material.setName(name);

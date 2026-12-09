@@ -363,14 +363,20 @@ final class MuseMaterialAdmin {
         if (input.currentStatus() == null || input.currentStatus().isBlank()) updated.setCurrentStatus(existing.getCurrentStatus());
     }
 
-    /** 档案字段单条上限：与素材描述上限一致的宽松约束（500 字符），空值归 null 不落库。 */
-    static final int ARCHIVE_FIELD_MAX = 500;
+    /** 档案字段单条上限的设置键（V16）：库为单一事实源，改库即时生效（QLT-03/DAT-04）。 */
+    static final String ARCHIVE_FIELD_MAX_KEY = "material.archive.field.max.length";
 
-    private static String cleanArchive(String value) {
+    /** 档案字段单条上限（读 muse_setting；缺键由 catalog 显式失败，不静默兜底——与全局缺键口径一致）。 */
+    int archiveFieldMax() {
+        return Math.max(1, setting(ARCHIVE_FIELD_MAX_KEY));
+    }
+
+    private String cleanArchive(String value) {
         if (value == null) return null;
         String clean = value.trim();
         if (clean.isEmpty()) return null;
-        if (clean.length() > ARCHIVE_FIELD_MAX) throw new IllegalArgumentException("档案字段最多 " + ARCHIVE_FIELD_MAX + " 个字符");
+        int max = archiveFieldMax();
+        if (clean.length() > max) throw new IllegalArgumentException("档案字段最多 " + max + " 个字符");
         return clean;
     }
 

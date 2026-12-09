@@ -346,6 +346,15 @@ pub(crate) fn apply_bootstrap(ui: &Ui, bootstrap: &Bootstrap) {
         append_log(ui, LogLevel::Warn, "bootstrap 未下发 history.note.max.length：备注输入框暂用 500 字上限（服务端写入仍以其库值为准）");
         500
     });
+    // 词条档案单字段上限（V16：material.archive.field.max.length，服务端与客户端同键）。
+    let archive_max = bootstrap.settings.get("material.archive.field.max.length").copied().unwrap_or_else(|| {
+        append_log(
+            ui,
+            LogLevel::Warn,
+            "bootstrap 未下发 material.archive.field.max.length：档案输入框暂用 500 字上限（服务端写入仍以其库值为准）",
+        );
+        500
+    });
     if ui.settings_built.get() {
         render_settings_server_list(ui);
     }
@@ -416,6 +425,7 @@ pub(crate) fn apply_bootstrap(ui: &Ui, bootstrap: &Bootstrap) {
         page_size_default: bootstrap.settings.get("materials.page.size.default").copied().unwrap_or(20).clamp(1, 2000) as u32,
         page_size_max: bootstrap.settings.get("materials.page.size.max").copied().unwrap_or(200).clamp(1, 2000) as u32,
         note_max_length: note_max.max(1) as u32,
+        archive_field_max_length: archive_max.max(1) as u32,
     };
 }
 pub(crate) fn connect_service(ui: &Rc<Ui>) {

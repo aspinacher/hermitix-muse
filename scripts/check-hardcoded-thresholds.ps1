@@ -29,6 +29,12 @@ $rules = @(
         Literal = '500'
         Files = @('apps/desktop/src/history_window.rs')
         Why = '历史备注上限：服务端读 muse_setting 的 history.note.max.length；客户端写死 500 会导致改库不生效（审计 P1-7）。'
+    },
+    [pscustomobject]@{
+        Key = 'material.archive.field.max.length'
+        Literal = '500'
+        Files = @('apps/desktop/src/library_window.rs')
+        Why = '词条档案单字段上限：服务端读 muse_setting 的 material.archive.field.max.length（V16）；客户端写死 500 会导致改库不生效（审计 P1-7）。'
     }
 )
 

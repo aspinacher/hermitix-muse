@@ -29,6 +29,8 @@ pub(crate) struct Limits {
     pub(crate) page_size_max: u32,
     /// 抽卡历史备注最大长度（来自 history.note.max.length；服务端同键，改库即时生效）。
     pub(crate) note_max_length: u32,
+    /// 词条档案单字段最大长度（来自 material.archive.field.max.length；V16 起库为单一事实源）。
+    pub(crate) archive_field_max_length: u32,
 }
 impl Default for Limits {
     fn default() -> Self {
@@ -40,6 +42,7 @@ impl Default for Limits {
             page_size_default: 20,
             page_size_max: 200,
             note_max_length: 500,
+            archive_field_max_length: 500,
         }
     }
 }

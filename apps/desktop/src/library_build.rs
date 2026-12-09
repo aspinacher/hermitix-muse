@@ -176,7 +176,10 @@ pub(crate) fn build_page(root: &Ui) -> gtk::Box {
     form.append(&tags);
     let archive_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
     set_margins(&archive_box, 4);
-    let archive_frame = gtk::Frame::new(Some("档案（标题随所选分类变化；选填，每项最多 500 字）"));
+    // 档案单字段上限读服务端下发的 material.archive.field.max.length（V16 起库为单一事实源）：
+    // 标题文案与输入框上限同源，改库即时生效，桌面端不再写死 500（反硬编码 QLT-03/DAT-04）。
+    let archive_max = root.limits.borrow().archive_field_max_length;
+    let archive_frame = gtk::Frame::new(Some(&format!("档案（标题随所选分类变化；选填，每项最多 {archive_max} 字）")));
     archive_frame.set_child(Some(&archive_box));
     form.append(&archive_frame);
     let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
