@@ -291,6 +291,7 @@ pub(crate) fn build(app: &gtk::Application) {
         settings_built: Rc::new(std::cell::Cell::new(false)),
         conn_status_label: gtk::Label::new(None),
         conn_retry_btn: conn_retry_btn.clone(),
+        draw_in_flight: Rc::new(std::cell::Cell::new(false)),
         settings_status: gtk::Label::new(None),
         settings_archived_box: gtk::Box::new(gtk::Orientation::Vertical, 6),
         pref_rounds: gtk::SpinButton::with_range(1.0, 20.0, 1.0),

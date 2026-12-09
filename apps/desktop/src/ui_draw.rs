@@ -19,6 +19,14 @@ pub(crate) fn draw_random(ui: &Ui) {
     draw_cards_with_seed(ui, None, true);
 }
 pub(crate) fn draw_cards_with_seed(ui: &Ui, replay: Option<DrawResponse>, force_random: bool) {
+    // 防重复提交（原型 H1「按钮防重复」）：上一次抽卡未返回前，忽略新的抽卡入口。
+    // 守卫放在**所有抽卡入口的汇合点** ⇒ 按钮、两个快捷键、历史复现一次覆盖。
+    // 否则连点会并发发多个请求，后到先至会让状态栏与种子回填显示旧结果。
+    if ui.draw_in_flight.get() {
+        ui.status.set_text("上一次抽卡还在进行，请等它完成。");
+        append_log(ui, LogLevel::Warn, "上一次抽卡还在进行，已忽略本次重复提交");
+        return;
+    }
     // 抽卡必有工程（Q3）：抽卡必须发生在创作工程（当前工程）内——未选项目时明确引导，不放行无归属抽卡。
     if ui.active_project.borrow().is_none() {
         ui.status.set_text("请先选择当前工程（抽卡必须发生在创作工程内）：请到「设置 → 新建工程」创建工程。");
@@ -99,6 +107,8 @@ pub(crate) fn draw_cards_with_seed(ui: &Ui, replay: Option<DrawResponse>, force_
             return;
         }
     };
+    // 发起前置位（在 run_bg 之前）⇒ 同步返回的分支也已被守卫覆盖。
+    ui.draw_in_flight.set(true);
     let seeded_request = request.seed.is_some();
     let start_message = if request.seed.is_some() { "正在按指定种子抽卡…" } else { "正在随机抽卡…" };
     ui.status.set_text(start_message);
@@ -107,6 +117,8 @@ pub(crate) fn draw_cards_with_seed(ui: &Ui, replay: Option<DrawResponse>, force_
         let ui = ui.clone();
         move |result: Result<DrawResponse, _>| match result {
             Ok(response) => {
+                // 请求已返回 ⇒ 解除防重复守卫，允许下一次抽卡。
+                ui.draw_in_flight.set(false);
                 render_response(&ui, &response);
                 ui.seed.set_text(&response.seed.to_string());
                 let warning = if response.warnings.is_empty() { String::new() } else { format!("；{}", response.warnings.join("；")) };
@@ -143,6 +155,8 @@ pub(crate) fn draw_cards_with_seed(ui: &Ui, replay: Option<DrawResponse>, force_
                 );
             }
             Err(error) => {
+                // 失败也要解除守卫，否则失败后无法再次抽卡。
+                ui.draw_in_flight.set(false);
                 ui.status.set_text(&format!("抽卡失败：{error}"));
                 append_log(&ui, LogLevel::Error, &format!("抽卡失败：{error}"));
             }

@@ -140,6 +140,9 @@ pub(crate) struct Ui {
     /// 连接失败时的「重试连接」入口（需求 FUNC-07②与原型 H9「连接失败给重试入口」）。
     /// 连接失败时可见，点击即重跑连接流程；连接成功后自动隐藏。
     pub(crate) conn_retry_btn: gtk::Button,
+    /// 抽卡进行中标记（原型 H1「按钮防重复」）：抽卡请求未返回前忽略新的抽卡入口。
+    /// 守卫放在 draw_cards_with_seed 入口 ⇒ **按钮、两个快捷键、历史复现**四个入口一次覆盖。
+    pub(crate) draw_in_flight: Rc<std::cell::Cell<bool>>,
     /// 设置页「新建工程」反馈行：创建成功/失败与后续引导。
     pub(crate) settings_status: gtk::Label,
     /// 设置页「已归档工程」区块容器（渲染已归档工程 + 恢复按钮；P1-6 恢复入口）。
