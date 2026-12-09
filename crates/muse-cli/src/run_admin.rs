@@ -1,17 +1,17 @@
-//! 词条管理 / 收藏 / 刷新 / 配置命令域（CLI）：materials/favorites/refresh/config 的执行与配置写入。
+//! 词条管理 / 收藏 / 配置命令域（CLI）：materials/favorites/config 的执行与配置写入。
 //! 2026-12-07 自 commands.rs 拆出（规则 22：单文件 ≤800 行）。
 
-//! 命令实现：health / bootstrap / categories / draw / draws / materials / favorites / refresh / config。
+//! 命令实现：health / bootstrap / categories / draw / draws / materials / favorites / config。
 //! 退出码契约（docs/数据资料/归档/三端使用方式设计.md §5.3）：0 成功、2 用法/本地错误、3 连接失败、
 //! 4 服务端业务拒绝（4xx 类信封）、5 服务端内部错误（5xx 类信封/解析失败）。
 
 use crate::commands::{api_error, build_client, material_input, resolve_human_json_format, resolved, CommandError};
-use muse_core::{HistoryPatch, RefreshRequest};
+use muse_core::HistoryPatch;
 
 use crate::cli::{Cli, ConfigSetArgs, FavoritesCommand, MaterialsCommand};
 use crate::config::{mask_token, MuseConfig, Profile};
 use crate::draw_offline::run_draws;
-use crate::output::{render_delete, render_envelope, render_history_toggle, render_material, render_materials, render_refresh, CliFormat};
+use crate::output::{render_delete, render_envelope, render_history_toggle, render_material, render_materials, CliFormat};
 
 // 退出码契约只在 commands.rs 定义一次（单一真源）：本模块原先另存一份同值常量，
 // 属「同一概念两处存储」——改一处漏另一处即产生口径漂移。
@@ -114,23 +114,6 @@ pub(crate) fn run_favorites(cli: &Cli, config: &MuseConfig, args: &crate::cli::F
             Ok(EXIT_OK)
         }
     }
-}
-
-/// 联网补全（POST /api/muse/materials/refresh）：categories 缺省 = 全部分类（服务端语义）；
-/// limit 缺省不下发，由服务端取默认（OpenAPI default 20，上限 materials.refresh.limit.max）。
-pub(crate) fn run_refresh(cli: &Cli, config: &MuseConfig, args: &crate::cli::RefreshArgs) -> Result<i32, CommandError> {
-    let resolved = resolved(cli, config);
-    let client = build_client(&resolved)?;
-    let format = resolve_human_json_format(args.format.as_ref(), cli.output.as_ref(), &resolved)?;
-    let categories: Vec<String> = args.categories.iter().map(|value| value.trim().to_string()).filter(|value| !value.is_empty()).collect();
-    let request = RefreshRequest { categories, query: args.query.clone(), limit: args.limit };
-    let (response, trace_id) = client.refresh_with_trace(&request).map_err(api_error)?;
-    let text = match format {
-        CliFormat::Human => render_refresh(&response),
-        _ => render_envelope(&response, trace_id.as_deref()),
-    };
-    print!("{text}");
-    Ok(EXIT_OK)
 }
 
 pub(crate) fn run_config(cli: &Cli, mut config: MuseConfig, args: crate::cli::ConfigArgs) -> Result<i32, CommandError> {

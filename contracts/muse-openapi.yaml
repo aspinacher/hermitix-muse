@@ -291,6 +291,10 @@ paths:
   /api/muse/materials/refresh:
     post:
       summary: 通过 Wikipedia 补全并缓存素材，单个来源失败不会清除本地素材
+      description: >-
+        服务端/运维面端点，保留供内部补全与运维调用。**客户端不暴露该能力**：
+        需求 §176 明确「联网补全非本产品功能点（用户 2026-12-05 明确不需要）」，
+        桌面端与 CLI 均无该入口（CLI 的 refresh 子命令已于 2026-12-09 移除）。
       requestBody:
         required: true
         content:

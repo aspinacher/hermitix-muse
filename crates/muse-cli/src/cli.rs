@@ -57,8 +57,6 @@ pub enum Command {
     Materials(MaterialsArgs),
     /// 收藏管理（list = 仅收藏历史；toggle = 收藏/取消）
     Favorites(FavoritesArgs),
-    /// 触发联网补全（POST /api/muse/materials/refresh）
-    Refresh(RefreshArgs),
     /// profile 配置管理（~/.muse/config.toml）
     Config(ConfigArgs),
     /// 生成 shell 补全脚本（bash/zsh/fish/elvish——优秀 CLI 标配）
@@ -267,23 +265,6 @@ pub enum FavoritesCommand {
         #[arg(long)]
         format: Option<String>,
     },
-}
-
-/// 联网补全参数（POST /api/muse/materials/refresh）。
-#[derive(Debug, Clone, Args)]
-pub struct RefreshArgs {
-    /// 分类 id（逗号分隔可多值）；缺省 = 全部分类（服务端语义）
-    #[arg(short = 'c', long, value_delimiter = ',')]
-    pub categories: Vec<String>,
-    /// 检索词（长度上限 online.query.max.length）
-    #[arg(short = 'q', long)]
-    pub query: Option<String>,
-    /// 每分类最多补全条数；缺省由服务端取默认（OpenAPI default 20，上限 materials.refresh.limit.max）
-    #[arg(long)]
-    pub limit: Option<u32>,
-    /// 输出格式：human（摘要，默认）| json（完整信封）
-    #[arg(long)]
-    pub format: Option<String>,
 }
 
 #[derive(Debug, Clone, Args)]

@@ -1,4 +1,4 @@
-//! 命令实现：health / bootstrap / categories / draw / draws / materials / favorites / refresh / config。
+//! 命令实现：health / bootstrap / categories / draw / draws / materials / favorites / config。
 //! 退出码契约（docs/数据资料/归档/三端使用方式设计.md §5.3）：0 成功、2 用法/本地错误、3 连接失败、
 //! 4 服务端业务拒绝（4xx 类信封）、5 服务端内部错误（5xx 类信封/解析失败）。
 
@@ -11,7 +11,7 @@ use crate::cli::{Cli, Command};
 use crate::config::{MuseConfig, Resolved, UsageError};
 use crate::draw_offline::{run_draw_offline, run_draws, write_out, OfflineDrawRequest};
 use crate::output::{render_draw, render_envelope, request_format, CliFormat};
-use crate::run_admin::{run_config, run_favorites, run_materials, run_refresh};
+use crate::run_admin::{run_config, run_favorites, run_materials};
 
 pub const EXIT_OK: i32 = 0;
 pub const EXIT_USAGE: i32 = 2;
@@ -357,7 +357,6 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
         Command::Draws(args) => run_draws(&cli, &config, args, false),
         Command::Materials(args) => run_materials(&cli, &config, args),
         Command::Favorites(args) => run_favorites(&cli, &config, args),
-        Command::Refresh(args) => run_refresh(&cli, &config, args),
         Command::Config(config_args) => run_config(&cli, config, config_args.clone()),
     }
 }
@@ -372,7 +371,6 @@ fn check_offline_command(cli: &Cli) -> Result<(), CommandError> {
         Command::Draws(_) => Some("抽卡历史需要服务端"),
         Command::Materials(_) => Some("素材读写需要服务端"),
         Command::Favorites(_) => Some("收藏需要服务端"),
-        Command::Refresh(_) => Some("联网补全需要服务端"),
         Command::Completions { .. } => None,
     };
     match rejection {

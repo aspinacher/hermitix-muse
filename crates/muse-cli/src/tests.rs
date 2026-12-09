@@ -391,6 +391,18 @@ fn global_format_overrides_subcommand_and_profile_defaults() {
     assert_eq!(fallback, crate::output::CliFormat::Human);
 }
 
+/// 联网补全子命令已移除（需求 §176：联网补全非本产品功能点，用户 2026-12-05 明确「不需要」）。
+/// 桌面端早已移除；CLI 保留是实现与需求不一致的残留。本测试锁死该口径，防止回归复活。
+#[test]
+fn refresh_subcommand_is_removed_per_product_decision() {
+    let failure = Cli::try_parse_from(["musectl", "refresh"]).expect_err("refresh 子命令必须不存在（需求：产品不提供联网补全）");
+    let message = failure.to_string();
+    assert!(
+        message.contains("refresh") || message.contains("unrecognized") || message.contains("unexpected"),
+        "失败信息应指名 refresh 子命令不被接受：{message}"
+    );
+}
+
 /// 机器可读错误对象：字段与服务端信封同构 + CLI 专属 exitCode/suggestion，JSON 可解析。
 #[test]
 fn machine_readable_error_object_is_parseable_json() {

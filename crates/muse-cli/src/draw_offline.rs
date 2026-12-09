@@ -1,7 +1,7 @@
 //! 抽卡离线执行域（CLI）：run_draw_offline（本地内核抽卡）/ 历史写入 / 偏好与目的解析 /
 //! 输出文件写入 / 多轮执行。2026-12-07 自 commands.rs 拆出（规则 22：单文件 ≤800 行）。
 
-//! 命令实现：health / bootstrap / categories / draw / draws / materials / favorites / refresh / config。
+//! 命令实现：health / bootstrap / categories / draw / draws / materials / favorites / config。
 //! 退出码契约（docs/数据资料/归档/三端使用方式设计.md §5.3）：0 成功、2 用法/本地错误、3 连接失败、
 //! 4 服务端业务拒绝（4xx 类信封）、5 服务端内部错误（5xx 类信封/解析失败）。
 

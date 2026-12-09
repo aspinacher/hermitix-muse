@@ -1,7 +1,7 @@
 //! 输出层：human 本地表格渲染 / markdown·text 透传服务端渲染 / json 完整信封 + --explain。
 
 use crate::output_offline::applied_preferences_line;
-use muse_core::{DeleteResponse, DrawGroup, DrawResponse, Material, MaterialPage, OutputFormat, RefreshResponse};
+use muse_core::{DeleteResponse, DrawGroup, DrawResponse, Material, MaterialPage, OutputFormat};
 use serde::Serialize;
 use std::collections::HashMap;
 
@@ -39,7 +39,7 @@ impl CliFormat {
         matches!(self, CliFormat::Json)
     }
 
-    /// 列表类命令（draws/materials/favorites/refresh）仅支持 human|json：
+    /// 列表类命令（draws/materials/favorites）仅支持 human|json：
     /// markdown/text 是 draw 的「服务端渲染文本透传」语义，列表响应没有服务端渲染文本，
     /// 不客户端二次造渲染源（单一渲染源原则）。
     pub fn parse_list(value: &str) -> Option<CliFormat> {
@@ -256,18 +256,6 @@ pub fn render_history_toggle(response: &DrawResponse) -> String {
     format!("抽卡历史 {} 收藏状态：{}\n", response.id, if response.favorite { "★ 已收藏" } else { "未收藏" })
 }
 
-/// 联网补全摘要（human）：分类明细 + 入库计数 + 告警。
-pub fn render_refresh(response: &RefreshResponse) -> String {
-    let mut out = format!("联网补全完成：共入库 {} 条\n", response.refreshed_count);
-    for category in &response.categories {
-        out.push_str(&format!("  {}: 拉取 {} / 入库 {}\n", category.category, category.fetched, category.stored));
-    }
-    for warning in &response.warnings {
-        out.push_str(&format!("提示：{warning}\n"));
-    }
-    out
-}
-
 /// json 输出（完整信封，含 traceId）：CLI 管道友好形态。data 为任意业务负载（draw/list/material…）。
 pub fn render_envelope<T: Serialize>(data: &T, trace_id: Option<&str>) -> String {
     serde_json::to_string_pretty(&serde_json::json!({
@@ -296,7 +284,7 @@ pub fn request_format(format: CliFormat) -> OutputFormat {
 mod tests {
     use super::*;
     use muse_core::AppliedPreference;
-    use muse_core::{Material, RefreshCategory, RefreshResponse};
+    use muse_core::Material;
 
     fn group() -> DrawGroup {
         DrawGroup {
@@ -512,19 +500,6 @@ mod tests {
         assert!(text.contains("[停用]"));
         assert!(text.contains("character/钟表匠"));
         assert!(text.contains("标签：工匠"));
-    }
-
-    #[test]
-    fn refresh_summary_counts_and_warnings() {
-        let response = RefreshResponse {
-            categories: vec![RefreshCategory { category: "plant".into(), fetched: 5, stored: 2 }],
-            refreshed_count: 2,
-            warnings: vec!["plant: 联网源不可达".into()],
-        };
-        let text = render_refresh(&response);
-        assert!(text.contains("联网补全完成：共入库 2 条"));
-        assert!(text.contains("plant: 拉取 5 / 入库 2"));
-        assert!(text.contains("提示：plant: 联网源不可达"));
     }
 
     #[test]
