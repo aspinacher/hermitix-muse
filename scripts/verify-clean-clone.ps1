@@ -64,7 +64,11 @@ try {
     } else {
         foreach ($gate in @(
             @{ Script = 'preflight-muse.ps1'; Args = @() },
-            @{ Script = 'verify-muse.ps1';    Args = @() },
+            # run-gate.ps1 is the GATE ENTRY: it loads the MSVC (VsDevCmd) and JAVA_HOME environment
+            # before running verify-muse. Calling verify-muse.ps1 directly skips that setup, and cargo
+            # then rejects its arguments (printing its help text) -- a false failure that says nothing
+            # about the clone. The gate entry is what a fresh user actually runs.
+            @{ Script = 'run-gate.ps1';       Args = @() },
             @{ Script = 'e2e-muse.ps1';       Args = @('-OfflineOnly') }
         )) {
             $gatePath = Join-Path (Join-Path $cloneDir 'scripts') $gate.Script
