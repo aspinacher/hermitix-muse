@@ -2,7 +2,7 @@
 
 Hermitix Muse 是用于文章、小说、剧本和游戏剧情创作的独立灵感抽卡软件。项目自带客户端与服务端，只借鉴其他 Hermitix 项目的技术设计，**不是 `hermitix-htpc-server` 插件，也与 `hermitix-docs` 文档项目无关**。
 
-> 接手开发、验证或发布前，请先阅读 [开发交接.md](开发交接.md)。
+> 接手开发、验证或发布前，请先阅读 [开发交接-索引.md](开发交接-索引.md)。
 
 ## 功能
 
@@ -20,7 +20,7 @@ Hermitix Muse 是用于文章、小说、剧本和游戏剧情创作的独立灵
 - 支持 Markdown、JSON、纯文本输出，以及复制和文件导出。
 - 界面主题：浅色 / 深色双主题，设置页即切即生效并本机记住（WCAG 2.2 AA 对比度双套实测全过）。
 - 独立 Netty HTTP 服务、Bearer 鉴权、H2 本地数据库，可选 MySQL。
-- CLI shell 补全：`musectl completions <bash|zsh|fish|elvish>` 一键生成补全脚本（bash 992 行 / zsh 522 行），离线安全、不需要配置文件。
+- CLI shell 补全：`musectl completions <bash|zsh|fish|elvish>` 一键生成补全脚本（行数随命令树增长，以实际输出为准），离线安全、不需要配置文件。
 
 ## 目录
 
@@ -83,6 +83,7 @@ cargo run
 | `MUSE_DB_USER` | H2 为 `sa`，其他为 `muse` | 数据库用户 |
 | `MUSE_DB_PASSWORD` | 空 | 数据库密码，通过环境注入 |
 | `MUSE_USE_SYSTEM_PROXY` | `true` | 是否让 Wikimedia 客户端使用 Windows/macOS 系统代理；设为 `false` 可强制直连 |
+| `MUSE_WIKIMEDIA_USER_AGENT` | `HermitixMuse/0.2 (...)` | Wikipedia 联网补全请求的 User-Agent；共享部署建议改成可联系到运营方的标识 |
 
 MySQL 示例：
 
