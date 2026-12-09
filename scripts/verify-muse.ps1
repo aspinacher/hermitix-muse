@@ -60,6 +60,7 @@ Invoke-Step -Name 'no-context-repeat' -FilePath 'powershell' -ArgumentList @('-N
 Invoke-Step -Name 'code-lines' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-code-lines.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'prototype-wiring' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-prototype-wiring.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'dry-run-coverage' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-dry-run-coverage.ps1')) -WorkingDirectory $root
+Invoke-Step -Name 'connection-retry-entry' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-connection-retry-entry.ps1')) -WorkingDirectory $root
     $summary = [ordered]@{ status = 'passed'; stepCount = $steps.Count; steps = $steps } | ConvertTo-Json -Depth 6
     $summaryPath = Join-Path $root 'artifacts\execution-logs\verify-summary.json'
     $summary | Out-File -LiteralPath $summaryPath -Encoding utf8

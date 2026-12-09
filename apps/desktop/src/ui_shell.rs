@@ -461,6 +461,8 @@ pub(crate) fn connect_service(ui: &Rc<Ui>) {
                     count
                 ));
                 set_bar_status(&ui, "灵感抽卡：连接成功，分类与素材池就绪");
+                // 连接成功 ⇒ 隐藏重试入口（需求 FUNC-07②：失败才给重试入口）。
+                ui.conn_retry_btn.set_visible(false);
                 append_log(
                     &ui,
                     LogLevel::Success,
@@ -474,6 +476,8 @@ pub(crate) fn connect_service(ui: &Rc<Ui>) {
                 ui.conn_status_label.set_text(&format!("未连接：{error}"));
                 ui.status.set_text(&format!("连接失败：{error}"));
                 set_bar_status(&ui, "请检查服务地址与令牌后重试");
+                // 连接失败 ⇒ 显示重试入口（需求 FUNC-07② / 原型 H9「连接失败给重试入口」）。
+                ui.conn_retry_btn.set_visible(true);
                 append_log(&ui, LogLevel::Error, &format!("连接失败：{error}"));
             }
         }
@@ -583,6 +587,7 @@ pub(crate) fn build_log_area(
     gtk::Label,
     gtk::Button,
     gtk::Box,
+    gtk::Button,
 ) {
     // 底部日志区：主内容之下、状态栏之上。折叠 = 状态栏小按钮切 Revealer（内容保留）；
     // 调高 = 日志面板顶部手柄拖拽（GtkGestureDrag，夹取 LOG_MIN_HEIGHT..窗口 3/5）。
@@ -654,6 +659,12 @@ pub(crate) fn build_log_area(
     bar_status.set_hexpand(true);
     bar_status.set_max_width_chars(96);
     bar_status.set_ellipsize(pango::EllipsizeMode::End);
+    // 连接失败时的重试入口（需求 FUNC-07② / 原型 H9）：默认隐藏，连接失败才出现。
+    let conn_retry_btn = gtk::Button::with_label("↻ 重试连接");
+    conn_retry_btn.add_css_class("tool-btn");
+    conn_retry_btn.set_tooltip_text(Some("重新连接服务端（地址或令牌改好后点这里）"));
+    conn_retry_btn.set_visible(false);
+    statusbar.append(&conn_retry_btn);
     let log_toggle = gtk::Button::new();
     log_toggle.add_css_class("tool-btn");
     log_toggle.set_label("▸ 展开日志（0）");
@@ -680,5 +691,5 @@ pub(crate) fn build_log_area(
         });
     }
     grip.add_controller(drag);
-    (log_open, log_height, logs, log_view, log_count, log_clear, log_revealer, bar_status, log_toggle, log_panel)
+    (log_open, log_height, logs, log_view, log_count, log_clear, log_revealer, bar_status, log_toggle, log_panel, conn_retry_btn)
 }

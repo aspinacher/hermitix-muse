@@ -42,7 +42,7 @@ pub(crate) fn build(app: &gtk::Application) {
     root.append(&stack);
 
     // 日志区 + 状态栏 + 拖拽调高——见 build_log_area()
-    let (log_open, log_height, logs, log_view, log_count, log_clear, log_revealer, bar_status, log_toggle, log_panel) =
+    let (log_open, log_height, logs, log_view, log_count, log_clear, log_revealer, bar_status, log_toggle, log_panel, conn_retry_btn) =
         build_log_area(&root, &window);
 
     // 主体：左侧配置侧栏（次级区域）+ 右侧抽卡结果（视觉焦点），拖拽中缝可再分配宽度。
@@ -290,6 +290,7 @@ pub(crate) fn build(app: &gtk::Application) {
         settings_slot: settings_slot.clone(),
         settings_built: Rc::new(std::cell::Cell::new(false)),
         conn_status_label: gtk::Label::new(None),
+        conn_retry_btn: conn_retry_btn.clone(),
         settings_status: gtk::Label::new(None),
         settings_archived_box: gtk::Box::new(gtk::Orientation::Vertical, 6),
         pref_rounds: gtk::SpinButton::with_range(1.0, 20.0, 1.0),
@@ -448,6 +449,11 @@ pub(crate) fn build(app: &gtk::Application) {
     views.clear_excluded.connect_clicked({
         let ui = ui.clone();
         move |_| crate::ui_draw::clear_exclusions(&ui)
+    });
+    // 重试连接入口点击 → 重跑连接流程（连接失败时状态栏可见）。
+    conn_retry_btn.connect_clicked({
+        let ui = ui.clone();
+        move |_| crate::ui_shell::connect_service(&ui)
     });
     views.copy_all.connect_clicked({
         let ui = ui.clone();

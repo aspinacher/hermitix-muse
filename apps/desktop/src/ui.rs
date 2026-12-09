@@ -137,6 +137,9 @@ pub(crate) struct Ui {
     pub(crate) settings_built: Rc<std::cell::Cell<bool>>,
     /// 设置页「服务连接」状态行：展示当前连接的服务名与地址（/health data.service）。
     pub(crate) conn_status_label: gtk::Label,
+    /// 连接失败时的「重试连接」入口（需求 FUNC-07②与原型 H9「连接失败给重试入口」）。
+    /// 连接失败时可见，点击即重跑连接流程；连接成功后自动隐藏。
+    pub(crate) conn_retry_btn: gtk::Button,
     /// 设置页「新建工程」反馈行：创建成功/失败与后续引导。
     pub(crate) settings_status: gtk::Label,
     /// 设置页「已归档工程」区块容器（渲染已归档工程 + 恢复按钮；P1-6 恢复入口）。
