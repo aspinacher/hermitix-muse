@@ -144,6 +144,26 @@ $changelog = $changelogMeta.Text
 $targetPattern = '(?s)## \[$([regex]::Escape($Version))\].*?(?=\n## |\z)'
 $hasTarget = $changelog -match $targetPattern
 $hasUnreleased = $changelog -match '(?m)^## \[未发布\]\s*$'
+# CHANGELOG 可能已分层（规则22⑪）：根文件是**索引层**，实质段在分卷里。
+# 根文件既无目标段也无 [未发布] 段时，去分卷目录找**承载段的文件**，并在该文件上切段/写回。
+if (-not $hasTarget -and -not $hasUnreleased) {
+    $volumeDir = Join-Path $root 'CHANGELOG-分卷'
+    if (Test-Path -LiteralPath $volumeDir -PathType Container) {
+        foreach ($candidate in (Get-ChildItem -LiteralPath $volumeDir -File -Filter '*.md' | Sort-Object Name)) {
+            $candidateMeta = Read-TextMeta -Path $candidate.FullName
+            $candidateText = $candidateMeta.Text
+            if (($candidateText -match $targetPattern) -or ($candidateText -match '(?m)^## \[未发布\]\s*$')) {
+                $changelogPath = $candidate.FullName
+                $changelogMeta = $candidateMeta
+                $changelog = $candidateText
+                $hasTarget = $changelog -match $targetPattern
+                $hasUnreleased = $changelog -match '(?m)^## \[未发布\]\s*$'
+                Write-Step 'changelog-locate' 'passed' ("承载段的文件：" + (Split-Path -Leaf $changelogPath))
+                break
+            }
+        }
+    }
+}
 if ($hasTarget) {
     # 目标段已存在（上一轮干跑切段后已提交，或人工先行落段）：复用其正文，不再切段。
     $releaseBody = ([regex]::Match($changelog, $targetPattern).Value -split "`n" | Where-Object { $_ -notmatch '^## \[' }) -join "`n"
@@ -184,7 +204,9 @@ if ($SkipGates) {
 if ($DryRun) {
     Write-Step 'commit-tag-push' 'skipped' 'DryRun：跳过 commit/tag/push'
 } else {
-    & git @GitSafe -C $root add server/pom.xml contracts/muse-openapi.yaml Cargo.toml Cargo.lock apps/desktop/Cargo.toml apps/desktop/Cargo.lock CHANGELOG.md
+    # CHANGELOG 可能是分卷（承载段的文件不一定是根 CHANGELOG.md）⇒ 用 $changelogPath 实参，
+    # 否则切段写在卷文件里却只 add 根文件 ⇒ 切段内容会丢在本地。
+    & git @GitSafe -C $root add server/pom.xml contracts/muse-openapi.yaml Cargo.toml Cargo.lock apps/desktop/Cargo.toml apps/desktop/Cargo.lock $changelogPath
     Assert-LastExit 'git add'
     & git @GitSafe -C $root commit -m "chore(release): $Version"
     Assert-LastExit 'git commit'
