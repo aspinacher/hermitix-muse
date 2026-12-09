@@ -67,6 +67,7 @@ Invoke-Step -Name 'decision-package' -FilePath 'powershell' -ArgumentList @('-No
 Invoke-Step -Name 'ps1-encoding' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-ps1-encoding.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'stage-summary-sections' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-stage-summary-sections.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'settings-key-count' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-settings-key-count.ps1')) -WorkingDirectory $root
+Invoke-Step -Name 'migration-immutability' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-migration-immutability.ps1')) -WorkingDirectory $root
     $summary = [ordered]@{ status = 'passed'; stepCount = $steps.Count; steps = $steps } | ConvertTo-Json -Depth 6
     $summaryPath = Join-Path $root 'artifacts\execution-logs\verify-summary.json'
     $summary | Out-File -LiteralPath $summaryPath -Encoding utf8
