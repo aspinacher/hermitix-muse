@@ -558,8 +558,6 @@ public final class MuseService implements AutoCloseable {
         boolean directCategories = request.categories() != null && !request.categories().isEmpty();
         boolean tagFiltered = request.tags() != null && !request.tags().isEmpty();
         boolean prefSpecified = request.preferenceIds() != null && !request.preferenceIds().isEmpty();
-        // 显式负反馈的排除集（第八批）：缺省空集 ⇒ 不改变既有行为。
-        java.util.Set<String> excludedIds = request.excludedMaterialIdSet();
         if (purposeId != null && directCategories) {
             throw new IllegalArgumentException("抽卡目的与分类选择不能同时使用：请二选一");
         }
@@ -638,12 +636,7 @@ public final class MuseService implements AutoCloseable {
             List<MuseMaterial> pool = purposePool.containsKey(category.id())
                     ? new ArrayList<>(purposePool.get(category.id()))
                     : new ArrayList<>(enabledMaterials(category.id(), owner));
-            // 显式负反馈（第八批）：用户点名「不喜欢」的素材从池中移除。
-            // 位置在标签筛选与偏好解析**之前**——用户显式否定优先于偏好：
-            // 即便某素材在白名单里，被排除后也不参与抽卡。缺省空集 ⇒ 池不变（oracle 向量零影响）。
-            if (!excludedIds.isEmpty()) {
-                pool.removeIf(material -> excludedIds.contains(material.getId()));
-            }
+            pool = MuseDrawExclusion.withoutExcluded(pool, MuseDrawExclusion.ids(request.excludeMaterialIds())); // 显式负反馈（第八批）
             // 标签筛选（V11）：仅 legacy 通道（目的词条组合已定池且与标签互斥）。
             if (purposePool.isEmpty() && !tagFilterGroups.isEmpty()) {
                 applyTagFilter(pool, tagFilterGroups, category);
@@ -683,14 +676,14 @@ public final class MuseService implements AutoCloseable {
             pools.put(category.id(), List.copyOf(effective));
             if (weighted) {
                 anyWeighted = true;
-                selected.put(category.id(), weightedSample(effective, weights, request.count(), random));
+                selected.put(category.id(), MuseDrawSampler.weightedSample(effective, weights, request.count(), random));
             } else {
-                selected.put(category.id(), uniformTake(category, effective, random, request.count()));
+                selected.put(category.id(), MuseDrawSampler.uniformTake(category, effective, random, request.count()));
             }
         }
         // 指纹：均匀路径保持原输入零退化；加权路径并入生效偏好摘要（算法标识同步区分版本）。
         String fingerprint = anyWeighted
-                ? preferenceAwareFingerprint(categories, pools, appliedPreferences)
+                ? MuseDrawSampler.preferenceAwareFingerprint(categories, pools, appliedPreferences)
                 : catalogFingerprint(categories, pools);
         List<MuseDrawGroup> groups = new ArrayList<>();
         for (int index = 0; index < request.count(); index++) {
@@ -784,15 +777,6 @@ public final class MuseService implements AutoCloseable {
         }
         return result;
     }
-
-
-    // ---- 抽卡采样（均匀/加权）委托 MuseDrawSampler（2026-12-07 拆出，规则 22）----
-
-    static List<MuseMaterial> uniformTake(MuseCategory c, List<MuseMaterial> pool, RandomGenerator r, int n) { return MuseDrawSampler.uniformTake(c, pool, r, n); }
-
-    static List<MuseMaterial> weightedSample(List<MuseMaterial> pool, double[] w, int n, RandomGenerator r) { return MuseDrawSampler.weightedSample(pool, w, n, r); }
-
-    static String preferenceAwareFingerprint(List<MuseCategory> cs, Map<String, List<MuseMaterial>> pools, List<Map<String, Object>> applied) { return MuseDrawSampler.preferenceAwareFingerprint(cs, pools, applied); }
 
 
 

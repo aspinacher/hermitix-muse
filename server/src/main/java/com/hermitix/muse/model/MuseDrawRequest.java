@@ -24,13 +24,4 @@ public record MuseDrawRequest(List<String> categories, List<String> tags, int co
         this(categories, tags, count, format, online, query, seed, purposeId, preferenceIds, null);
     }
 
-    /** 排除集（去空白、去空串、去重；null 视为空集）。 */
-    public java.util.Set<String> excludedMaterialIdSet() {
-        if (excludeMaterialIds == null) return java.util.Set.of();
-        java.util.Set<String> ids = new java.util.LinkedHashSet<>();
-        for (String id : excludeMaterialIds) {
-            if (id != null && !id.isBlank()) ids.add(id.trim());
-        }
-        return java.util.Set.copyOf(ids);
-    }
 }

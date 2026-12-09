@@ -57,6 +57,7 @@ Invoke-Step -Name 'contract-uniqueness' -FilePath 'powershell' -ArgumentList @('
 Invoke-Step -Name 'dangling-refs' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-dangling-refs.ps1'), '-Scope', 'archive') -WorkingDirectory $root
 Invoke-Step -Name 'doc-sizes' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-doc-sizes.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'no-context-repeat' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-no-context-repeat.ps1')) -WorkingDirectory $root
+Invoke-Step -Name 'code-lines' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-code-lines.ps1')) -WorkingDirectory $root
     $summary = [ordered]@{ status = 'passed'; stepCount = $steps.Count; steps = $steps } | ConvertTo-Json -Depth 6
     $summaryPath = Join-Path $root 'artifacts\execution-logs\verify-summary.json'
     $summary | Out-File -LiteralPath $summaryPath -Encoding utf8
