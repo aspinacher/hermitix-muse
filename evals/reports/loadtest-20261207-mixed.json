@@ -1,0 +1,14 @@
+﻿{
+  "total": 1600,
+  "ok": 1600,
+  "failed": 0,
+  "elapsed_sec": 1.87,
+  "rps": 853.6,
+  "latency_ms": {
+    "p50": 9.8,
+    "p95": 52.2,
+    "p99": 218.7,
+    "max": 389.9
+  },
+  "failure_detail": []
+}

@@ -1,0 +1,184 @@
+{
+  "total": 20,
+  "passed": 20,
+  "failed": 0,
+  "all_passed": true,
+  "cases": [
+    {
+      "case": "GET /bootstrap 无 Token => 401",
+      "expect": "401",
+      "ok": true,
+      "detail": {
+        "http": "401",
+        "body": "{\"code\":401,\"message\":\"缺少或无效的 Bearer Token\",\"traceId\":\"1a8613eb-614c-4b76-b440-a735bc8700f7\"}"
+      }
+    },
+    {
+      "case": "GET /bootstrap 错误 Token => 401",
+      "expect": "401",
+      "ok": true,
+      "detail": {
+        "http": "401",
+        "body": "{\"code\":401,\"message\":\"缺少或无效的 Bearer Token\",\"traceId\":\"0346d256-f5a7-4cc6-a75a-144c09f239d5\"}"
+      }
+    },
+    {
+      "case": "GET /health 免鉴权 => 200",
+      "expect": "200",
+      "ok": true,
+      "detail": {
+        "http": "200"
+      }
+    },
+    {
+      "case": "GET /materials/{id} => 405（仅 PUT/DELETE 放行）",
+      "expect": "405",
+      "ok": true,
+      "detail": {
+        "http": "405",
+        "body": "{\"code\":405,\"message\":\"方法不允许: GET /api/muse/materials/seed-character-16\",\"traceId\":\"c30f2719-8dd2-461f-9c57-804d3a7615d3"
+      }
+    },
+    {
+      "case": "POST /materials/{id} 无 action => 400（V12 状态切换的合法方法，缺参业务拒）",
+      "expect": "400",
+      "ok": true,
+      "detail": {
+        "http": "400"
+      }
+    },
+    {
+      "case": "DELETE /materials/空 ID => 404",
+      "expect": "404",
+      "ok": true,
+      "detail": {
+        "http": "404",
+        "body": "{\"code\":404,\"message\":\"素材接口不存在\",\"traceId\":\"5d49a2d3-b15d-445f-905d-16ffb437299c\"}"
+      }
+    },
+    {
+      "case": "DELETE /materials/多段 ID => 404",
+      "expect": "404",
+      "ok": true,
+      "detail": {
+        "http": "404",
+        "body": "{\"code\":404,\"message\":\"素材接口不存在\",\"traceId\":\"46899f08-98ff-4e8b-8f47-ba7ff30eeb3e\"}"
+      }
+    },
+    {
+      "case": "PUT /materials/空白 ID => 404",
+      "expect": "404",
+      "ok": true,
+      "detail": {
+        "http": "404",
+        "body": "{\"code\":404,\"message\":\"素材接口不存在\",\"traceId\":\"9af601bf-9bc0-4404-a576-7bf423863850\"}"
+      }
+    },
+    {
+      "case": "GET /draws/多段 ID(draws) => 404",
+      "expect": "404",
+      "ok": true,
+      "detail": {
+        "http": "404",
+        "body": "{\"code\":404,\"message\":\"抽卡历史不存在\",\"traceId\":\"1f1f5a67-15c5-4747-8d6d-8d1163d1a163\"}"
+      }
+    },
+    {
+      "case": "GET /draws/不存在 ID => 400（反枚举：消息混淆存在性）",
+      "expect": "400",
+      "ok": true,
+      "detail": {
+        "http": "400",
+        "body": "{\"code\":400,\"message\":\"抽卡历史不存在或无权访问: definitely-not-exist-9999\",\"traceId\":\"a7e653b7-178f-402f-a3a3-a"
+      }
+    },
+    {
+      "case": "DELETE /materials/内置素材 => 400（业务规则：仅可删自有自定义素材）",
+      "expect": "400",
+      "ok": true,
+      "detail": {
+        "http": "400",
+        "body": "{\"code\":400,\"message\":\"自定义素材不存在或无权访问: seed-character-16\",\"traceId\":\"2030cb01-e9f1-4b9a-8db3-73601b65996d\"}"
+      }
+    },
+    {
+      "case": "POST /bootstrap => 405",
+      "expect": "405",
+      "ok": true,
+      "detail": {
+        "http": "405"
+      }
+    },
+    {
+      "case": "POST /materials 超限请求体(2.1MB>2MB) => 413",
+      "expect": "413",
+      "ok": true,
+      "detail": {
+        "http": "413",
+        "body_bytes": 2100012
+      }
+    },
+    {
+      "case": "POST /draws 空 categories => 400",
+      "expect": "400",
+      "ok": true,
+      "detail": {
+        "http": "400",
+        "body": "{\"code\":400,\"message\":\"请选择抽卡分类或指定抽卡目的\",\"traceId\":\"4b41a0b6-9eca-4d1f-aeea-c91869aa72f6\"}"
+      }
+    },
+    {
+      "case": "POST /draws 未知分类 => 400",
+      "expect": "400",
+      "ok": true,
+      "detail": {
+        "http": "400",
+        "body": "{\"code\":400,\"message\":\"未知素材分类: nope\",\"traceId\":\"2980db88-4db0-45c9-b4a3-a55c50e2bff9\"}"
+      }
+    },
+    {
+      "case": "POST /draws count 超上限(99>20) => 400",
+      "expect": "400",
+      "ok": true,
+      "detail": {
+        "http": "400",
+        "body": "{\"code\":400,\"message\":\"组合数量必须在 1～20 之间\",\"traceId\":\"47eb09f0-2541-44db-9216-bd4ce802ca0e\"}"
+      }
+    },
+    {
+      "case": "POST /draws 非法 JSON => 400",
+      "expect": "400",
+      "ok": true,
+      "detail": {
+        "http": "400",
+        "body": "{\"code\":400,\"message\":\"Unrecognized token 'not': was expecting (JSON String, Number, Array, Object or token 'null', 'true' or 'false')\\n at [Source: REDACTED (`"
+      }
+    },
+    {
+      "case": "POST /materials 注入载荷被接受(200/201 且库表完好)",
+      "expect": "200/201",
+      "ok": true,
+      "detail": {
+        "http": "200",
+        "body": "{\"code\":0,\"message\":\"ok\",\"data\":{\"id\":\"30125bf8-ee2a-461e-911c-5fa2875830ae\",\"category\":\"character\",\"name\":\"x'); DROP TABLE muse_material; -- (17965946982080986"
+      }
+    },
+    {
+      "case": "GET /materials 检索含载荷素材可查回",
+      "expect": "200",
+      "ok": true,
+      "detail": {
+        "http": "200",
+        "found_payload": true
+      }
+    },
+    {
+      "case": "GET /bootstrap 库表仍正常(200 且分类齐全)",
+      "expect": "200",
+      "ok": true,
+      "detail": {
+        "http": "200"
+      }
+    }
+  ]
+}

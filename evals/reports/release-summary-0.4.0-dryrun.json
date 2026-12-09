@@ -1,0 +1,94 @@
+{
+    "version":  "0.4.0",
+    "tag":  "v0.4.0",
+    "dryRun":  true,
+    "steps":  [
+                  {
+                      "name":  "precheck",
+                      "status":  "passed",
+                      "detail":  "slug=aspinacher/hermitix-muse dryRun=True remoteTagAbsent=v0.4.0",
+                      "at":  "2026-12-09T15:33:03.7080396Z"
+                  },
+                  {
+                      "name":  "version-bump",
+                      "status":  "passed",
+                      "detail":  "0.4.0 -\u003e 0.4.0（pom / openapi / workspace Cargo.toml / desktop Cargo.toml + 双 Cargo.lock）；干跑：仅演算不写盘（工作区保持干净，可重复干跑）",
+                      "at":  "2026-12-09T15:33:03.7255397Z"
+                  },
+                  {
+                      "name":  "changelog-locate",
+                      "status":  "passed",
+                      "detail":  "承载段的文件：CHANGELOG-卷01.md",
+                      "at":  "2026-12-09T15:33:03.7400397Z"
+                  },
+                  {
+                      "name":  "changelog-cut",
+                      "status":  "passed",
+                      "detail":  "[0.4.0] - 2026-12-09（干跑：仅演算不写盘）",
+                      "at":  "2026-12-09T15:33:03.7450387Z"
+                  },
+                  {
+                      "name":  "gate:preflight-muse.ps1",
+                      "status":  "passed",
+                      "detail":  "",
+                      "at":  "2026-12-09T15:33:04.8910383Z"
+                  },
+                  {
+                      "name":  "gate:verify-muse.ps1",
+                      "status":  "passed",
+                      "detail":  "",
+                      "at":  "2026-12-09T15:35:04.8299246Z"
+                  },
+                  {
+                      "name":  "gate:e2e-muse.ps1",
+                      "status":  "passed",
+                      "detail":  "",
+                      "at":  "2026-12-09T15:35:08.2879207Z"
+                  },
+                  {
+                      "name":  "commit-tag-push",
+                      "status":  "skipped",
+                      "detail":  "DryRun：跳过 commit/tag/push",
+                      "at":  "2026-12-09T15:35:08.2884207Z"
+                  },
+                  {
+                      "name":  "g7-clone-verify",
+                      "status":  "skipped",
+                      "detail":  "DryRun",
+                      "at":  "2026-12-09T15:35:08.2884207Z"
+                  },
+                  {
+                      "name":  "artifacts",
+                      "status":  "passed",
+                      "detail":  "jar=0b566c7ee671c1aa68fc3dffe0c0057f5c23b88a7bc5b3ca4dbb58dff5a169d6 exe=7068f9fd475420769bb2b76cfca318a82358b9f808953c84661417ac87530eb6",
+                      "at":  "2026-12-09T15:35:08.3549207Z"
+                  },
+                  {
+                      "name":  "gitee-release",
+                      "status":  "skipped",
+                      "detail":  "DryRun：跳过 Release 创建与附件上传",
+                      "at":  "2026-12-09T15:35:08.3549207Z"
+                  },
+                  {
+                      "name":  "smoke",
+                      "status":  "passed",
+                      "detail":  "health=UP categories=12 port=55343",
+                      "at":  "2026-12-09T15:35:10.5079186Z"
+                  }
+              ],
+    "artifacts":  [
+                      {
+                          "name":  "hermitix-muse-server-0.4.0-shaded.jar",
+                          "sha256":  "0b566c7ee671c1aa68fc3dffe0c0057f5c23b88a7bc5b3ca4dbb58dff5a169d6"
+                      },
+                      {
+                          "name":  "hermitix-muse-desktop-0.4.0.exe",
+                          "sha256":  "7068f9fd475420769bb2b76cfca318a82358b9f808953c84661417ac87530eb6"
+                      }
+                  ],
+    "smoke":  {
+                  "status":  "UP",
+                  "categories":  12,
+                  "port":  55343
+              }
+}
