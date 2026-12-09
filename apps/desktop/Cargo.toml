@@ -15,3 +15,9 @@ muse-client = { path = "../../crates/muse-client" }
 strip = true
 lto = "thin"
 opt-level = 2
+
+# 独立 workspace：桌面端不参与根 workspace（根 Cargo.toml 的 exclude 已排除它）。
+# 必须自带 [workspace] 表——否则当本目录位于**另一个** cargo workspace 内部时（例如把仓库克隆到
+# 某个 workspace 的 .tmp/ 下做干净克隆复验），cargo 会向上找到那个外层 workspace 并报
+# 「current package believes it is in a workspace when it is not」。
+[workspace]
