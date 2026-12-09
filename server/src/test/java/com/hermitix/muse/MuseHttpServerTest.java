@@ -278,6 +278,46 @@ class MuseHttpServerTest {
         assertTrue(raw.contains("X-Trace-Id"), "实际响应: " + raw);
     }
 
+    /**
+     * 词条批量导入导出的 HTTP 层（V14）：服务层已有 MaterialImportExportTest，但 HTTP 路由层
+     * 此前无单测——而历史上 /api/muse/materials/refresh 正是被 /api/muse/materials/{id} 的单段
+     * ID 分支吞掉、只能靠冒烟发现。这里把两个端点的路由、序列化与错误码钉在单测里。
+     */
+    @Test void materialImportAndExportEndpointsRoundTripThroughHttp() throws Exception {
+        String importBody = """
+                {"items":[
+                  {"category":"event","name":"HTTP 导入词条","summary":"通过 HTTP 批量导入的自定义词条，用于验证导入端点的路由与计数。","tags":["导入","HTTP"]},
+                  {"category":"event","name":"HTTP 导入词条","summary":"与首条完全同名的词条，字段本身合法，应被跳过而不是重复写入数据库。","tags":[]},
+                  {"category":"no-such-category","name":"非法分类词条","summary":"分类不存在应单条失败且不阻断整批导入流程。","tags":[]}
+                ]}
+                """;
+        JsonNode imported = envelope(send("POST", "/api/muse/materials/import", importBody, true)).get("data");
+        String dump = "实际导入响应: " + imported;
+        assertEquals(3, imported.get("total").asInt(), "导入端点必须返回整批条数。" + dump);
+        assertEquals(1, imported.get("imported").asInt(), "只有一条合法且不同名的词条应被写入。" + dump);
+        assertEquals(1, imported.get("skipped").asInt(), "同名词条应被跳过。" + dump);
+        assertEquals(1, imported.get("failed").asInt(), "非法分类应计为单条失败。" + dump);
+        assertTrue(imported.get("errors").get(0).get("reason").asText().contains("分类"), "失败原因应指向分类。" + dump);
+
+        JsonNode exported = envelope(send("GET", "/api/muse/materials/export", null, true)).get("data");
+        assertEquals("hermitix-muse-materials", exported.get("kind").asText());
+        assertEquals(1, exported.get("count").asInt(), "导出仅含自有自定义词条");
+        assertEquals("HTTP 导入词条", exported.get("items").get(0).get("name").asText());
+
+        // 分类过滤：导出 event 分类命中刚才导入的那一条
+        assertEquals(1, envelope(send("GET", "/api/muse/materials/export?category=event", null, true)).get("data").get("count").asInt());
+        // 非法分类 → 400（带信封的错误）
+        assertEquals(400, send("GET", "/api/muse/materials/export?category=no-such-category", null, true).statusCode());
+        // 空 items → 400（参数校验在 HTTP 层同样生效）
+        assertEquals(400, send("POST", "/api/muse/materials/import", "{\"items\":[]}", true).statusCode());
+        // 方法不允许：import 只接受 POST、export 只接受 GET
+        assertEquals(405, send("GET", "/api/muse/materials/import", null, true).statusCode());
+        assertEquals(405, send("POST", "/api/muse/materials/export", "{}", true).statusCode());
+        // 未鉴权 → 401（两个端点都在 /api/muse/ 保护范围内）
+        assertEquals(401, send("GET", "/api/muse/materials/export", null, false).statusCode());
+        assertEquals(401, send("POST", "/api/muse/materials/import", importBody, false).statusCode());
+    }
+
     private JsonNode envelope(HttpResponse<String> response) throws Exception {
         assertEquals(200, response.statusCode(), response.body());
         JsonNode root = json.readTree(response.body());
