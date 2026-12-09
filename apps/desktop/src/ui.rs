@@ -164,8 +164,6 @@ pub(crate) struct Ui {
     pub(crate) connection_detail: Rc<RefCell<String>>,
     /// 状态栏常驻连接摘要：成功「已连接 {service} · {server}」/ 失败「未连接」/ 初始空串（不显示前缀）。
     pub(crate) connection_summary: Rc<RefCell<String>>,
-    /// project_ids 保存 (id,name) 映射：供偏好归属前缀与工作区定位复用。
-    pub(crate) project_ids: Rc<RefCell<Vec<(String, String)>>>,
     /// 新建项目后待选中的项目 id：项目列表异步刷新完成后定位（重载不丢归属选择）。
     pub(crate) project_pending_select: Rc<RefCell<Option<String>>>,
     /// 抽卡目的缓存：load_purposes 后供工作区即时重渲染（不重复请求）。

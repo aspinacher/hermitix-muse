@@ -205,7 +205,6 @@ pub(crate) fn load_projects(ui: &Rc<Ui>) {
         let ui = ui.clone();
         move |result: Result<Vec<muse_core::Project>, _>| match result {
             Ok(projects) => {
-                *ui.project_ids.borrow_mut() = projects.iter().map(|p| (p.id.clone(), p.name.clone())).collect();
                 // 同步缓存：当前工程行 Popover 的工程列表与项目页共用 projects_cache（连接即装，不依赖先进工作台）。
                 *ui.projects_cache.borrow_mut() = projects.clone();
                 let pending = ui.project_pending_select.borrow_mut().take();

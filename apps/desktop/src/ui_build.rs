@@ -332,7 +332,6 @@ pub(crate) fn build(app: &gtk::Application) {
         pref_status,
         preferences: Rc::new(RefCell::new(Vec::new())),
         active_project: Rc::new(RefCell::new(None)),
-        project_ids: Rc::new(RefCell::new(Vec::new())),
         project_pending_select: Rc::new(RefCell::new(None)),
         purposes_cache: Rc::new(RefCell::new(Vec::new())),
         stack: stack.clone(),

@@ -26,6 +26,9 @@
 ### 新增
 
 - **归档/恢复客户端入口**（P1-6 收口）：需求 FUNC-01（Must）要求创作工程「新建、归档/恢复」，服务端 `archiveProject`/`restoreProject` 早已实现且在契约内，但 CLI 无 projects 子命令、桌面端无任何控件——用户误归档后无法在产品内恢复。现 CLI 新增 `musectl projects list/create/archive/restore`，桌面端设置页新增「已归档工程」区块与恢复按钮（落点依据：2026-12-06 裁定移除的是工程切换器/工作台，归档恢复不在其内；只呈现已归档工程，不引入工程切换器）。
+### 新增
+
+- **P1 页面不重复上下文名**（P2-4 收口）：偏好归属下拉原把 label 渲染成「工程名 / 目的名」，违反需求 CON-06 与原型 P-1 / W-02（判定框 □ = 当时未通过）。现改为只列当前工程的目的、label 为纯目的名（当前工程已在顶栏；工程切换器已于 2026-12-06 移除，列其他工程的目的本就是遗留无用选项）；偏好列表补归属目的名（补信息而非重复工程名）；随修复删除只写不读的 `project_ids` 死存储；新增 `scripts/check-no-context-repeat.ps1`（门禁第 18 步）守护该口径。
 ### 变更
 
 - **双侧安全审计落地**：Rust 侧 cargo-audit 纳入门禁第七步（RUSTSEC advisory 阻断、yanked 警告不阻断的分级判据，正反例双验）；serde/serde_json 升 1.0.157 修复 RUSTSEC-2026-0649/0650；Java 侧 OWASP dependency-check 跑通（NVD 本地缓存，17 依赖 0 漏洞，CVE-2026-0994 核为 Python-only 误报已 suppress）。
