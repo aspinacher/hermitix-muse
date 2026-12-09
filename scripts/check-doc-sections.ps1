@@ -22,7 +22,7 @@ $rules = @(
     [pscustomobject]@{
         Parent = 'docs/方案文档/重构治理规划-2026-12-09.md'
         Child = 'docs/方案文档/重构治理规划-2026-12-09-审计偏差.md'
-        MustContain = @('### 8\.7 独立审计的 13 条偏差', 'P1-1 目的通道抽卡语义', 'P2-6 ')
+        MustContain = @('### 8\.7 独立审计的 13 条偏差', 'Q-0909-1 目的通道抽卡语义', 'P2-6 ')
     },
     [pscustomobject]@{
         Parent = 'docs/方案文档/重构治理规划-2026-12-09.md'
