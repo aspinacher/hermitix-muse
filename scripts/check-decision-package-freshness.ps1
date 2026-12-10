@@ -61,9 +61,17 @@ if ($LASTEXITCODE -eq 0 -and $baseCheck) {
 if ($commitCount -gt 0) {
     # Match "累计 **79 次提交**" as well as "累计 **79** 次提交": the emphasis marks may wrap either
     # the digits alone or the whole phrase, so the pattern must tolerate both shapes.
-    foreach ($match in [regex]::Matches($package, '累计[^0-9]{0,12}(\d+)\s*次提交')) {
+    # A "N+" form is a LOWER BOUND and is compared as such: the decision package must not carry an
+    # exact commit count, because every commit would then require editing the user's decision basis.
+    # The exact count lives in the acceptance report, which has its own freshness check.
+    foreach ($match in [regex]::Matches($package, '累计[^0-9]{0,12}(\d+)(\+?)\s*次提交')) {
         $stated = [int]$match.Groups[1].Value
-        if ($stated -ne $commitCount) {
+        $isLowerBound = $match.Groups[2].Value -eq '+'
+        if ($isLowerBound) {
+            if ($commitCount -lt $stated) {
+                $problems += ('decision package promises at least ' + $stated + ' session commits but there are only ' + $commitCount)
+            }
+        } elseif ($stated -ne $commitCount) {
             $problems += ('decision package states ' + $stated + ' session commits but this session has ' + $commitCount)
         }
     }
@@ -72,7 +80,9 @@ if ($commitCount -gt 0) {
 # --- gate step count --------------------------------------------------------------------
 $gateSource = [System.IO.File]::ReadAllText((Join-Path $root 'scripts\verify-muse.ps1'))
 $gateSteps = @([regex]::Matches($gateSource, "Invoke-Step -Name '")).Count
-foreach ($match in [regex]::Matches($package, '门禁\s*\*\*(\d+)\*\*\s*步')) {
+# The package writes "门禁 **43 步**全绿" (emphasis around the whole phrase) as well as
+# "门禁 **43** 步"; tolerate both shapes, otherwise the gate-step comparison silently never matches.
+foreach ($match in [regex]::Matches($package, '门禁\s*\*\*?(\d+)\s*步')) {
     $stated = [int]$match.Groups[1].Value
     if ($stated -ne $gateSteps) {
         $problems += ('decision package states ' + $stated + ' gate steps but the gate source defines ' + $gateSteps)
