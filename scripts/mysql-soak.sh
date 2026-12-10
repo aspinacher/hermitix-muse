@@ -1,10 +1,10 @@
-#!/bin/bash
+﻿#!/bin/bash
 # =============================================================================
 # Hermitix Muse 真 MySQL 持续负载（soak-lite，推进 R1）
 #
 # 用法：
-#   scp scripts/mysql-soak.sh scripts/soak-load.py root@10.110.120.10:/tmp/
-#   ssh root@10.110.120.10 "bash /tmp/mysql-soak.sh [ITERS]"   # ITERS 默认 8（12800 请求）
+#   scp scripts/mysql-soak.sh scripts/soak-load.py root@192.0.2.10:/tmp/
+#   ssh root@192.0.2.10 "bash /tmp/mysql-soak.sh [ITERS]"   # ITERS 默认 8（12800 请求）
 # 判定：输出含 "SOAK DONE" 且 failed=0；p99 目标 < 200ms（QLT-05）。
 #
 # 与 mysql-smoke.sh 的分工：smoke 验正确性（迁移+读写功能级），soak 验持续性

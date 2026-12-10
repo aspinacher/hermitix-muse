@@ -1,4 +1,4 @@
-﻿# Hermitix Muse 远程部署测试本机驱动（硬规则 #11：root@10.110.120.10 dev01）
+﻿# Hermitix Muse 远程部署测试本机驱动（目标机由 MUSE_DEV_HOST 指定；默认 192.0.2.10 是 RFC 5737 保留段占位，需按你自己的测试机设置）
 # 用法：pwsh -File scripts/deploy-test-muse.ps1
 # 前置：jar 已打包（server/target/hermitix-muse-server.jar）；测试机 ssh 免密可达。
 $ErrorActionPreference = "Continue"   # ssh 的 stderr（连接超时文本）不视为终止错误，由 ExitCode 判定
@@ -8,7 +8,7 @@ if (-not (Test-Path -LiteralPath $jar -PathType Leaf)) { throw "缺少 jar：$ja
 $reportDir = Join-Path $root "artifacts/reports"
 New-Item -ItemType Directory -Force -Path $reportDir | Out-Null
 
-$target = "root@10.110.120.10"
+$target = "root@$env:MUSE_DEV_HOST"; if ([string]::IsNullOrWhiteSpace($env:MUSE_DEV_HOST)) { $target = "root@192.0.2.10" }
 Write-Host "→ 探测测试机连通性"
 $probe = & ssh -o BatchMode=yes -o ConnectTimeout=8 $target "echo OK; docker version" 2>&1
 if ($LASTEXITCODE -ne 0) {

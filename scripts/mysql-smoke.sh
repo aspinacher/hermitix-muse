@@ -1,15 +1,15 @@
-#!/bin/bash
+﻿#!/bin/bash
 # =============================================================================
 # Hermitix Muse 真 MySQL 冒烟（Flyway 迁移 V1..V15 + 读写功能级）
 #
 # 为什么存在：H2（MODE=MySQL）对部分 DDL 是「有损宽容」（如裸 DROP INDEX 被容忍，
 # 真 MySQL 8.4 直接 1064）——只跑 H2 门禁会给「双方言可执行」的假象。本脚本在
-# dev01（root@10.110.120.10，硬规则 #11）起临时 MySQL 8.4 + 临时 Muse 服务（同
+# dev01（root@192.0.2.10，硬规则 #11）起临时 MySQL 8.4 + 临时 Muse 服务（同
 # docker 网络、容器名互访），验证后即毁（不留残留）。
 #
 # 用法：
-#   scp scripts/mysql-smoke.sh root@10.110.120.10:/tmp/    # 或按 CI 需要调整
-#   ssh root@10.110.120.10 "bash /tmp/mysql-smoke.sh"
+#   scp scripts/mysql-smoke.sh root@192.0.2.10:/tmp/    # 或按 CI 需要调整
+#   ssh root@192.0.2.10 "bash /tmp/mysql-smoke.sh"
 # 前置：/data/muse/hermitix-muse-server.jar 为当前构建产物（mvn -B package 后 scp 上传）。
 #
 # 历史：2026-12-07 首版（rounds 43/46 手工链产品化；round 43 靠它抓出 V15 的 MySQL

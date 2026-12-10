@@ -1,6 +1,6 @@
-#!/usr/bin/env bash
-# Hermitix Muse 远程部署测试（硬规则 #11：root@10.110.120.10 dev01）
-# 用法（本机驱动调起）：ssh root@10.110.120.10 "bash -s" < scripts/deploy-test-muse.sh
+﻿#!/usr/bin/env bash
+# Hermitix Muse 远程部署测试（硬规则 #11：root@192.0.2.10 dev01）
+# 用法（本机驱动调起）：ssh root@192.0.2.10 "bash -s" < scripts/deploy-test-muse.sh
 # 流程：检查 jar → 准备镜像 → 起容器 → health/接口验证 → 输出 JSON 报告（stdout）
 set -uo pipefail
 
