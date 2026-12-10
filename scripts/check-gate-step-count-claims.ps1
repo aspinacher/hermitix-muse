@@ -30,6 +30,7 @@ $documents = @(
     'docs\评审记录\阶段门评审.md',
     'docs\需求文档\评估计划.md',
     'docs\评审记录\待裁定事项-2026-12-09.md',
+    'docs\评审记录\风险登记册.md',
     'README.md'
 )
 

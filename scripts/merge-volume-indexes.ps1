@@ -93,29 +93,39 @@ foreach ($family in $families) {
     $template = if ($indexes.Count -gt 0) { ($indexes | Sort-Object Length -Descending | Select-Object -First 1) } else { $null }
     $header = if ($template) { ([System.IO.File]::ReadAllText($template.FullName) -split "`n" | Where-Object { $_ -notmatch '^\|' -and $_ -notmatch '^#\s' }) -join [char]10 } else { '' }
 
-    $lines = @()
-    $lines += ('# ' + $family.Name + ' · 索引卷（2026-12-10 合并重建）')
-    $lines += ''
-    if ($header.Trim()) { $lines += $header.Trim(); $lines += '' }
-    $lines += '> 本索引由 `scripts/merge-volume-indexes.ps1` **从文件系统重建**：每个正卷的真实字节与首尾章节，'
-    $lines += '> 按首章节序号排序即正确阅读顺序（文件名因多轮切分不再线性连续，**阅读顺序以本表为准**）。'
-    $lines += '> 索引准确性由 `scripts/check-volume-index-accuracy.ps1`（门禁第 43 步）守护。'
-    $lines += ''
-    $lines += '| 序 | 卷 | 字节 | 起止章节 |'
-    $lines += '|---|---|---|---|'
-    $index = 1
-    foreach ($row in $rows) {
-        $lines += ('| ' + $index + '/' + $rows.Count + ' | `' + $row.Path + '` | ' + $row.Bytes + ' | ' + $row.First + ' … ' + $row.Last + ' |')
-        $index++
-    }
-    $lines += ''
-
+    # A family can hold dozens of volumes (the archive handover family has 52), and one index file
+    # listing them all can exceed the 15,000-byte cap. Split the index into slices of at most 30 rows.
+    $maxRowsPerSlice = 30
+    $sliceCount = [Math]::Max(1, [Math]::Ceiling($rows.Count / $maxRowsPerSlice))
     $target = if ($template) { $template.FullName } else { Join-Path $family.FullName ($family.Name + '-索引.md') }
-    Write-Host ('family=' + $family.FullName.Replace($root + '\', '') + ' volumes=' + $rows.Count + ' indexes=' + $indexes.Count + ' -> keep ' + (Split-Path -Leaf $target))
-    if ($DryRun) { continue }
-    [System.IO.File]::WriteAllText($target, (($lines -join [char]10) + [char]10), (New-Object System.Text.UTF8Encoding($false)))
+    $baseName = [System.IO.Path]::GetFileNameWithoutExtension($target)
+    $slicePaths = @()
+    for ($slice = 1; $slice -le $sliceCount; $slice++) {
+        $sliceRows = @($rows | Select-Object -Skip (($slice - 1) * $maxRowsPerSlice) -First $maxRowsPerSlice)
+        $lines = @()
+        $lines += ('# ' + $family.Name + ' · 索引卷（' + $baseName + '，第 ' + $slice + '/' + $sliceCount + ' 片）')
+        $lines += ''
+        if ($header.Trim()) { $lines += $header.Trim(); $lines += '' }
+        $lines += '> 本索引由 `scripts/merge-volume-indexes.ps1` **从文件系统重建**：每个正卷的真实字节与首尾章节，'
+        $lines += '> 按首章节序号排序即正确阅读顺序（文件名因多轮切分不再线性连续，**阅读顺序以本表为准**）。'
+        $lines += '> 索引准确性由 `scripts/check-volume-index-accuracy.ps1` 守护。'
+        if ($sliceCount -gt 1) { $lines += '> 本族卷数较多，索引分片；**全部片的序号连续**，读完所有片才是完整清单。' }
+        $lines += ''
+        $lines += '| 序 | 卷 | 字节 | 起止章节 |'
+        $lines += '|---|---|---|---|'
+        $index = ($slice - 1) * $maxRowsPerSlice + 1
+        foreach ($row in $sliceRows) {
+            $lines += ('| ' + $index + '/' + $rows.Count + ' | `' + $row.Path + '` | ' + $row.Bytes + ' | ' + $row.First + ' … ' + $row.Last + ' |')
+            $index++
+        }
+        $lines += ''
+        $slicePath = if ($sliceCount -eq 1) { $target } else { Join-Path $family.FullName ($baseName + '-第' + $slice + '片.md') }
+        [System.IO.File]::WriteAllText($slicePath, (($lines -join [char]10) + [char]10), (New-Object System.Text.UTF8Encoding($false)))
+        $slicePaths += $slicePath
+        Write-Host ('  wrote index slice ' + $slice + '/' + $sliceCount + ': ' + (Split-Path -Leaf $slicePath) + ' (' + $sliceRows.Count + ' rows)')
+    }
     foreach ($extra in $indexes) {
-        if ($extra.FullName -eq $target) { continue }
+        if ($slicePaths -contains $extra.FullName) { continue }
         Remove-Item -LiteralPath $extra.FullName -Force
         Write-Host ('  removed redundant index: ' + $extra.Name)
     }

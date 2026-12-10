@@ -1,0 +1,16 @@
+{
+  "mode": "mysql-soak",
+  "iters": 8,
+  "total": 12800,
+  "ok": 12800,
+  "failed": 0,
+  "elapsed_sec": 21.6,
+  "rps": 592,
+  "latency_ms": {
+    "p50": 22.2,
+    "p95": 63.3,
+    "p99": 95.4,
+    "max": 225.3
+  },
+  "failure_detail": []
+}
