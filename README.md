@@ -141,17 +141,24 @@ cargo audit -n   # -n 用本地 advisory 缓存（GitHub 不可达环境）；�
 
 ## 研发流程与验收证据
 
-本项目遵循 [阶段门评审](docs/评审记录/阶段门评审.md) 与命令质量门禁。完整验证使用静态 PowerShell 脚本：
+本项目遵循 [阶段门评审](docs/评审记录/阶段门评审.md) 与命令质量门禁（**39 步**）。
+
+> **门禁只在本地执行**：本仓库**没有远端 CI**（Gitee / GitHub 均未配置流水线），且 **git hook 不随 `git clone` 分发**。
+> 因此新克隆的仓库必须**手动装一次**开发工具与 pre-push hook，之后每次 `git push` 才会在推送前自动跑门禁；
+> 别人克隆后若不装 hook，则**不会有任何自动化替你把关**——请显式运行下面的门禁入口。
 
 ```powershell
-# 仅首次或分析器缺失时，安装到项目本地 tools/modules
+# 1) 首次克隆后：装项目本地开发工具到 tools/modules，并安装 pre-push hook
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\install-muse-devtools.ps1
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\preflight-muse.ps1
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify-muse.ps1
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\e2e-muse.ps1
+
+# 2) 手动跑完整门禁（= pre-push 钩子里的同一入口；会自动加载 MSVC/JAVA 环境并落日志）
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\run-gate.ps1
+
+# 3) 端到端验证（-OfflineOnly = 离线全通道；不带参含联机通道，需国际出网）
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\e2e-muse.ps1 -OfflineOnly
 ```
 
-- [阶段门评审](docs/评审记录/阶段门评审.md)：当前仅 G0～G5 本地开发验证通过。
+- [阶段门评审](docs/评审记录/阶段门评审.md)：G0～G5 通过；0.4.0 的 G6/G7 子项已实测（压测 / 安全 / 制品 / 干净克隆 / 远端部署），G8/G9 未进入。
 - [风险登记册](docs/评审记录/风险登记册.md)与[评测计划](docs/需求文档/评估计划.md)。
-- [代理单变量实验](docs/评审记录/实验记录.md)与[本地验收报告](evals/reports/local-acceptance.json)。
-- [发布与回退说明](docs/交付成果/发布运行手册.md)：未发布、未灰度，G6～G9 未通过。
+- [代理单变量实验](docs/评审记录/实验记录.md)与[本地验收报告](evals/reports/local-acceptance.json)（由 `scripts/build-local-acceptance-report.ps1` 从门禁产物生成，**不要手工编辑**）。
+- [发布与回退说明](docs/交付成果/发布运行手册.md)：0.4.0 **具备发布候选条件**，真实发版待授权；G8/G9 未进入。
