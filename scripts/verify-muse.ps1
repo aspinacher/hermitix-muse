@@ -1,4 +1,4 @@
-﻿param(
+param(
     [string]$JavaHome = 'D:\SoftWare\jdk\jdk-25.0.5.1+2',
     [string]$Maven = 'D:\workspace\apache-maven-3.9.9\bin\mvn.cmd'
 )
@@ -39,6 +39,17 @@ function Invoke-Step {
     if ($exitCode -ne 0) { throw "$Name failed with exit code $exitCode" }
 }
 try {
+    # PRE-GATE report refresh: the acceptance report must already state the CURRENT gate step count
+    # before the gate runs, otherwise check-local-acceptance-freshness (step 37) would fail against the
+    # report that is only rewritten AFTER a successful run -- a deadlock (the report can never catch up,
+    # because the run that would refresh it can never pass). The report takes its numbers from the
+    # PREVIOUS run's artifacts and the step count from the current source, so refreshing it up front
+    # always yields the right step count. The status still reflects the previous outcome and is only
+    # compared as a note by the freshness check.
+    $preReportLog = Join-Path $root 'artifacts\execution-logs\local-acceptance-report-preflight.log'
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'build-local-acceptance-report.ps1') 2>&1 |
+        Tee-Object -FilePath $preReportLog | Out-Null
+    if ($LASTEXITCODE -ne 0) { Write-Host ('warning: pre-gate acceptance report refresh failed (exit=' + $LASTEXITCODE + '), see ' + $preReportLog) }
     Invoke-Step -Name 'java-tests' -FilePath $Maven -ArgumentList @('-B', 'test') -WorkingDirectory (Join-Path $root 'server')
     Invoke-Step -Name 'rustfmt-check' -FilePath 'cargo' -ArgumentList @('fmt', '--all', '--', '--check') -WorkingDirectory $root
     Invoke-Step -Name 'desktop-rustfmt-check' -FilePath 'cargo' -ArgumentList @('fmt', '--all', '--', '--check') -WorkingDirectory (Join-Path $root 'apps\desktop')

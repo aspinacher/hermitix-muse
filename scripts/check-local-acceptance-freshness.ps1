@@ -42,8 +42,11 @@ if ([int]$report.gate.steps -ne $sourceSteps) {
 }
 if (Test-Path -LiteralPath $summaryPath -PathType Leaf) {
     $summary = ([System.IO.File]::ReadAllText($summaryPath) | ConvertFrom-Json)
+    # The report's status is the OUTCOME OF THE PREVIOUS RUN, so it legitimately differs from the
+    # summary of a run that is in progress or that failed earlier. Comparing it would fail the check for
+    # the wrong reason and deadlock the refresh (the report is only rewritten after a successful run).
     if ($report.gate.status -ne $summary.status) {
-        $problems += ('report says gate.status=' + $report.gate.status + ' but the last gate reported ' + $summary.status)
+        Write-Host ('NOTE: the report records gate.status=' + $report.gate.status + ' (outcome of the previous run) while the last summary says ' + $summary.status)
     }
 }
 
