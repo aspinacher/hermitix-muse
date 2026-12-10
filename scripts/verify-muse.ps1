@@ -100,6 +100,7 @@ Invoke-Step -Name 'oracle-fixture-integrity' -FilePath 'powershell' -ArgumentLis
 Invoke-Step -Name 'experiment-evidence-tracked' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-experiment-evidence-tracked.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'gate-step-count-claims' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-gate-step-count-claims.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'requirement-implementation-anchors' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-requirement-implementation-anchors.ps1')) -WorkingDirectory $root
+Invoke-Step -Name 'requirement-parent-consistency' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-requirement-parent-consistency.ps1')) -WorkingDirectory $root
     $summary = [ordered]@{ status = 'passed'; stepCount = $steps.Count; steps = $steps } | ConvertTo-Json -Depth 6
     $summaryPath = Join-Path $root 'artifacts\execution-logs\verify-summary.json'
     $summary | Out-File -LiteralPath $summaryPath -Encoding utf8
