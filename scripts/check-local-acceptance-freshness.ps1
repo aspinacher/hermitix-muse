@@ -31,12 +31,17 @@ $report = ([System.IO.File]::ReadAllText($reportPath) | ConvertFrom-Json)
 
 $problems = @()
 
-# gate step count (from the last gate run summary)
+# gate step count: derived from the SOURCE (counting Invoke-Step calls), not from the last run's
+# summary. The gate contains this very check, so a report generated before the gate run would lag by
+# one step and the check would fail against its own generator (self-reference). The STATUS still comes
+# from the last run, because that is a genuine observation.
+$gateSource = [System.IO.File]::ReadAllText((Join-Path $root 'scripts\verify-muse.ps1'))
+$sourceSteps = @([regex]::Matches($gateSource, "Invoke-Step -Name '")).Count
+if ([int]$report.gate.steps -ne $sourceSteps) {
+    $problems += ('report says gate.steps=' + $report.gate.steps + ' but the gate source defines ' + $sourceSteps + ' steps')
+}
 if (Test-Path -LiteralPath $summaryPath -PathType Leaf) {
     $summary = ([System.IO.File]::ReadAllText($summaryPath) | ConvertFrom-Json)
-    if ([int]$report.gate.steps -ne [int]$summary.stepCount) {
-        $problems += ('report says gate.steps=' + $report.gate.steps + ' but the last gate ran ' + $summary.stepCount + ' steps')
-    }
     if ($report.gate.status -ne $summary.status) {
         $problems += ('report says gate.status=' + $report.gate.status + ' but the last gate reported ' + $summary.status)
     }

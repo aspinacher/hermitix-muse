@@ -35,6 +35,12 @@ if (-not (Test-Path -LiteralPath $summaryPath -PathType Leaf)) {
 }
 $summary = ([System.IO.File]::ReadAllText($summaryPath) | ConvertFrom-Json)
 
+# Gate step count is derived from the SOURCE, not from the last run's summary: the gate now contains
+# the freshness check itself, so a report generated before the gate run would always lag by one
+# step and the freshness check would fail against its own generator (self-reference).
+$gateSource = [System.IO.File]::ReadAllText((Join-Path $root 'scripts\verify-muse.ps1'))
+$gateStepCount = @([regex]::Matches($gateSource, "Invoke-Step -Name '")).Count
+
 # --- java tests ---------------------------------------------------------------------------
 $javaTotal = 0
 $javaFailed = 0
@@ -109,7 +115,7 @@ $report = [ordered]@{
     generatedBy = 'scripts/build-local-acceptance-report.ps1'
     gate = [ordered]@{
         status = $summary.status
-        steps = $summary.stepCount
+        steps = $gateStepCount
         failedSteps = $failedSteps
         source = 'artifacts/execution-logs/verify-summary.json'
     }
@@ -130,7 +136,9 @@ if ($DryRun) {
     exit 0
 }
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $reportPath) | Out-Null
-[System.IO.File]::WriteAllText($reportPath, $json + [char]10, (New-Object System.Text.UTF8Encoding($false)))
+# UTF-8 WITH BOM: Windows PowerShell 5.1 reads BOM-less files as ANSI, which garbles the Chinese
+# notes and can even produce invalid JSON. The BOM makes every consumer read it correctly.
+[System.IO.File]::WriteAllText($reportPath, $json + [char]10, (New-Object System.Text.UTF8Encoding($true)))
 Write-Host ('local acceptance report regenerated: ' + $reportPath)
-Write-Host ('  gate=' + $summary.status + '/' + $summary.stepCount + ' steps, java=' + $javaTotal + ' tests, rust=' + $rustPassed + '+' + $desktopPassed + ', contract paths=' + $contractPaths)
+Write-Host ('  gate=' + $summary.status + '/' + $gateStepCount + ' steps, java=' + $javaTotal + ' tests, rust=' + $rustPassed + '+' + $desktopPassed + ', contract paths=' + $contractPaths)
 exit 0
