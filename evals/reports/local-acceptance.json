@@ -2,11 +2,11 @@
     "project":  "hermitix-muse",
     "version":  "0.4.0-dev",
     "scope":  "local-development-only",
-    "generatedAt":  "2026-12-10T06:38:42Z",
+    "generatedAt":  "2026-12-10T07:28:42Z",
     "generatedBy":  "scripts/build-local-acceptance-report.ps1",
     "gate":  {
                  "status":  "passed",
-                 "steps":  41,
+                 "steps":  42,
                  "failedSteps":  [
 
                                  ],

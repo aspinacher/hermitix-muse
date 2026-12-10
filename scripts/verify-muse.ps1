@@ -80,6 +80,7 @@ Invoke-Step -Name 'evaluation-plan-freshness' -FilePath 'powershell' -ArgumentLi
 Invoke-Step -Name 'material-count-claims' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-material-count-claims.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'gate-scripts-documented' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-gate-scripts-documented.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'category-inventory-consistency' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-category-inventory-consistency.ps1')) -WorkingDirectory $root
+Invoke-Step -Name 'forbidden-material-fields' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-forbidden-material-fields.ps1')) -WorkingDirectory $root
     $summary = [ordered]@{ status = 'passed'; stepCount = $steps.Count; steps = $steps } | ConvertTo-Json -Depth 6
     $summaryPath = Join-Path $root 'artifacts\execution-logs\verify-summary.json'
     $summary | Out-File -LiteralPath $summaryPath -Encoding utf8
