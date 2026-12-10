@@ -84,6 +84,7 @@ Invoke-Step -Name 'forbidden-material-fields' -FilePath 'powershell' -ArgumentLi
 Invoke-Step -Name 'volume-index-accuracy' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-volume-index-accuracy.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'decision-package-freshness' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-decision-package-freshness.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'script-index-coverage' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-script-index-coverage.ps1')) -WorkingDirectory $root
+Invoke-Step -Name 'release-evidence-freshness' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-release-evidence-freshness.ps1')) -WorkingDirectory $root
     $summary = [ordered]@{ status = 'passed'; stepCount = $steps.Count; steps = $steps } | ConvertTo-Json -Depth 6
     $summaryPath = Join-Path $root 'artifacts\execution-logs\verify-summary.json'
     $summary | Out-File -LiteralPath $summaryPath -Encoding utf8

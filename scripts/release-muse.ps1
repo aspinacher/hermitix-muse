@@ -361,6 +361,12 @@ if ($SkipSmoke) {
 }
 
 $summaryPath = Join-Path $releaseDir 'release-summary.json'
+# Record how many gate steps this dry-run / release actually executed (source-derived, so the value is
+# comparable with scripts/verify-muse.ps1 without depending on file timestamps). The archived copy of
+# this summary is the release basis, and a basis that predates later gate changes must not be reused.
+$gateSource = [System.IO.File]::ReadAllText((Join-Path $root 'scripts\verify-muse.ps1'))
+$summary.gateSteps = @([regex]::Matches($gateSource, "Invoke-Step -Name '")).Count
+$summary.gateStepsAt = (Get-Date).ToUniversalTime().ToString('o')
 [System.IO.File]::WriteAllText($summaryPath, ($summary | ConvertTo-Json -Depth 6), $Utf8NoBom)
 Write-Output ($summary | ConvertTo-Json -Depth 6)
 if (-not $DryRun) {
