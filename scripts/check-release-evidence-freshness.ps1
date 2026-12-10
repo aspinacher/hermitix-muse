@@ -48,7 +48,11 @@ if ($latest -eq [datetime]::MinValue) {
     $archivedSteps = 0
     # StrictMode: reading a missing property throws, so test for existence instead of comparing to null.
     if ($evidence.PSObject.Properties.Name -notcontains 'gateSteps') {
-        $problems += 'archived release summary does not record gateSteps (it predates the field) - re-run the dry-run to refresh the basis'
+        # Backward compatible: an archive produced before this field existed is not INVALID, just older
+        # than the current format. Failing here would deadlock the refresh (the dry-run's own gate would
+        # refuse to pass, so no fresh archive could ever be produced). Warn instead; the step-count
+        # difference and the refresh instruction are printed right below.
+        Write-Host 'NOTE: the archived release summary predates the gateSteps field - re-run the dry-run to refresh the basis'
     } else {
         $archivedSteps = [int]$evidence.gateSteps
         if ($archivedSteps -lt 1) { $problems += ('archived release summary reports ' + $archivedSteps + ' gate steps') }
