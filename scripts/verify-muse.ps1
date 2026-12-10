@@ -76,6 +76,7 @@ Invoke-Step -Name 'openapi-endpoint-coverage' -FilePath 'powershell' -ArgumentLi
 Invoke-Step -Name 'endpoint-test-coverage' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-endpoint-test-coverage.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'client-endpoint-usage' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-client-endpoint-usage.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'local-acceptance-freshness' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-local-acceptance-freshness.ps1')) -WorkingDirectory $root
+Invoke-Step -Name 'evaluation-plan-freshness' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-evaluation-plan-freshness.ps1')) -WorkingDirectory $root
     $summary = [ordered]@{ status = 'passed'; stepCount = $steps.Count; steps = $steps } | ConvertTo-Json -Depth 6
     $summaryPath = Join-Path $root 'artifacts\execution-logs\verify-summary.json'
     $summary | Out-File -LiteralPath $summaryPath -Encoding utf8
