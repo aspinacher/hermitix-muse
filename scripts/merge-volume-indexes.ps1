@@ -71,8 +71,8 @@ if ($families.Count -eq 0) { Write-Host 'no volume families found'; exit 0 }
 
 $problems = @()
 foreach ($family in $families) {
-    $indexes = @(Get-ChildItem -LiteralPath $family.FullName -File -Filter '*索引.md')
-    $volumes = @(Get-ChildItem -LiteralPath $family.FullName -File -Filter '*.md' | Where-Object { $_.Name -notlike '*索引.md' })
+    $indexes = @(Get-ChildItem -LiteralPath $family.FullName -File -Filter '*索引*.md')
+    $volumes = @(Get-ChildItem -LiteralPath $family.FullName -File -Filter '*.md' | Where-Object { $_.Name -notlike '*索引*' })
     if ($volumes.Count -eq 0) { continue }
 
     $rows = @()
@@ -98,7 +98,9 @@ foreach ($family in $families) {
     $maxRowsPerSlice = 30
     $sliceCount = [Math]::Max(1, [Math]::Ceiling($rows.Count / $maxRowsPerSlice))
     $target = if ($template) { $template.FullName } else { Join-Path $family.FullName ($family.Name + '-索引.md') }
-    $baseName = [System.IO.Path]::GetFileNameWithoutExtension($target)
+    # Always derive the slice base name from the FAMILY name, never from an existing slice file: deriving
+    # from a slice produced -第1片-第1片 on the next run.
+    $baseName = ($family.Name + '-索引')
     $slicePaths = @()
     for ($slice = 1; $slice -le $sliceCount; $slice++) {
         $sliceRows = @($rows | Select-Object -Skip (($slice - 1) * $maxRowsPerSlice) -First $maxRowsPerSlice)
