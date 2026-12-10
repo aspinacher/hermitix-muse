@@ -1,0 +1,11 @@
+fix(gate): 安全审计步根治 —— NVD 离线模式 + cmd /c 包装 + 180 秒上限（5.7 秒完成，原卡 10+ 分钟）
+
+**根因（实测）**：scripts/security-audit.ps1 的 Java 段每次门禁都跑 mvn dependency-check:check，**联网刷新 NVD 数据集**
+⇒ 外部网络慢/不可达时可达数十分钟；且本地 NVD 缓存**已有 244 MB**，刷新纯属浪费。并发门禁时还会撞 Maven 本地仓库锁。
+⇒ 2026-12-11 04:59 起的门禁连续卡在此步（门禁日志 0 B、约 10 分钟无进展）。
+
+**修法（三处）**：
+① 加 **autoUpdate=false** 参数（用本地 NVD 库，**不联网刷新**）⇒ 实测该步从 10+ 分钟降到 **5.7 秒**；
+② 用 **cmd /c** 包装 mvn.cmd（Start-Process 直接跑 .cmd 在 PS 5.1 下 WaitForExit(ms) 不触发 ⇒ 上一版超时保护形同虚设）；
+③ 保留 **180 秒上限**作为兜底：超时即杀进程并按既有口径降级为警告（「外部依赖不可达不阻断」，与 cargo-audit / OSS Index 规则一致）
+⇒ **门禁步永不无限期挂住**。解析零错误；实测 exit 0（cargo-audit 0 RUSTSEC、dependency-check 17 依赖 0 CVE）。
