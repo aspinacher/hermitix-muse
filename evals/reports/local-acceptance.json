@@ -2,13 +2,13 @@
     "project":  "hermitix-muse",
     "version":  "0.4.0-dev",
     "scope":  "local-development-only",
-    "generatedAt":  "2026-12-10T11:55:54Z",
+    "generatedAt":  "2026-12-10T12:11:05Z",
     "generatedBy":  "scripts/build-local-acceptance-report.ps1",
     "gate":  {
-                 "status":  "failed",
+                 "status":  "passed",
                  "steps":  46,
                  "failedSteps":  [
-                                     "local-acceptance-freshness"
+
                                  ],
                  "source":  "artifacts/execution-logs/verify-summary.json"
              },

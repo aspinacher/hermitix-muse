@@ -1,4 +1,4 @@
-﻿param(
+param(
     [string]$JavaHome = 'D:\SoftWare\jdk\jdk-25.0.5.1+2',
     [string]$Maven = 'D:\workspace\apache-maven-3.9.9\bin\mvn.cmd'
 )
@@ -89,6 +89,13 @@ Invoke-Step -Name 'release-evidence-freshness' -FilePath 'powershell' -ArgumentL
     $summaryPath = Join-Path $root 'artifacts\execution-logs\verify-summary.json'
     $summary | Out-File -LiteralPath $summaryPath -Encoding utf8
     Write-Output $summary
+    # Refresh the local acceptance report from THIS run's summary, so the report can never lag behind
+    # the gate it describes. This is a closing action, not a gate step (the step list stays authoritative
+    # in verify-muse.ps1 and the report is regenerated from the artifacts that already exist).
+    $reportRefreshLog = Join-Path $root 'artifacts\execution-logs\local-acceptance-report-refresh.log'
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'build-local-acceptance-report.ps1') 2>&1 |
+        Tee-Object -FilePath $reportRefreshLog | Out-Null
+    if ($LASTEXITCODE -ne 0) { Write-Host ('warning: acceptance report refresh failed (exit=' + $LASTEXITCODE + '), see ' + $reportRefreshLog) }
 } catch {
     $failure = [ordered]@{ status = 'failed'; error = $_.Exception.Message; steps = $steps } | ConvertTo-Json -Depth 6
     $failure | Out-File -LiteralPath (Join-Path $root 'artifacts\execution-logs\verify-summary.json') -Encoding utf8
