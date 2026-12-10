@@ -318,6 +318,25 @@ class MuseHttpServerTest {
         assertEquals(401, send("POST", "/api/muse/materials/import", importBody, false).statusCode());
     }
 
+    @Test void materialCorpusSizeIsStable() throws Exception {
+        // 数据就绪（G2）的可复核锚点：全新 H2 库（迁移 V1..V16 + 词条回退补足）里语料的**权威条数**。
+        // README 与《数据卡》都声明了 2438，此前却**没有任何自动化验证过它**——只有文档互证。
+        // 这里把实测值固化成断言：语料变动（增删预埋、改回退策略）若未同步更新说明，门禁 java-tests 步即失败。
+        // 实测（2026-12-10，全新库）：总数 2438；11 类各 200、historical-figure 238（11*200 + 238 = 2438）。
+        JsonNode page = envelope(send("GET", "/api/muse/materials?page=1&size=1", null, true));
+        assertEquals(2438L, page.get("data").get("total").asLong(),
+                "语料总数变更必须同步更新 README、《数据卡》与本断言");
+        JsonNode categories = envelope(send("GET", "/api/muse/bootstrap", null, true)).get("data").get("categories");
+        assertEquals(12, categories.size(), "分类数固定 12");
+        for (JsonNode category : categories) {
+            String id = category.get("id").asText();
+            long perCategory = envelope(send("GET", "/api/muse/materials?category=" + id + "&page=1&size=1", null, true))
+                    .get("data").get("total").asLong();
+            long expected = "historical-figure".equals(id) ? 238L : 200L;
+            assertEquals(expected, perCategory, "分类 " + id + " 的语料条数变更必须同步更新 README、《数据卡》与本断言");
+        }
+    }
+
     private JsonNode envelope(HttpResponse<String> response) throws Exception {
         assertEquals(200, response.statusCode(), response.body());
         JsonNode root = json.readTree(response.body());
