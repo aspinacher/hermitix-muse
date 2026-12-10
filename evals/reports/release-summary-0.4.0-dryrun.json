@@ -7,88 +7,90 @@
                       "name":  "precheck",
                       "status":  "passed",
                       "detail":  "slug=aspinacher/hermitix-muse dryRun=True remoteTagAbsent=v0.4.0",
-                      "at":  "2026-12-10T11:15:00.5449112Z"
+                      "at":  "2026-12-10T11:47:46.1148012Z"
                   },
                   {
                       "name":  "version-bump",
                       "status":  "passed",
                       "detail":  "0.4.0 -\u003e 0.4.0（pom / openapi / workspace Cargo.toml / desktop Cargo.toml + 双 Cargo.lock）；干跑：仅演算不写盘（工作区保持干净，可重复干跑）",
-                      "at":  "2026-12-10T11:15:00.5614112Z"
+                      "at":  "2026-12-10T11:47:46.1488010Z"
                   },
                   {
                       "name":  "changelog-locate",
                       "status":  "passed",
                       "detail":  "承载段的文件：CHANGELOG-卷01.md",
-                      "at":  "2026-12-10T11:15:00.5759113Z"
+                      "at":  "2026-12-10T11:47:46.1658010Z"
                   },
                   {
                       "name":  "changelog-cut",
                       "status":  "passed",
                       "detail":  "[0.4.0] - 2026-12-10（干跑：仅演算不写盘）",
-                      "at":  "2026-12-10T11:15:00.5814113Z"
+                      "at":  "2026-12-10T11:47:46.1705873Z"
                   },
                   {
                       "name":  "gate:preflight-muse.ps1",
                       "status":  "passed",
                       "detail":  "",
-                      "at":  "2026-12-10T11:15:01.8036197Z"
+                      "at":  "2026-12-10T11:47:47.2780890Z"
                   },
                   {
                       "name":  "gate:verify-muse.ps1",
                       "status":  "passed",
                       "detail":  "",
-                      "at":  "2026-12-10T11:17:06.2991375Z"
+                      "at":  "2026-12-10T11:49:47.2778993Z"
                   },
                   {
                       "name":  "gate:e2e-muse.ps1",
                       "status":  "passed",
                       "detail":  "",
-                      "at":  "2026-12-10T11:17:09.7154227Z"
+                      "at":  "2026-12-10T11:49:49.6705264Z"
                   },
                   {
                       "name":  "commit-tag-push",
                       "status":  "skipped",
                       "detail":  "DryRun：跳过 commit/tag/push",
-                      "at":  "2026-12-10T11:17:09.7154227Z"
+                      "at":  "2026-12-10T11:49:49.6710264Z"
                   },
                   {
                       "name":  "g7-clone-verify",
                       "status":  "skipped",
                       "detail":  "DryRun",
-                      "at":  "2026-12-10T11:17:09.7159227Z"
+                      "at":  "2026-12-10T11:49:49.6710264Z"
                   },
                   {
                       "name":  "artifacts",
                       "status":  "passed",
-                      "detail":  "jar=103cd7b874db009a2e704150bdc80bbdd3f7c4a95799199519dcdb6e14471ab6 exe=2af0ee778e79c5e006e039f5846268176139336c7e1cf6ed2603c46098ca2432",
-                      "at":  "2026-12-10T11:17:09.7824259Z"
+                      "detail":  "jar=6f161d95b20696857230ad4bb8503aeff3b472d182a944b69cb96881afbf7f34 exe=0704d1b2ad6e01e26c862491229d6e06de75264d7543325df602592824a6360f",
+                      "at":  "2026-12-10T11:49:49.7360263Z"
                   },
                   {
                       "name":  "gitee-release",
                       "status":  "skipped",
                       "detail":  "DryRun：跳过 Release 创建与附件上传",
-                      "at":  "2026-12-10T11:17:09.7824259Z"
+                      "at":  "2026-12-10T11:49:49.7360263Z"
                   },
                   {
                       "name":  "smoke",
                       "status":  "passed",
-                      "detail":  "health=UP categories=12 port=56349",
-                      "at":  "2026-12-10T11:17:11.9529738Z"
+                      "detail":  "health=UP categories=12 port=58974",
+                      "at":  "2026-12-10T11:49:51.8933157Z"
                   }
               ],
     "artifacts":  [
                       {
                           "name":  "hermitix-muse-server-0.4.0-shaded.jar",
-                          "sha256":  "103cd7b874db009a2e704150bdc80bbdd3f7c4a95799199519dcdb6e14471ab6"
+                          "sha256":  "6f161d95b20696857230ad4bb8503aeff3b472d182a944b69cb96881afbf7f34"
                       },
                       {
                           "name":  "hermitix-muse-desktop-0.4.0.exe",
-                          "sha256":  "2af0ee778e79c5e006e039f5846268176139336c7e1cf6ed2603c46098ca2432"
+                          "sha256":  "0704d1b2ad6e01e26c862491229d6e06de75264d7543325df602592824a6360f"
                       }
                   ],
     "smoke":  {
                   "status":  "UP",
                   "categories":  12,
-                  "port":  56349
-              }
+                  "port":  58974
+              },
+    "gateSteps":  46,
+    "gateStepsAt":  "2026-12-10T11:49:51.9053168Z"
 }
