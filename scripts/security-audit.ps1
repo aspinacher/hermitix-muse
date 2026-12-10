@@ -39,7 +39,19 @@ Write-Host "=== [2/2] dependency-check（Java 依赖）==="
 $server = Join-Path $PSScriptRoot "..\server"
 $env:JAVA_HOME = "D:\SoftWare\jdk\jdk-25.0.5.1+2"
 Push-Location $server
-$mvnOut = & "D:\workspace\apache-maven-3.9.9\bin\mvn.cmd" @('-B', 'dependency-check:check', '-DfailBuildOnCVSS=9', '-Danalyzer.retirejs.enabled=false', '-Danalyzer.nodeaudit.enabled=false', '-Danalyzer.ossindex.enabled=false') 2>&1 | Out-String
+# Timeout guard: dependency-check may refresh the NVD data set over the network and can take tens of`n# minutes, or block on a Maven local-repository lock when another build is running. A gate step must never`n# hang forever, so the call is bounded; a timeout is treated exactly like the existing "external data not`n# reachable -> warn, do not block" rule.
+$auditTimeoutSec = 600
+$mvnLog = Join-Path $env:TEMP ("muse-dependency-check-" + [guid]::NewGuid().ToString('N') + ".log")
+$mvnProc = Start-Process -FilePath "D:\workspace\apache-maven-3.9.9\bin\mvn.cmd" -ArgumentList @('-B', 'dependency-check:check', '-DfailBuildOnCVSS=9', '-Danalyzer.retirejs.enabled=false', '-Danalyzer.nodeaudit.enabled=false', '-Danalyzer.ossindex.enabled=false') -WorkingDirectory $server -NoNewWindow -PassThru -RedirectStandardOutput $mvnLog -RedirectStandardError ($mvnLog + ".err")
+$mvnExited = $mvnProc.WaitForExit($auditTimeoutSec * 1000)
+if (-not $mvnExited) {
+    Write-Host ("  WARN: dependency-check exceeded " + $auditTimeoutSec + "s (external NVD refresh or a local repository lock) -- degrade to a warning, do not block")
+    try { $mvnProc.Kill() } catch { }
+    $mvnOut = "TIMEOUT"
+} else {
+    $mvnOut = ((Get-Content -LiteralPath $mvnLog -Raw -ErrorAction SilentlyContinue) + (Get-Content -LiteralPath ($mvnLog + ".err") -Raw -ErrorAction SilentlyContinue))
+}
+Remove-Item -LiteralPath $mvnLog, ($mvnLog + ".err") -Force -ErrorAction SilentlyContinue
 Pop-Location
 $mvnFail = ($mvnOut -match "BUILD FAILURE")
 $rptJson = Join-Path $server "target\dependency-check-report.json"
