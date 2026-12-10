@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$JavaHome = 'D:\SoftWare\jdk\jdk-25.0.5.1+2',
     [string]$Maven = 'D:\workspace\apache-maven-3.9.9\bin\mvn.cmd'
 )
@@ -97,6 +97,7 @@ Invoke-Step -Name 'decision-package-freshness' -FilePath 'powershell' -ArgumentL
 Invoke-Step -Name 'script-index-coverage' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-script-index-coverage.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'release-evidence-freshness' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-release-evidence-freshness.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'oracle-fixture-integrity' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-oracle-fixture-integrity.ps1')) -WorkingDirectory $root
+Invoke-Step -Name 'experiment-evidence-tracked' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-experiment-evidence-tracked.ps1')) -WorkingDirectory $root
     $summary = [ordered]@{ status = 'passed'; stepCount = $steps.Count; steps = $steps } | ConvertTo-Json -Depth 6
     $summaryPath = Join-Path $root 'artifacts\execution-logs\verify-summary.json'
     $summary | Out-File -LiteralPath $summaryPath -Encoding utf8
@@ -108,6 +109,9 @@ Invoke-Step -Name 'oracle-fixture-integrity' -FilePath 'powershell' -ArgumentLis
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'build-local-acceptance-report.ps1') 2>&1 |
         Tee-Object -FilePath $reportRefreshLog | Out-Null
     if ($LASTEXITCODE -ne 0) { Write-Host ('warning: acceptance report refresh failed (exit=' + $LASTEXITCODE + '), see ' + $reportRefreshLog) }
+    # Explicit success exit: without it the process exit code is whatever the LAST external command left
+    # in $LASTEXITCODE (the report refresh above), so a fully green gate could still exit non-zero.
+    exit 0
 } catch {
     $failure = [ordered]@{ status = 'failed'; error = $_.Exception.Message; steps = $steps } | ConvertTo-Json -Depth 6
     $failure | Out-File -LiteralPath (Join-Path $root 'artifacts\execution-logs\verify-summary.json') -Encoding utf8
