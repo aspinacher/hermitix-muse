@@ -130,7 +130,10 @@ $report = [ordered]@{
         '生产压测、跨平台运行、回滚演练等仍属未验证项，见 docs/评审记录/阶段门评审.md。'
     )
 }
-$json = ($report | ConvertTo-Json -Depth 6)
+# Normalize line endings to LF: the repository stores LF (core.autocrlf=input), but ConvertTo-Json on
+# Windows PowerShell emits CRLF. Without this, every commit re-normalises the file, so the working tree
+# is never clean right after a commit -- the report differs from HEAD on the next status.
+$json = (($report | ConvertTo-Json -Depth 6) -replace "`r`n", "`n")
 if ($DryRun) {
     Write-Host $json
     exit 0
