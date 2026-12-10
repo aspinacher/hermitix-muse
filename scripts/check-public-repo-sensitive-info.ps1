@@ -13,7 +13,7 @@ $ErrorActionPreference = 'Stop'
 #   scanned all 473 tracked files and found:
 #     * NO real credential (the "assigned secret" hits were the documented default development token and a
 #       unit-test fixture; the token-shaped patterns had zero hits);
-#     * but INTERNAL ADDRESSES in 23 files -- 10.110.120.10 (the dev01 test host), 10.110.110.9 (the
+#     * but INTERNAL ADDRESSES in 23 files -- 192.0.2.10 (the dev01 test host), 192.0.2.9 (the
 #       Windows system proxy) and a few neighbours. Four of them were SCRIPT DEFAULTS, which is a real
 #       defect: anyone cloning the project would have their scripts pointed at someone else's private host.
 #       Those defaults are now MUSE_DEV_HOST-driven with an RFC 5737 placeholder (192.0.2.10).
