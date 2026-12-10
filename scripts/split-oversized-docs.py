@@ -120,7 +120,28 @@ def write_volume(path: Path, title: str, volume_no: int, volume_total: int, body
     path.write_bytes((header + body).encode("utf-8"))
 
 
+# Only these trees may be split. Everything else (runtime artefacts under artifacts/, the external
+# tool workspace .workbuddy/, .git/, .tmp/) is OUT OF BOUNDS: splitting it would delete the original
+# and scatter volumes into a directory another tool owns. A 2026-12-10 incident proved the boundary
+# has to be enforced in the tool, not remembered by the caller.
+ALLOWED_ROOTS = ("docs", "CHANGELOG-分卷", "开发交接-分卷")
+
+
+def assert_splittable(path: Path) -> None:
+    try:
+        relative = path.resolve().relative_to(ROOT)
+    except ValueError as exc:
+        raise SystemExit(f"refusing to split a path outside the repository: {path}") from exc
+    if not relative.parts or relative.parts[0] not in ALLOWED_ROOTS:
+        raise SystemExit(
+            f"refusing to split outside the allowed trees {ALLOWED_ROOTS}: {relative.as_posix()}"
+        )
+
+
 def split_file(path: Path, cap: int, dry_run: bool) -> tuple[int, Path] | None:
+    # Boundary check FIRST: the dry-run path must be guarded too (an out-of-bounds file must be
+    # refused even when nothing is written).
+    assert_splittable(path)
     lines, ends_with_newline = read_lines(path)
     cuts = boundary_levels(lines)
     segments = build_segments(lines, cuts)
@@ -143,6 +164,7 @@ def split_file(path: Path, cap: int, dry_run: bool) -> tuple[int, Path] | None:
     # THERE instead of creating another nested "-分卷" directory. Nested volume directories grow the
     # path every time a document is re-split; four rounds pushed the longest path to 264 characters,
     # past the Windows MAX_PATH limit, and git could not index the files ("Filename too long").
+    assert_splittable(path)
     if path.parent.name.endswith("-分卷"):
         target_dir = path.parent
     else:
