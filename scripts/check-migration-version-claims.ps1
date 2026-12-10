@@ -17,6 +17,13 @@ $ErrorActionPreference = 'Stop'
 #   Sorting the file names as strings puts "V10__" before "V9__", so a plain name sort reports V9 as the
 #   newest migration -- exactly the wrong answer that briefly misled the audit.
 #
+#   Range forms handled:
+#     * one span          V1~V16        -> the stated upper bound must be the newest migration;
+#     * one span, Chinese V1 至 V16      -> same rule;
+#     * segmented range   V1 至 V9、V11 至 V16 (V10 is a deliberately reserved slot)
+#       -> the HIGHEST version mentioned must be the newest migration, and the FIRST half is not a
+#          range on its own (it is followed by a comma and another segment), so it is skipped.
+#
 # Usage: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-migration-version-claims.ps1
 # Exit: 0 = every stated migration range equals the real newest migration; 1 = N stale claims listed.
 
@@ -45,9 +52,23 @@ foreach ($relative in $documents) {
     $path = Join-Path $root $relative
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
     $text = [System.IO.File]::ReadAllText($path)
-    foreach ($match in [regex]::Matches($text, 'V1\s*[~～]\s*V?(\d+)')) {
-        $stated = [int]$match.Groups[1].Value
+
+    # Segmented range: the highest version mentioned must be the newest migration.
+    foreach ($match in [regex]::Matches($text, 'V1\s*至\s*V?(\d+)、V(\d+)\s*至\s*V?(\d+)')) {
         $checked++
+        $highest = [int]$match.Groups[3].Value
+        if ($highest -ne $newest) {
+            $problems += ($relative + ' states the segmented migration range "' + $match.Value.Trim() + '" but its highest version is not the newest migration V' + $newest)
+        }
+    }
+
+    # Single span: the stated upper bound must be the newest migration. A span immediately followed by a
+    # comma is the first half of a segmented range, so it is not a statement on its own.
+    foreach ($match in [regex]::Matches($text, 'V1\s*(?:[~～]|至)\s*V?(\d+)')) {
+        $tail = $text.Substring($match.Index + $match.Length)
+        if ($tail -match '^\s*、') { continue }
+        $checked++
+        $stated = [int]$match.Groups[1].Value
         if ($stated -ne $newest) {
             $problems += ($relative + ' states the migration range "' + $match.Value.Trim() + '" but the newest migration is V' + $newest)
         }
