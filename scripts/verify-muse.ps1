@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$JavaHome = 'D:\SoftWare\jdk\jdk-25.0.5.1+2',
     [string]$Maven = 'D:\workspace\apache-maven-3.9.9\bin\mvn.cmd'
 )
@@ -85,6 +85,7 @@ Invoke-Step -Name 'volume-index-accuracy' -FilePath 'powershell' -ArgumentList @
 Invoke-Step -Name 'decision-package-freshness' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-decision-package-freshness.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'script-index-coverage' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-script-index-coverage.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'release-evidence-freshness' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-release-evidence-freshness.ps1')) -WorkingDirectory $root
+Invoke-Step -Name 'oracle-fixture-integrity' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-oracle-fixture-integrity.ps1')) -WorkingDirectory $root
     $summary = [ordered]@{ status = 'passed'; stepCount = $steps.Count; steps = $steps } | ConvertTo-Json -Depth 6
     $summaryPath = Join-Path $root 'artifacts\execution-logs\verify-summary.json'
     $summary | Out-File -LiteralPath $summaryPath -Encoding utf8

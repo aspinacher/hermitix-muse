@@ -28,6 +28,25 @@ foreach ($file in $files) {
     $hasBom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
     $text = [System.Text.Encoding]::UTF8.GetString($bytes)
     $nonAscii = ([regex]::Matches($text, '[^\x00-\x7F]')).Count
+
+    # Syntax integrity: a script whose first character was eaten (for example "aram(" instead of
+    # "param(") parses as broken and takes the whole gate down. The edit helper has done this before, and
+    # the failure mode is loud but late (the gate dies at the first step). Checking every script with the
+    # PowerShell parser turns that into an immediate, named failure.
+    $parseErrors = $null
+    [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$parseErrors) | Out-Null
+    if (@($parseErrors).Count -gt 0) {
+        $problems += "$($file.Name) **无法被 PowerShell 解析**（第 1 个错误：$(@($parseErrors)[0].Message)）——常见原因：编辑时首字符被吃掉（param( 变成 aram(）或括号未闭合"
+    }
+
+    # A mangled param block ("aram(" instead of "param(") still PARSES -- PowerShell reads it as a command
+    # call -- so the parser check alone cannot see it. Detect the mangled shape directly: a first line that
+    # mentions a parameter block but does not spell it correctly.
+    $firstLine = @([System.IO.File]::ReadAllLines($file.FullName))[0]
+    if ($firstLine -and $firstLine -match 'aram\s*\(' -and $firstLine -notmatch '\bparam\s*\(') {
+        $problems += "$($file.Name) 首行疑似参数块被破坏（$firstLine）——编辑时首字符被吃掉会把 param( 变成 aram("
+    }
+
     if ($nonAscii -eq 0) { continue }
     $checked++
     if (-not $hasBom) {
