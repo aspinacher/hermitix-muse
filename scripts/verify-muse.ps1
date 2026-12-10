@@ -101,6 +101,7 @@ Invoke-Step -Name 'experiment-evidence-tracked' -FilePath 'powershell' -Argument
 Invoke-Step -Name 'gate-step-count-claims' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-gate-step-count-claims.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'requirement-implementation-anchors' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-requirement-implementation-anchors.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'requirement-parent-consistency' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-requirement-parent-consistency.ps1')) -WorkingDirectory $root
+Invoke-Step -Name 'migration-version-claims' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-migration-version-claims.ps1')) -WorkingDirectory $root
     $summary = [ordered]@{ status = 'passed'; stepCount = $steps.Count; steps = $steps } | ConvertTo-Json -Depth 6
     $summaryPath = Join-Path $root 'artifacts\execution-logs\verify-summary.json'
     $summary | Out-File -LiteralPath $summaryPath -Encoding utf8
