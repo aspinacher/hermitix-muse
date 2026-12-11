@@ -9,6 +9,9 @@ info:
     `Purpose.termIds` 来自独立表 `muse_purpose_term` 的词条展开；`Project.purposeCount` 是目的数聚合；
     `Preference.selector` / `Preference.params` 在库里分别存为 `selector_json` / `params_json` 列；
     偏好解析器的内部结构另有 `hitIds`，仅用于组装响应里的 `drawReasons`，**不进入** `appliedPreferences`。
+    **契约里没有同名 Java/Rust 类型的三个 schema**：`Envelope` / `HealthEnvelope` 是通用响应信封（被 $ref 引用），
+    `HistoryItemSchema` 是历史条目形状（与 DrawResponse 同构但独立命名）⇒ 它们按契约级结构描述，不逐字段对实现；
+    另有 12 个内嵌/组合类型（如 PreferenceSelector / MaterialExportItem / DeleteResponse）按「契约字段 ⊆ Rust core 字段」单边校验。
     其余可直接比对的类型（Material / MaterialInput / MaterialPage / DrawRequest / DrawGroup / DrawResponse / Tag）
     在契约、Rust core 与 Java model 三方字段名一致，由 `scripts/check-contract-field-consistency.ps1`（门禁第 57 步）守护。
 servers:
