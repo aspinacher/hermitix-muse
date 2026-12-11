@@ -2,7 +2,15 @@ openapi: 3.0.3
 info:
   title: Hermitix Muse Standalone API
   version: 0.4.0
-  description: 独立创作素材库、联网补全、随机与可复现组合抽卡服务。
+  description: >-
+    独立创作素材库、联网补全、随机与可复现组合抽卡服务。
+    **传输形态与存储行不是同一层（2026-12-11 复核）**：本契约描述的是**对外 JSON**；下面几处是**有意投影**，不是字段漂移：
+    `Category` 的存储行保留 `searchQuery`/`sortOrder`/`enabled`，传输视图给出 `query` 与运行时 `cachedCount`/`builtinCount`；
+    `Purpose.termIds` 来自独立表 `muse_purpose_term` 的词条展开；`Project.purposeCount` 是目的数聚合；
+    `Preference.selector` / `Preference.params` 在库里分别存为 `selector_json` / `params_json` 列；
+    偏好解析器的内部结构另有 `hitIds`，仅用于组装响应里的 `drawReasons`，**不进入** `appliedPreferences`。
+    其余可直接比对的类型（Material / MaterialInput / MaterialPage / DrawRequest / DrawGroup / DrawResponse / Tag）
+    在契约、Rust core 与 Java model 三方字段名一致，由 `scripts/check-contract-field-consistency.ps1`（门禁第 57 步）守护。
 servers:
   - url: http://127.0.0.1:18765
 security:
