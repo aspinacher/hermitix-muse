@@ -111,6 +111,7 @@ Invoke-Step -Name 'copy-template-coverage' -FilePath 'powershell' -ArgumentList 
 Invoke-Step -Name 'accessible-name-coverage' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-accessible-name-coverage.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'keyboard-reachability-redlines' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-keyboard-reachability-redlines.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'response-envelope-contract' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-response-envelope-contract.ps1')) -WorkingDirectory $root
+Invoke-Step -Name 'http-status-code-contract' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-http-status-code-contract.ps1')) -WorkingDirectory $root
     $summary = [ordered]@{ status = 'passed'; stepCount = $steps.Count; steps = $steps } | ConvertTo-Json -Depth 6
     $summaryPath = Join-Path $root 'artifacts\execution-logs\verify-summary.json'
     $summary | Out-File -LiteralPath $summaryPath -Encoding utf8
