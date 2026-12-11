@@ -22,12 +22,13 @@ $ErrorActionPreference = 'Stop'
 
 $root = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $gatePath = Join-Path $root 'scripts\verify-muse.ps1'
-$runbookPath = Join-Path $root 'docs\交付成果\发布运行手册.md'
-foreach ($required in @($gatePath, $runbookPath)) {
-    if (-not (Test-Path -LiteralPath $required -PathType Leaf)) { throw ('required file missing: ' + $required) }
-}
+# The release runbook is split into volumes when it grows past the document size cap, so the family
+# (发布运行手册*.md, excluding the index) is the document that must document every gate check.
+if (-not (Test-Path -LiteralPath $gatePath -PathType Leaf)) { throw ('required file missing: ' + $gatePath) }
+$runbookFiles = @(Get-ChildItem (Join-Path $root 'docs\交付成果') -Recurse -File -Filter '发布运行手册*.md' | Where-Object { $_.Name -notlike '*索引*' } | Sort-Object FullName)
+if ($runbookFiles.Count -eq 0) { throw 'required file missing: docs\交付成果\发布运行手册*.md' }
 $gate = [System.IO.File]::ReadAllText($gatePath)
-$runbook = [System.IO.File]::ReadAllText($runbookPath)
+$runbook = ($runbookFiles | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) }) -join [char]10
 
 $scripts = @()
 foreach ($match in [regex]::Matches($gate, 'check-[a-z0-9-]+\.ps1')) {

@@ -26,13 +26,17 @@ $gateSource = [System.IO.File]::ReadAllText((Join-Path $root 'scripts\verify-mus
 $sourceSteps = @([regex]::Matches($gateSource, "Invoke-Step -Name '")).Count
 
 $documents = @(
-    'docs\交付成果\发布运行手册.md',
     'docs\评审记录\阶段门评审.md',
     'docs\需求文档\评估计划.md',
     'docs\评审记录\待裁定事项-2026-12-09.md',
     'docs\评审记录\风险登记册.md',
     'README.md'
 )
+
+# The release runbook is split into volumes when it grows past the document size cap, so the family
+# (发布运行手册-*.md, excluding the index) is checked as well.
+$runbookVolumes = @(Get-ChildItem (Join-Path $root 'docs\交付成果') -Recurse -File -Filter '发布运行手册-*.md' | Where-Object { $_.Name -notlike '*索引*' } | Sort-Object FullName | ForEach-Object { $_.FullName.Substring($root.Length + 1) })
+$documents = @($documents) + $runbookVolumes
 
 $problems = @()
 $checked = 0

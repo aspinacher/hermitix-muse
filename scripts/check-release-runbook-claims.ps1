@@ -27,9 +27,11 @@ $ErrorActionPreference = 'Stop'
 # Exit: 0 = the runbook matches the scripts; 1 = N mismatches listed.
 
 $root = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$runbookPath = Join-Path $root 'docs\交付成果\发布运行手册.md'
-if (-not (Test-Path -LiteralPath $runbookPath -PathType Leaf)) { throw 'release runbook missing' }
-$runbook = [System.IO.File]::ReadAllText($runbookPath)
+# The runbook may be split into volumes when it grows past the document size cap, so the family
+# (发布运行手册*.md) is read as one document.
+$runbookFiles = @(Get-ChildItem (Join-Path $root 'docs\交付成果') -Recurse -File -Filter '发布运行手册*.md' | Where-Object { $_.Name -notlike '*索引*' } | Sort-Object FullName)
+if ($runbookFiles.Count -eq 0) { throw 'release runbook missing' }
+$runbook = ($runbookFiles | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) }) -join [char]10
 $problems = @()
 
 # 1. Referenced scripts must exist.

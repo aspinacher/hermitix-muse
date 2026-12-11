@@ -690,7 +690,7 @@ components:
         warnings: { type: array, items: { type: string } }
         seed: { type: integer, format: int64 }
         favorite: { type: boolean, default: false }
-        note: { type: string, nullable: true, maxLength: 500 }
+        note: { type: string, nullable: true, maxLength: 500, description: 长度上限为设置 history.note.max.length（改库即时生效） }
         algorithm: { type: string, example: java-random-v1, description: java-random-v1=legacy 均匀；java-random-w1=偏好加权 }
         catalogFingerprint: { type: string, pattern: "^[0-9a-f]{64}$", description: 所选分类完整素材池的 SHA-256 指纹 }
         purposeId: { type: string, nullable: true, description: 本次抽卡所用目的；legacy 通道为 null }
@@ -721,7 +721,7 @@ components:
         content: { type: string }
         seed: { type: integer, format: int64 }
         favorite: { type: boolean }
-        note: { type: string, nullable: true, maxLength: 500 }
+        note: { type: string, nullable: true, maxLength: 500, description: 长度上限为设置 history.note.max.length（改库即时生效） }
         algorithm: { type: string }
         catalogFingerprint: { type: string }
         purposeId: { type: string, nullable: true, description: 本次抽卡所用目的；legacy 通道为 null }
@@ -891,10 +891,10 @@ components:
       type: object
       required: [category, name, summary]
       properties:
-        category: { type: string, description: 取值以 /api/muse/bootstrap 返回的分类为准；未知分类返回 400。名称上限为设置 material.name.max.length（默认 120），描述上下限为 material.summary.min.length / material.summary.max.length（默认 20/2000），标签数量与长度上限为 material.tags.max.count / material.tag.max.length（默认 8/24） }
-        name: { type: string, minLength: 1 }
-        summary: { type: string, minLength: 20 }
-        tags: { type: array, items: { type: string, minLength: 1 }, default: [], description: 标签内不能包含逗号或换行符；同名标签（忽略大小写）去重 }
+        category: { type: string, description: 取值以 /api/muse/bootstrap 返回的分类为准；未知分类返回 400。长度与数量上限见 name / summary / tags 各自的说明（上限读服务端设置，改库即时生效） }
+        name: { type: string, minLength: 1, maxLength: 120, description: 名称上限为设置 material.name.max.length（默认 120），改库即时生效 }
+        summary: { type: string, minLength: 20, maxLength: 2000, description: 描述长度上下限为设置 material.summary.min.length / material.summary.max.length（默认 20/2000） }
+        tags: { type: array, items: { type: string, minLength: 1, maxLength: 24 }, maxItems: 8, default: [], description: 标签数量上限为设置 material.tags.max.count（默认 8），单个标签长度上限为设置 material.tag.max.length（默认 24）；标签内不能包含逗号或换行符；同名标签（忽略大小写）去重 }
         appearance: { type: string, nullable: true, description: 档案一，可选，空视为不更新 }
         personality: { type: string, nullable: true, description: 档案二，可选，空视为不更新 }
         background: { type: string, nullable: true, description: 档案三，可选，空视为不更新 }
@@ -908,9 +908,9 @@ components:
       description: 批量导入单条词条（V14）；字段校验规则与 MaterialInput 一致，另含可选 status
       properties:
         category: { type: string, description: 取值以 /api/muse/bootstrap 返回的分类为准；未知分类该条失败 }
-        name: { type: string, minLength: 1 }
-        summary: { type: string, minLength: 20 }
-        tags: { type: array, items: { type: string, minLength: 1 }, default: [] }
+        name: { type: string, minLength: 1, maxLength: 120, description: 名称上限为设置 material.name.max.length（默认 120），改库即时生效 }
+        summary: { type: string, minLength: 20, maxLength: 2000, description: 描述长度上下限为设置 material.summary.min.length / material.summary.max.length（默认 20/2000） }
+        tags: { type: array, items: { type: string, minLength: 1, maxLength: 24 }, maxItems: 8, default: [], description: 标签数量上限为设置 material.tags.max.count（默认 8），单个标签长度上限为设置 material.tag.max.length（默认 24）
         appearance: { type: string, nullable: true }
         personality: { type: string, nullable: true }
         background: { type: string, nullable: true }
@@ -969,7 +969,7 @@ components:
       type: object
       properties:
         favorite: { type: boolean, nullable: true }
-        note: { type: string, nullable: true, maxLength: 500, description: 空字符串清除备注；两项至少提供一项 }
+        note: { type: string, nullable: true, maxLength: 500, description: 空字符串清除备注；两项至少提供一项；长度上限为设置 history.note.max.length（改库即时生效） }
     DeleteResponse:
       type: object
       properties:

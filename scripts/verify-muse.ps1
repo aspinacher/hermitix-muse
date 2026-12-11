@@ -114,6 +114,7 @@ Invoke-Step -Name 'response-envelope-contract' -FilePath 'powershell' -ArgumentL
 Invoke-Step -Name 'http-status-code-contract' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-http-status-code-contract.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'query-parameter-contract' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-query-parameter-contract.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'conditional-required-contract' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-conditional-required-contract.ps1')) -WorkingDirectory $root
+Invoke-Step -Name 'configurable-limit-contract' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-configurable-limit-contract.ps1')) -WorkingDirectory $root
     $summary = [ordered]@{ status = 'passed'; stepCount = $steps.Count; steps = $steps } | ConvertTo-Json -Depth 6
     $summaryPath = Join-Path $root 'artifacts\execution-logs\verify-summary.json'
     $summary | Out-File -LiteralPath $summaryPath -Encoding utf8

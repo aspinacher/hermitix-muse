@@ -165,4 +165,4 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\e2e-muse.ps1 -
 - [阶段门评审](docs/评审记录/阶段门评审.md)：G0～G5 通过；0.4.0 的 G6/G7 子项已实测（压测 / 安全 / 制品 / 干净克隆 / 远端部署），G8/G9 未进入。
 - [风险登记册](docs/评审记录/风险登记册.md)与[评测计划](docs/需求文档/评估计划.md)。
 - [代理单变量实验](docs/评审记录/实验记录.md)与[本地验收报告](evals/reports/local-acceptance.json)（由 `scripts/build-local-acceptance-report.ps1` 从门禁产物生成，**不要手工编辑**）。
-- [发布与回退说明](docs/交付成果/发布运行手册.md)：0.4.0 **具备发布候选条件**，真实发版待授权；G8/G9 未进入。
+- [发布与回退说明](docs/交付成果/发布运行手册-分卷/发布运行手册-分卷-索引.md)：0.4.0 **具备发布候选条件**，真实发版待授权；G8/G9 未进入。

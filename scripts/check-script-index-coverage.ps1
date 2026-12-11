@@ -23,9 +23,12 @@ $ErrorActionPreference = 'Stop'
 
 $root = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $scriptDir = Join-Path $root 'scripts'
-$runbookPath = Join-Path $root 'docs\交付成果\发布运行手册.md'
+# The runbook may be split into volumes, so the whole family (发布运行手册*.md) is the catalogue.
+$runbookFiles = @(Get-ChildItem (Join-Path $root 'docs\交付成果') -Recurse -File -Filter '发布运行手册*.md' | Where-Object { $_.Name -notlike '*索引*' } | Sort-Object FullName)
+if ($runbookFiles.Count -eq 0) { throw 'release runbook missing' }
+$runbookPath = $runbookFiles[0].FullName
+$runbook = ($runbookFiles | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName) }) -join [char]10
 if (-not (Test-Path -LiteralPath $runbookPath -PathType Leaf)) { throw 'release runbook missing' }
-$runbook = [System.IO.File]::ReadAllText($runbookPath)
 
 $scripts = @(Get-ChildItem -LiteralPath $scriptDir -File | Where-Object { $_.Extension -in @('.ps1', '.py', '.sh') } | Sort-Object Name)
 $problems = @()
