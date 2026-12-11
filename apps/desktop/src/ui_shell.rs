@@ -567,12 +567,15 @@ pub(crate) fn build_topbar_tabs(
     // 服务连接表单（迁入设置页）：控件在此创建、启动即参与自动连接（client(ui) 读其值），
     // 但父容器挂载在设置页构建时完成（GTK 允许延迟挂载），顶栏不再承载。
     let server = gtk::Entry::new();
-    server.set_text("http://127.0.0.1:18765");
+    // The address and token come from the environment when set, so the desktop client matches the CLI (which reads
+    // MUSE_SERVER_URL / MUSE_TOKEN) and the user does not have to retype them on every launch. The fields stay
+    // editable: the environment only supplies the initial value.
+    server.set_text(&std::env::var("MUSE_SERVER_URL").unwrap_or_else(|_| "http://127.0.0.1:18765".to_string()));
     server.set_hexpand(true);
-    server.set_tooltip_text(Some("独立 hermitix-muse 服务地址"));
+    server.set_tooltip_text(Some("独立 hermitix-muse 服务地址（可用 MUSE_SERVER_URL 设置默认值）"));
     crate::ui_shortcuts::accessible_name(&server, "服务端地址");
     let token = gtk::PasswordEntry::new();
-    token.set_text("muse-dev-token");
+    token.set_text(&std::env::var("MUSE_TOKEN").unwrap_or_else(|_| "muse-dev-token".to_string()));
     token.set_show_peek_icon(true);
     token.set_tooltip_text(Some("服务端 MUSE_API_TOKEN"));
     let connect = gtk::Button::with_label("连接服务");
