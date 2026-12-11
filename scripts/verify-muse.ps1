@@ -141,6 +141,7 @@ Invoke-Step -Name 'server-limit-keys-client-consumed' -FilePath 'powershell' -Ar
 Invoke-Step -Name 'server-message-numbers-not-frozen' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-server-message-numbers-not-frozen.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'client-connection-env-defaults' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-client-connection-env-defaults.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'client-endpoints-exist-on-server' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-client-endpoints-exist-on-server.ps1')) -WorkingDirectory $root
+Invoke-Step -Name 'client-request-fields-match-server' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-client-request-fields-match-server.ps1')) -WorkingDirectory $root
     $summary = [ordered]@{ status = 'passed'; stepCount = $steps.Count; steps = $steps } | ConvertTo-Json -Depth 6
     $summaryPath = Join-Path $root 'artifacts\execution-logs\verify-summary.json'
     $summary | Out-File -LiteralPath $summaryPath -Encoding utf8
