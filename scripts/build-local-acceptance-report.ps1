@@ -141,6 +141,13 @@ if ($DryRun) {
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $reportPath) | Out-Null
 # UTF-8 WITH BOM: Windows PowerShell 5.1 reads BOM-less files as ANSI, which garbles the Chinese
 # notes and can even produce invalid JSON. The BOM makes every consumer read it correctly.
+# Atomic replace: write a sibling temporary file first, then move it over the target. A reader
+# (the freshness check inside another gate run) then sees either the old complete file or
+# the new complete file, never a half-written one. Direct WriteAllText could expose a
+# truncated JSON to a concurrent reader and make the gate fail intermittently.
+$tempReport = $reportPath + ".tmp"
+[System.IO.File]::WriteAllText($tempReport, $json + [char]10, (New-Object System.Text.UTF8Encoding($true)))
+Move-Item -LiteralPath $tempReport -Destination $reportPath -Force
 [System.IO.File]::WriteAllText($reportPath, $json + [char]10, (New-Object System.Text.UTF8Encoding($true)))
 Write-Host ('local acceptance report regenerated: ' + $reportPath)
 Write-Host ('  gate=' + $summary.status + '/' + $gateStepCount + ' steps, java=' + $javaTotal + ' tests, rust=' + $rustPassed + '+' + $desktopPassed + ', contract paths=' + $contractPaths)
