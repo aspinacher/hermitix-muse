@@ -188,8 +188,36 @@ pub(crate) fn build_page(root: &Ui) -> gtk::Box {
     form.append(&name);
     let summary = gtk::TextView::builder().wrap_mode(gtk::WrapMode::WordChar).build();
     summary.set_size_request(-1, 110);
+    crate::ui_shortcuts::accessible_name(&summary, "素材描述");
+    // A GTK TextView has no max-length API, so the description limits (material.summary.min.length /
+    // material.summary.max.length) are shown as a live counter instead of silently letting the server reject it.
+    let summary_min = root.limits.borrow().material_summary_min_length;
+    let summary_max = root.limits.borrow().material_summary_max_length;
+    let summary_counter = gtk::Label::new(Some(&format!("已输入 0 字（需 {summary_min}～{summary_max} 字）")));
+    summary_counter.add_css_class("dim-label");
+    summary_counter.set_halign(gtk::Align::Start);
+    {
+        let counter = summary_counter.clone();
+        let buffer = summary.buffer();
+        buffer.connect_changed(move |buffer| {
+            let count = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false).chars().count() as u32;
+            let over = count > summary_max;
+            let short = count < summary_min;
+            let hint = if over {
+                "已超出上限"
+            } else if short {
+                "尚未达到最小长度"
+            } else {
+                "长度合适"
+            };
+            counter.set_text(&format!("已输入 {count} 字（需 {summary_min}～{summary_max} 字 · {hint}）"));
+        });
+    }
     let summary_frame = gtk::Frame::new(Some("素材描述"));
-    summary_frame.set_child(Some(&summary));
+    let summary_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    summary_box.append(&summary);
+    summary_box.append(&summary_counter);
+    summary_frame.set_child(Some(&summary_box));
     form.append(&summary_frame);
     let tags = gtk::Entry::new();
     // The single-tag length limit comes from the server (material.tag.max.length).

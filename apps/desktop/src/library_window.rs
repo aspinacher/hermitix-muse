@@ -406,7 +406,13 @@ fn fill_form(library: &LibraryUi, item: &Material) {
 /// 打开新建模式：清空表单（含退出编辑态）→ 展开编辑卡 → 切新建标题 → 聚焦名称输入框。
 pub(crate) fn open_create_form(library: &LibraryUi) {
     clear_form(library);
-    library.form_title.set_text("＋ 新建自定义词条（描述 20～2000 字，标签最多 8 个）");
+    // The title quotes the server limits (material.summary.min/max.length, material.tags.max.count) so the hint
+    // cannot go stale when an operator changes the database.
+    let limits = library.root.limits.borrow();
+    library.form_title.set_text(&format!(
+        "＋ 新建自定义词条（描述 {}～{} 字，标签最多 {} 个）",
+        limits.material_summary_min_length, limits.material_summary_max_length, limits.material_tags_max_count
+    ));
     library.form_revealer.set_reveal_child(true);
     library.name.grab_focus();
 }
@@ -422,8 +428,20 @@ pub(crate) fn save(library: &LibraryUi) {
         library.feedback.set_text(&format!("✘ 保存失败：{message}"));
         return;
     }
+    // The description length limits come from the server (material.summary.min.length / max.length): the
+    // prompt must not quote a hard-coded range, otherwise a changed setting would be reported with a stale number.
+    let summary_min = library.root.limits.borrow().material_summary_min_length;
+    let summary_max = library.root.limits.borrow().material_summary_max_length;
+    let summary_len = input.summary.trim().chars().count() as u32;
+    if summary_len > summary_max {
+        let message = format!("描述最多 {summary_max} 字（当前 {summary_len} 字）：请删减后再保存。");
+        library.status.set_text(&message);
+        library.feedback.set_text(&format!("✘ 保存失败：{message}"));
+        return;
+    }
     if input.name.trim().is_empty() || input.summary.trim().is_empty() {
-        library.status.set_text("名称和描述不能为空；描述需为 20～2000 字。");
+        let message = format!("名称和描述不能为空；描述需为 {summary_min}～{summary_max} 字。");
+        library.status.set_text(&message);
         library.feedback.set_text("✘ 保存失败：名称和描述不能为空。");
         return;
     }
@@ -537,7 +555,11 @@ pub(crate) fn clear_form(library: &LibraryUi) {
         entry.set_text("");
     }
     library.confirm.set_visible(false);
-    library.form_title.set_text("＋ 新建自定义词条（描述 20～2000 字，标签最多 8 个）");
+    let limits = library.root.limits.borrow();
+    library.form_title.set_text(&format!(
+        "＋ 新建自定义词条（描述 {}～{} 字，标签最多 {} 个）",
+        limits.material_summary_min_length, limits.material_summary_max_length, limits.material_tags_max_count
+    ));
     library.status.set_text("已清空表单，将创建新词条。");
 }
 /// 分类筛选值：下拉第 0 项 = 全部分类（None）；其余与 bootstrap catalog 一一对应。

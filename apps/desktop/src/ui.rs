@@ -45,6 +45,10 @@ pub(crate) struct Limits {
     pub(crate) material_tags_max_count: u32,
     /// 单条偏好的词条选择数上限（来自 preference.selector.max.entries）。
     pub(crate) preference_selector_max_entries: u32,
+    /// 词条描述最小长度（来自 material.summary.min.length）。
+    pub(crate) material_summary_min_length: u32,
+    /// 词条描述最大长度（来自 material.summary.max.length）。
+    pub(crate) material_summary_max_length: u32,
 }
 impl Default for Limits {
     fn default() -> Self {
@@ -64,6 +68,8 @@ impl Default for Limits {
             purpose_name_max_length: 80,
             material_tags_max_count: 8,
             preference_selector_max_entries: 200,
+            material_summary_min_length: 20,
+            material_summary_max_length: 2000,
         }
     }
 }
