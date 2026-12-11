@@ -18,7 +18,8 @@ use muse_core::Material;
 
 use crate::output::DryRunPreview;
 
-/// 预览用的一次页大小：覆盖当前用户可见词条的上限（服务端 materials.page.size.max 默认 200）。
+/// 预览用的一次页大小：覆盖当前用户可见词条的上限（上限由服务端设置 materials.page.size.max 决定；此处为预览兜底值，
+/// 与设置默认值可能不同 ⇒ 预览只用于定位目标，不作为权威上限）。
 const PREVIEW_PAGE_SIZE: u32 = 200;
 
 /// 在可见词条里定位目标 id。服务端无单条 GET 路由（读路径统一走 list），故按页查找。

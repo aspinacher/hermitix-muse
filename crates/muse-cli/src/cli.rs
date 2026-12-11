@@ -134,7 +134,7 @@ pub struct DrawArgs {
     /// 目的的分类与候选池由目的词条组合推导；离线 = 从本地目的快照组装（bootstrap --with-pools 同拉）
     #[arg(long)]
     pub purpose: Option<String>,
-    /// 组合轮数；缺省读 bootstrap 设置 draw.rounds.default，再无则报错
+    /// 组合轮数；缺省读 bootstrap 设置 draw.count.default，再无则报错；允许区间由设置 draw.count.min / draw.count.max 决定，超出会被夹取
     #[arg(short = 'r', long)]
     pub rounds: Option<u32>,
     /// 种子（给定即幂等，可网络层安全重试）
@@ -170,7 +170,7 @@ pub struct DrawArgs {
 /// 抽卡历史列表参数（GET /api/muse/draws?limit&favoriteOnly）。
 #[derive(Debug, Clone, Args)]
 pub struct DrawsArgs {
-    /// 返回条数上限（服务端夹取 1..100）
+    /// 返回条数上限（超出时服务端夹取到设置 history.query.limit.max 允许的区间；默认值以库中设置为准）
     #[arg(long)]
     pub limit: Option<u32>,
     /// 仅看收藏
@@ -249,10 +249,10 @@ pub struct MaterialsListArgs {
     /// 排序：recent（默认，与服务端缺省一致）| name
     #[arg(long)]
     pub sort: Option<String>,
-    /// 页码（从 1 起）
+    /// 页码（从 1 起；超出时服务端夹取到设置 materials.page.size.max 对应的可用区间）
     #[arg(long)]
     pub page: Option<u32>,
-    /// 每页条数；0 = 服务端设置默认（materials.page.size.default）
+    /// 每页条数；0 = 服务端设置默认（materials.page.size.default）；上限由设置 materials.page.size.max 决定，超出会被夹取
     #[arg(long)]
     pub size: Option<u32>,
     /// 输出格式：human（表格，默认）| json（完整信封）

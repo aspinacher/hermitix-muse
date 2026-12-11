@@ -21,7 +21,8 @@ pub const EXIT_BUSINESS: i32 = 4;
 pub const EXIT_INTERNAL: i32 = 5;
 
 /// 历史列表展示层缺省条数（与 format=human 同级的展示层缺省，可被 --limit 覆盖；
-/// 服务端另夹取 1..100）。本常量在本模块定义一次，供 draw_offline / run_admin 引用（单一真源）。
+/// 服务端另按设置 history.query.limit.max 夹取区间，确切区间以库中设置为准）。本常量在本模块定义一次，
+/// 供 draw_offline / run_admin 引用（单一真源）。
 pub const DISPLAY_HISTORY_LIMIT: u32 = 20;
 
 /// 命令级错误：退出码 + stderr 摘要要素 + 下一步建议。

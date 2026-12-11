@@ -29,7 +29,7 @@ use crate::output_offline::{render_draw_offline, render_draw_offline_json};
 use crate::commands::{EXIT_BUSINESS, EXIT_OK, EXIT_USAGE};
 
 /// 历史列表展示层缺省条数（与 format=human 同级的展示层缺省，可被 --limit 覆盖；
-/// 服务端另夹取 1..100）。定义在 commands.rs，此处仅引用。
+/// 服务端另按设置 history.query.limit.max 夹取区间）。定义在 commands.rs，此处仅引用。
 use crate::commands::DISPLAY_HISTORY_LIMIT;
 
 /// 离线抽卡入参（具名字段，避免 9 个位置参数错位）。
