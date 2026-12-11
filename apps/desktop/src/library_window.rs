@@ -413,6 +413,15 @@ pub(crate) fn open_create_form(library: &LibraryUi) {
 
 pub(crate) fn save(library: &LibraryUi) {
     let input = input_from(library);
+    // The tag count limit comes from the server (material.tags.max.count): checking it here means the user is
+    // told before the request instead of after the server rejects the material (反硬编码 + 少一次往返)。
+    let tags_max = library.root.limits.borrow().material_tags_max_count;
+    if input.tags.len() > tags_max as usize {
+        let message = format!("标签最多 {tags_max} 个（当前 {} 个）：请删减后再保存。", input.tags.len());
+        library.status.set_text(&message);
+        library.feedback.set_text(&format!("✘ 保存失败：{message}"));
+        return;
+    }
     if input.name.trim().is_empty() || input.summary.trim().is_empty() {
         library.status.set_text("名称和描述不能为空；描述需为 20～2000 字。");
         library.feedback.set_text("✘ 保存失败：名称和描述不能为空。");

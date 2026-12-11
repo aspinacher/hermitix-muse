@@ -434,6 +434,9 @@ pub(crate) fn apply_bootstrap(ui: &Ui, bootstrap: &Bootstrap) {
         preference_name_max_length: bootstrap.settings.get("preference.name.max.length").copied().unwrap_or(80).clamp(1, 200) as u32,
         project_name_max_length: bootstrap.settings.get("project.name.max.length").copied().unwrap_or(80).clamp(1, 200) as u32,
         purpose_name_max_length: bootstrap.settings.get("purpose.name.max.length").copied().unwrap_or(80).clamp(1, 200) as u32,
+        material_tags_max_count: bootstrap.settings.get("material.tags.max.count").copied().unwrap_or(8).clamp(0, 32) as u32,
+        preference_selector_max_entries: bootstrap.settings.get("preference.selector.max.entries").copied().unwrap_or(200).clamp(1, 2000)
+            as u32,
     };
     // The name inputs live on other pages and were built before the service answered, so their limits are
     // replaced here with the values the server actually sent (反硬编码：改库即时生效，三端口径一致)。

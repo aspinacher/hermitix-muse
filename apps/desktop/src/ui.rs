@@ -41,6 +41,10 @@ pub(crate) struct Limits {
     pub(crate) project_name_max_length: u32,
     /// 抽卡目的名称最大长度（来自 purpose.name.max.length）。
     pub(crate) purpose_name_max_length: u32,
+    /// 单条素材的标签个数上限（来自 material.tags.max.count）。
+    pub(crate) material_tags_max_count: u32,
+    /// 单条偏好的词条选择数上限（来自 preference.selector.max.entries）。
+    pub(crate) preference_selector_max_entries: u32,
 }
 impl Default for Limits {
     fn default() -> Self {
@@ -58,6 +62,8 @@ impl Default for Limits {
             preference_name_max_length: 80,
             project_name_max_length: 80,
             purpose_name_max_length: 80,
+            material_tags_max_count: 8,
+            preference_selector_max_entries: 200,
         }
     }
 }

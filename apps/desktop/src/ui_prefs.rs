@@ -277,6 +277,14 @@ pub(crate) fn save_preference(ui: &Rc<Ui>) {
         ui.pref_status.set_text("选择器不能为空：请勾选词条或填写标签规则。");
         return;
     }
+    // The selected-entry limit comes from the server (preference.selector.max.entries), which counts the
+    // selected material ids (tag rules are counted separately by the server). Checking it here means the user
+    // is told before the request instead of after the server rejects the preference.
+    let selector_max = ui.limits.borrow().preference_selector_max_entries;
+    if entry_ids.len() > selector_max as usize {
+        ui.pref_status.set_text(&format!("勾选词条最多 {selector_max} 个（当前 {} 个）：请减少勾选后再保存。", entry_ids.len()));
+        return;
+    }
     let parse_weight = |text: &str| -> Result<Option<f64>, String> {
         let trimmed = text.trim();
         if trimmed.is_empty() {
