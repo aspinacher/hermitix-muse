@@ -187,6 +187,7 @@ pub(crate) fn build_settings_page(ui: &Rc<Ui>) {
     create_card.append(&create_hint);
     let create_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     ui.new_project_name.set_placeholder_text(Some("新项目名称"));
+    crate::ui_shortcuts::accessible_name(&ui.new_project_name, "新项目名称");
     ui.new_project_name.set_hexpand(true);
     let create_btn = gtk::Button::with_label("＋ 新建工程");
     create_btn.add_css_class("btn-primary");

@@ -533,6 +533,7 @@ pub(crate) fn build_purpose_card() -> PurposeCard {
     let purpose_revealer = gtk::Revealer::new();
     let purpose_name = gtk::Entry::new();
     let purpose_terms = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    crate::ui_shortcuts::accessible_name(&purpose_name, "目的名称");
     let purpose_save_btn = gtk::Button::with_label("保存目的");
     let purpose_status = gtk::Label::new(None);
     let purpose_section = gtk::Box::new(gtk::Orientation::Vertical, 6);

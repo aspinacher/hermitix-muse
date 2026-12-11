@@ -44,6 +44,15 @@ pub(crate) fn spec(id: &str) -> Option<&'static ShortcutSpec> {
     SHORTCUTS.iter().find(|item| item.id == id)
 }
 
+/// 给控件设置**可访问名称**（屏幕阅读器读出的用途名），不涉及快捷键。
+///
+/// 与 `describe` 的区别：`describe` 绑定的是「全局快捷键动作」，名称与按键提示必须同源；
+/// 而输入框、下拉、只读文本区等控件**没有快捷键**，其用途名是另一件事 —— 用本函数单独设置，
+/// 避免把「控件叫什么」和「按什么键」耦合，也避免为一个输入框硬造一个快捷键动作。
+pub(crate) fn accessible_name<W: IsA<gtk::Widget> + IsA<gtk::Accessible>>(widget: &W, name: &str) {
+    widget.update_property(&[gtk::accessible::Property::Label(name)]);
+}
+
 /// 给控件注入无障碍描述（屏幕阅读器可读出用途），并把快捷键补进 tooltip。
 ///
 /// 幂等：重复调用会以最新描述覆盖（tooltip 已含快捷键时不重复追加）。

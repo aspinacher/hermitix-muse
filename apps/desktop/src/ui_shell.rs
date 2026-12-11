@@ -538,6 +538,7 @@ pub(crate) fn build_topbar_tabs(
     server.set_text("http://127.0.0.1:18765");
     server.set_hexpand(true);
     server.set_tooltip_text(Some("独立 hermitix-muse 服务地址"));
+    crate::ui_shortcuts::accessible_name(&server, "服务端地址");
     let token = gtk::PasswordEntry::new();
     token.set_text("muse-dev-token");
     token.set_show_peek_icon(true);
@@ -596,6 +597,7 @@ pub(crate) fn build_log_area(
     let logs = Rc::new(RefCell::new(Vec::new()));
     let log_view = gtk::TextView::new();
     log_view.set_editable(false);
+    crate::ui_shortcuts::accessible_name(&log_view, "日志区");
     log_view.set_cursor_visible(false);
     log_view.set_wrap_mode(gtk::WrapMode::WordChar);
     log_view.add_css_class("log-view");

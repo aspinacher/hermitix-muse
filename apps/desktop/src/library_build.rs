@@ -68,6 +68,7 @@ pub(crate) fn build_page(root: &Ui) -> gtk::Box {
     sort.set_tooltip_text(Some("排序方式；切换布局后保持"));
     let search = gtk::Entry::new();
     search.set_placeholder_text(Some("搜索名称、描述或标签"));
+    crate::ui_shortcuts::accessible_name(&search, "搜索词条");
     search.set_hexpand(true);
     let search_button = gtk::Button::with_label("检索");
     search_button.add_css_class("btn-soft");
@@ -175,6 +176,7 @@ pub(crate) fn build_page(root: &Ui) -> gtk::Box {
     form.append(&form_head);
     let name = gtk::Entry::new();
     name.set_placeholder_text(Some("素材名称（1～120 字）"));
+    crate::ui_shortcuts::accessible_name(&name, "素材名称");
     name.set_max_length(120);
     form.append(&name);
     let summary = gtk::TextView::builder().wrap_mode(gtk::WrapMode::WordChar).build();
@@ -184,6 +186,7 @@ pub(crate) fn build_page(root: &Ui) -> gtk::Box {
     form.append(&summary_frame);
     let tags = gtk::Entry::new();
     tags.set_placeholder_text(Some("标签：用中文或英文逗号分隔"));
+    crate::ui_shortcuts::accessible_name(&tags, "素材标签");
     form.append(&tags);
     let archive_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
     set_margins(&archive_box, 4);

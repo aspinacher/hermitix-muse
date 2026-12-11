@@ -111,6 +111,7 @@ pub(crate) fn build(app: &gtk::Application) {
     pref_form.append(&labeled("归属目的", &pref_purpose));
     let pref_name = gtk::Entry::new();
     pref_name.set_placeholder_text(Some("偏好名称（同一目的与范围内唯一）"));
+    crate::ui_shortcuts::accessible_name(&pref_name, "偏好名称");
     pref_name.set_hexpand(true);
     pref_form.append(&pref_name);
     let pref_scope = gtk::DropDown::from_strings(&["分类内", "全局"]);
@@ -130,9 +131,11 @@ pub(crate) fn build(app: &gtk::Application) {
     pref_form.append(&pref_terms_scroll);
     let pref_tags_include = gtk::Entry::new();
     pref_tags_include.set_placeholder_text(Some("命中标签，逗号分隔"));
+    crate::ui_shortcuts::accessible_name(&pref_tags_include, "命中标签（白名单）");
     pref_tags_include.set_hexpand(true);
     let pref_tags_exclude = gtk::Entry::new();
     pref_tags_exclude.set_placeholder_text(Some("排除标签，逗号分隔"));
+    crate::ui_shortcuts::accessible_name(&pref_tags_exclude, "排除标签");
     pref_tags_exclude.set_hexpand(true);
     let tags_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     tags_row.append(&pref_tags_include);
@@ -140,12 +143,15 @@ pub(crate) fn build(app: &gtk::Application) {
     pref_form.append(&tags_row);
     let pref_boost = gtk::Entry::new();
     pref_boost.set_placeholder_text(Some("命中倍率 boost"));
+    crate::ui_shortcuts::accessible_name(&pref_boost, "命中权重倍率");
     pref_boost.set_width_chars(10);
     let pref_decay = gtk::Entry::new();
     pref_decay.set_placeholder_text(Some("未命中倍率 decay"));
+    crate::ui_shortcuts::accessible_name(&pref_decay, "未命中权重倍率");
     pref_decay.set_width_chars(10);
     let pref_cap = gtk::Entry::new();
     pref_cap.set_placeholder_text(Some("钳制上限 cap"));
+    crate::ui_shortcuts::accessible_name(&pref_cap, "权重钳制上限");
     pref_cap.set_width_chars(10);
     let weight_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     weight_row.append(&pref_boost);
@@ -197,9 +203,11 @@ pub(crate) fn build(app: &gtk::Application) {
     let format = gtk::DropDown::from_strings(&["Markdown", "JSON", "纯文本"]);
     let seed = gtk::Entry::new();
     seed.set_placeholder_text(Some("种子：留空随机，整数可复现"));
+    crate::ui_shortcuts::accessible_name(&seed, "抽卡种子");
     seed.set_hexpand(true);
     let tag_filter = gtk::Entry::new();
     tag_filter.set_placeholder_text(Some("标签筛选：逗号或顿号分隔，多标签取交集"));
+    crate::ui_shortcuts::accessible_name(&tag_filter, "标签筛选");
     tag_filter.set_hexpand(true);
     for row in [labeled("组合轮数", &count), labeled("输出格式", &format), labeled("种子", &seed), labeled("标签筛选", &tag_filter)]
     {

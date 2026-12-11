@@ -84,6 +84,7 @@ fn add_history_row(ui: &Ui, item: DrawResponse) {
     // 备注上限来自服务端 bootstrap 下发的 history.note.max.length（反硬编码：改库即时生效）。
     let note_max = ui.limits.borrow().note_max_length;
     note.set_placeholder_text(Some(&format!("备注（最多 {note_max} 字）")));
+    crate::ui_shortcuts::accessible_name(&note, "本次抽卡备注");
     note.set_max_length(note_max as i32);
     note.set_text(item.note.as_deref().unwrap_or(""));
     row.append(&note);

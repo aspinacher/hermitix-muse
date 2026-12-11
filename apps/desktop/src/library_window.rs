@@ -494,6 +494,7 @@ pub(crate) fn rebuild_archive_rows(library: &LibraryUi) {
 fn archive_entry_row(library: &LibraryUi, title: &str, hint: &str) -> gtk::Entry {
     let entry = gtk::Entry::new();
     entry.set_placeholder_text(Some(hint));
+    crate::ui_shortcuts::accessible_name(&entry, "档案字段内容");
     // 档案单字段上限读服务端下发的 material.archive.field.max.length（V16 起库为单一事实源）：
     // 改库即时生效，桌面端不再写死 500（反硬编码 QLT-03/DAT-04）。
     let max = library.root.limits.borrow().archive_field_max_length;
