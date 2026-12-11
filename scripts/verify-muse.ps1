@@ -118,6 +118,7 @@ Invoke-Step -Name 'configurable-limit-contract' -FilePath 'powershell' -Argument
 Invoke-Step -Name 'user-facing-message-hygiene' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-user-facing-message-hygiene.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'auth-contract-consistency' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-auth-contract-consistency.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'response-header-contract' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-response-header-contract.ps1')) -WorkingDirectory $root
+Invoke-Step -Name 'client-error-copy-hygiene' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-client-error-copy-hygiene.ps1')) -WorkingDirectory $root
     $summary = [ordered]@{ status = 'passed'; stepCount = $steps.Count; steps = $steps } | ConvertTo-Json -Depth 6
     $summaryPath = Join-Path $root 'artifacts\execution-logs\verify-summary.json'
     $summary | Out-File -LiteralPath $summaryPath -Encoding utf8

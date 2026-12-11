@@ -89,12 +89,18 @@ pub(crate) fn api_error(error: MuseClientError) -> CommandError {
         MuseClientError::InvalidUrl(url) => {
             (None, format!("服务地址无效：{url}"), None, "请用 --server 或 profile 的 server 字段给出合法的 http(s) 地址".to_string())
         }
-        MuseClientError::Http(source) => {
-            (None, format!("网络请求失败：{source}"), None, "请确认服务端已启动且地址可达（可先跑 musectl health 验证）".to_string())
-        }
-        MuseClientError::Json(source) => {
-            (None, format!("响应解析失败：{source}"), None, "请确认服务端版本与本客户端契约一致（服务端返回体结构已变化）".to_string())
-        }
+        MuseClientError::Http(_source) => (
+            None,
+            "网络请求失败：无法连接服务端".to_string(),
+            None,
+            "请确认服务端已启动且地址可达（可先跑 musectl health 验证）".to_string(),
+        ),
+        MuseClientError::Json(_source) => (
+            None,
+            "响应解析失败：服务端返回的内容不是预期格式".to_string(),
+            None,
+            "请确认服务端版本与本客户端契约一致（服务端返回体结构已变化）".to_string(),
+        ),
         MuseClientError::Api { code, message, trace_id } => {
             (Some(code), message, trace_id, "请按服务端返回的 code/message 修正请求后重试".to_string())
         }

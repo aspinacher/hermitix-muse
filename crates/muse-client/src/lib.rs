@@ -13,9 +13,12 @@ use std::time::Duration;
 pub enum MuseClientError {
     #[error("服务地址无效：{0}")]
     InvalidUrl(String),
-    #[error("网络请求失败：{0}")]
+    // The underlying library error stays available through `source()` for the logs, but the user-facing
+    // text must not paste it in: a reqwest error embeds the URL and the TCP stack, and a serde error reads
+    // like "expected value at line 1 column 1". Neither tells the user what to do.
+    #[error("网络请求失败：请检查服务地址、网络与令牌后重试")]
     Http(#[from] reqwest::Error),
-    #[error("响应解析失败：{0}")]
+    #[error("响应解析失败：服务返回的内容不是预期格式，请查看服务端日志")]
     Json(#[from] serde_json::Error),
     #[error("服务返回错误（{code}）：{message}")]
     Api {
