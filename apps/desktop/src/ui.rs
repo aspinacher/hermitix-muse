@@ -47,6 +47,10 @@ pub(crate) struct Limits {
     pub(crate) preference_selector_max_entries: u32,
     /// 词条描述最小长度（来自 material.summary.min.length）。
     pub(crate) material_summary_min_length: u32,
+    /// 单个抽卡目的允许关联的最大词条数（来自 purpose.terms.max）。
+    pub(crate) purpose_terms_max: u32,
+    /// 单次词条批量导入的最大条数（来自 material.import.batch.max）。
+    pub(crate) material_import_batch_max: u32,
     /// 词条描述最大长度（来自 material.summary.max.length）。
     pub(crate) material_summary_max_length: u32,
 }
@@ -70,6 +74,8 @@ impl Default for Limits {
             preference_selector_max_entries: 200,
             material_summary_min_length: 20,
             material_summary_max_length: 2000,
+            purpose_terms_max: 200,
+            material_import_batch_max: 1000,
         }
     }
 }

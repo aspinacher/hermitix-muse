@@ -448,6 +448,12 @@ pub(crate) fn apply_bootstrap(ui: &Ui, bootstrap: &Bootstrap) {
         material_summary_min_length: bootstrap.settings.get("material.summary.min.length").copied().unwrap_or(20).clamp(0, 500) as u32,
         material_summary_max_length: bootstrap.settings.get("material.summary.max.length").copied().unwrap_or(2000).clamp(100, 20000)
             as u32,
+        // The server rejects a purpose that links more terms than purpose.terms.max allows (MuseService.validatedTerms);
+        // reading the same key here lets the client say so before the request instead of after the rejection.
+        purpose_terms_max: bootstrap.settings.get("purpose.terms.max").copied().unwrap_or(200).clamp(1, 1000) as u32,
+        // The server rejects an oversized import batch (MuseMaterialAdmin.importMaterials); reading the same key here
+        // lets the client say so before uploading the file.
+        material_import_batch_max: bootstrap.settings.get("material.import.batch.max").copied().unwrap_or(1000).clamp(1, 10000) as u32,
     };
     // The name inputs live on other pages and were built before the service answered, so their limits are
     // replaced here with the values the server actually sent (反硬编码：改库即时生效，三端口径一致)。

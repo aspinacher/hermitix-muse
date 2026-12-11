@@ -470,6 +470,13 @@ pub(crate) fn save_purpose(ui: &Rc<Ui>) {
         ui.purpose_status.set_text("请至少勾选一个词条。");
         return;
     }
+    // The server rejects a purpose that links more terms than purpose.terms.max allows (MuseService.validatedTerms),
+    // so the client checks the same limit before sending the request.
+    let terms_max = ui.limits.borrow().purpose_terms_max;
+    if ids.len() > terms_max as usize {
+        ui.purpose_status.set_text(&format!("单个抽卡目的最多关联 {terms_max} 个词条（当前 {} 个）：请减少勾选后再保存。", ids.len()));
+        return;
+    }
     let client = match client(ui) {
         Ok(value) => value,
         Err(error) => {

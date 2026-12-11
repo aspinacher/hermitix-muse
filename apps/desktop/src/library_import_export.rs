@@ -81,6 +81,15 @@ pub(crate) fn import_from(library: &LibraryUi, path: &std::path::Path) {
         library.feedback.set_text("✘ 导入失败：文件不含任何词条。");
         return;
     }
+    // The server rejects an import batch larger than material.import.batch.max allows (MuseMaterialAdmin.importMaterials),
+    // so the client checks the same limit before sending the file and says how many entries the file holds.
+    let batch_max = library.root.limits.borrow().material_import_batch_max;
+    if payload.items.len() > batch_max as usize {
+        library
+            .feedback
+            .set_text(&format!("✘ 导入失败：单次最多导入 {batch_max} 条（文件含 {} 条）：请拆成多个文件后再导入。", payload.items.len()));
+        return;
+    }
     let client = match client(&library.root) {
         Ok(value) => value,
         Err(error) => {
