@@ -111,8 +111,13 @@ pub(crate) fn build(app: &gtk::Application) {
     crate::ui_shortcuts::accessible_name(&pref_purpose, "偏好归属目的");
     pref_form.append(&labeled("归属目的", &pref_purpose));
     let pref_name = gtk::Entry::new();
-    pref_name.set_placeholder_text(Some("偏好名称（同一目的与范围内唯一）"));
+    // The preference name limit comes from the server (preference.name.max.length). This page is built before the
+    // service is connected, so the conservative default is used here and apply_bootstrap replaces it with the
+    // value the server actually sent once the bootstrap arrives.
+    let pref_name_max = crate::ui::Limits::default().preference_name_max_length;
+    pref_name.set_placeholder_text(Some(&format!("偏好名称（同一目的与范围内唯一，最多 {pref_name_max} 字）")));
     crate::ui_shortcuts::accessible_name(&pref_name, "偏好名称");
+    pref_name.set_max_length(pref_name_max as i32);
     pref_name.set_hexpand(true);
     pref_form.append(&pref_name);
     let pref_scope = gtk::DropDown::from_strings(&["分类内", "全局"]);

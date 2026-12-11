@@ -33,6 +33,14 @@ pub(crate) struct Limits {
     pub(crate) archive_field_max_length: u32,
     /// 词条名称最大长度（来自 material.name.max.length；与服务端同键，改库即时生效）。
     pub(crate) material_name_max_length: u32,
+    /// 单个标签最大长度（来自 material.tag.max.length）。
+    pub(crate) material_tag_max_length: u32,
+    /// 偏好名称最大长度（来自 preference.name.max.length）。
+    pub(crate) preference_name_max_length: u32,
+    /// 工程名称最大长度（来自 project.name.max.length）。
+    pub(crate) project_name_max_length: u32,
+    /// 抽卡目的名称最大长度（来自 purpose.name.max.length）。
+    pub(crate) purpose_name_max_length: u32,
 }
 impl Default for Limits {
     fn default() -> Self {
@@ -46,6 +54,10 @@ impl Default for Limits {
             note_max_length: 500,
             archive_field_max_length: 500,
             material_name_max_length: 120,
+            material_tag_max_length: 24,
+            preference_name_max_length: 80,
+            project_name_max_length: 80,
+            purpose_name_max_length: 80,
         }
     }
 }

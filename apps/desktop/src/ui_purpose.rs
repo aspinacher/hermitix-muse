@@ -532,6 +532,11 @@ pub(crate) fn build_purpose_card() -> PurposeCard {
     let purpose_manage_list = gtk::Box::new(gtk::Orientation::Vertical, 4);
     let purpose_revealer = gtk::Revealer::new();
     let purpose_name = gtk::Entry::new();
+    // The purpose name limit comes from the server (purpose.name.max.length). This card is built before the
+    // service is connected, so the conservative default is used here and apply_bootstrap replaces it with the
+    // value the server actually sent once the bootstrap arrives.
+    let purpose_name_max = crate::ui::Limits::default().purpose_name_max_length;
+    purpose_name.set_max_length(purpose_name_max as i32);
     let purpose_terms = gtk::Box::new(gtk::Orientation::Vertical, 4);
     crate::ui_shortcuts::accessible_name(&purpose_name, "目的名称");
     let purpose_save_btn = gtk::Button::with_label("保存目的");

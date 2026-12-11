@@ -189,8 +189,11 @@ pub(crate) fn build_settings_page(ui: &Rc<Ui>) {
     create_hint.set_halign(gtk::Align::Start);
     create_card.append(&create_hint);
     let create_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    ui.new_project_name.set_placeholder_text(Some("新项目名称"));
+    // The project name limit comes from the server (project.name.max.length).
+    let project_name_max = ui.limits.borrow().project_name_max_length;
+    ui.new_project_name.set_placeholder_text(Some(&format!("新项目名称（最多 {project_name_max} 字）")));
     crate::ui_shortcuts::accessible_name(&ui.new_project_name, "新项目名称");
+    ui.new_project_name.set_max_length(project_name_max as i32);
     ui.new_project_name.set_hexpand(true);
     let create_btn = gtk::Button::with_label("＋ 新建工程");
     create_btn.add_css_class("btn-primary");

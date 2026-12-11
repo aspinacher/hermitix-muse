@@ -192,8 +192,11 @@ pub(crate) fn build_page(root: &Ui) -> gtk::Box {
     summary_frame.set_child(Some(&summary));
     form.append(&summary_frame);
     let tags = gtk::Entry::new();
-    tags.set_placeholder_text(Some("标签：用中文或英文逗号分隔"));
+    // The single-tag length limit comes from the server (material.tag.max.length).
+    let tag_max = root.limits.borrow().material_tag_max_length;
+    tags.set_placeholder_text(Some(&format!("标签：用中文或英文逗号分隔（单个最多 {tag_max} 字）")));
     crate::ui_shortcuts::accessible_name(&tags, "素材标签");
+    tags.set_max_length(tag_max as i32);
     form.append(&tags);
     let archive_box = gtk::Box::new(gtk::Orientation::Vertical, 4);
     set_margins(&archive_box, 4);
