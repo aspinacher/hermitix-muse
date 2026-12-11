@@ -125,6 +125,7 @@ Invoke-Step -Name 'cli-stdout-contract' -FilePath 'powershell' -ArgumentList @('
 Invoke-Step -Name 'local-file-schema-version' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-local-file-schema-version.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'acceptance-report-robustness' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-acceptance-report-robustness.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'reject-grace-from-setting' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-reject-grace-from-setting.ps1')) -WorkingDirectory $root
+Invoke-Step -Name 'settings-key-inventory' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-settings-key-inventory.ps1')) -WorkingDirectory $root
     $summary = [ordered]@{ status = 'passed'; stepCount = $steps.Count; steps = $steps } | ConvertTo-Json -Depth 6
     $summaryPath = Join-Path $root 'artifacts\execution-logs\verify-summary.json'
     $summary | Out-File -LiteralPath $summaryPath -Encoding utf8
