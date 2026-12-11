@@ -570,8 +570,9 @@ components:
       type: object
       required: [code, message, traceId]
       properties:
-        code: { type: integer, example: 0 }
+        code: { type: integer, example: 0, description: 业务码；成功为 0，失败为对应 HTTP 状态码 }
         message: { type: string, example: ok }
+        data: { type: object, nullable: true, description: 业务数据；失败响应无此字段 }
         traceId: { type: string, format: uuid }
     HealthEnvelope:
       allOf:
