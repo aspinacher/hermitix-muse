@@ -113,11 +113,11 @@ foreach ($family in $families) {
         $lines += '> 索引准确性由 `scripts/check-volume-index-accuracy.ps1` 守护。'
         if ($sliceCount -gt 1) { $lines += '> 本族卷数较多，索引分片；**全部片的序号连续**，读完所有片才是完整清单。' }
         $lines += ''
-        $lines += '| 序 | 卷 | 字节 | 起止章节 |'
+        $lines += '| 序 | 卷 | 字节 | 首章节 |'
         $lines += '|---|---|---|---|'
         $index = ($slice - 1) * $maxRowsPerSlice + 1
         foreach ($row in $sliceRows) {
-            $lines += ('| ' + $index + '/' + $rows.Count + ' | `' + $row.Path + '` | ' + $row.Bytes + ' | ' + $row.First + ' … ' + $row.Last + ' |')
+            $lines += ('| ' + $index + '/' + $rows.Count + ' | `' + $row.Path + '` | ' + $row.Bytes + ' | ' + $row.First + ' |')
             $index++
         }
         $lines += ''
