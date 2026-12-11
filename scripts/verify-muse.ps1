@@ -132,6 +132,7 @@ Invoke-Step -Name 'client-uses-server-limits' -FilePath 'powershell' -ArgumentLi
 Invoke-Step -Name 'cli-help-no-hardcoded-ranges' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-cli-help-no-hardcoded-ranges.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'requirement-test-anchors' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-requirement-test-anchors.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'client-limits-ledger-honest' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-client-limits-ledger-honest.ps1')) -WorkingDirectory $root
+Invoke-Step -Name 'settings-consumer-column' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-settings-consumer-column.ps1')) -WorkingDirectory $root
     $summary = [ordered]@{ status = 'passed'; stepCount = $steps.Count; steps = $steps } | ConvertTo-Json -Depth 6
     $summaryPath = Join-Path $root 'artifacts\execution-logs\verify-summary.json'
     $summary | Out-File -LiteralPath $summaryPath -Encoding utf8
