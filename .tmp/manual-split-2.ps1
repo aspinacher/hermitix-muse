@@ -1,0 +1,33 @@
+﻿$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$source = Get-ChildItem (Join-Path $root 'docs') -Recurse -File -Filter '*.md' | Where-Object { $_.Length -gt 15360 -and $_.Name -notlike '*索引*' } | Select-Object -First 1
+if (-not $source) { Write-Output 'no oversized document'; exit 0 }
+$lines = [System.IO.File]::ReadAllLines($source.FullName)
+Write-Output ('source=' + $source.Name + ' bytes=' + $source.Length + ' lines=' + $lines.Length)
+
+# Move the trailing two sections into a new volume. The automatic splitter cannot split a table-dense section
+# without breaking the table, so this last step is a content-level split by hand.
+$cut = -1
+for ($i = 0; $i -lt $lines.Length; $i++) {
+    if ($lines[$i] -match '^###\s+1\.92\s') { $cut = $i; break }
+}
+if ($cut -lt 0) {
+    # Fall back to the last small section boundary if the expected heading is absent.
+    for ($i = $lines.Length - 1; $i -ge 0; $i--) {
+        if ($lines[$i] -match '^###\s') { $cut = $i; break }
+    }
+}
+if ($cut -lt 0) { Write-Output 'no section boundary found'; exit 1 }
+Write-Output ('cut_at_line=' + ($cut + 1) + ' ' + $lines[$cut].Trim())
+
+$head = $lines[0..($cut - 1)]
+$tail = $lines[$cut..($lines.Length - 1)]
+$base = [System.IO.Path]::GetFileNameWithoutExtension($source.Name)
+$newName = $base + '-卷02.md'
+$newPath = Join-Path $source.DirectoryName $newName
+if (Test-Path $newPath) { Write-Output ('target exists: ' + $newName); exit 1 }
+$newHeader = @('# ' + $base + ' · 卷 2/2（人工续切）', '', '> 本卷为自动切分后仍超上限时的**人工续切卷**：该段表格密集，自动切分无法在不破坏表格的前提下按字节切分，故把末尾小节移到本卷。', '')
+[System.IO.File]::WriteAllText($newPath, ((($newHeader + $tail) -join [char]10) + [char]10), (New-Object System.Text.UTF8Encoding($false)))
+[System.IO.File]::WriteAllText($source.FullName, (($head -join [char]10) + [char]10), (New-Object System.Text.UTF8Encoding($false)))
+Write-Output ('new_volume=' + $newName + ' bytes=' + (Get-Item $newPath).Length)
+Write-Output ('kept_volume=' + $source.Name + ' bytes=' + (Get-Item $source.FullName).Length)

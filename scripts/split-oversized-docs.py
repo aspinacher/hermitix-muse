@@ -48,12 +48,28 @@ def read_lines(path: Path) -> tuple[list[str], str]:
 
 
 def boundary_levels(lines: list[str]) -> list[int]:
-    """Indices of candidate cut points: headings first, then list items."""
+    """Indices of candidate cut points, from the finest structure to the coarsest.
+
+    Headings and list items are the natural boundaries; a blank line is the last-resort boundary because it never
+    breaks a table, a list or a paragraph in half. Without the blank-line fallback a document whose oversized part
+    consists only of table rows (tables have no list items and their rows must not be separated) could not be split
+    at all, and the recursive refinement had nothing left to cut.
+    """
     out: list[int] = []
     for index, line in enumerate(lines):
         if line.startswith("## ") or line.startswith("### ") or line.startswith("- "):
             out.append(index)
-    return out
+    for index, line in enumerate(lines):
+        if line.strip() == "":
+            out.append(index)
+    # Keep the cut points unique and in document order.
+    seen: set[int] = set()
+    ordered: list[int] = []
+    for index in sorted(out):
+        if index not in seen:
+            seen.add(index)
+            ordered.append(index)
+    return ordered
 
 
 def segment_bytes(lines: list[str], start: int, end: int) -> int:
@@ -73,9 +89,18 @@ def build_segments(lines: list[str], cuts: list[int]) -> list[tuple[int, int]]:
 
 
 def refine_segments(lines: list[str], segments: list[tuple[int, int]], cuts: list[int], cap: int) -> list[tuple[int, int]]:
-    """Split any segment that exceeds the cap at inner boundaries."""
+    """Split every segment that exceeds the cap, recursively, until each piece fits.
+
+    The previous implementation refined only one level deep: a segment that was still too large after the
+    first pass was either kept (and broke the byte cap) or reported as "cannot be split further". That is why a
+    volume whose headings had already been demoted to level 3 could not be split again even though it contained
+    finer boundaries such as list items. The refinement now recurses, so the boundary levels are effectively
+    consumed one after another (###, then list items, and so on) until every piece fits or no finer boundary is left.
+    """
     refined: list[tuple[int, int]] = []
-    for start, end in segments:
+    pending = list(segments)
+    while pending:
+        start, end = pending.pop(0)
         if segment_bytes(lines, start, end) <= cap:
             refined.append((start, end))
             continue
@@ -87,9 +112,9 @@ def refine_segments(lines: list[str], segments: list[tuple[int, int]], cuts: lis
             )
         previous = start
         for cut in inner:
-            refined.append((previous, cut - 1))
+            pending.insert(0, (previous, cut - 1))
             previous = cut
-        refined.append((previous, end))
+        pending.insert(0, (previous, end))
     return refined
 
 
