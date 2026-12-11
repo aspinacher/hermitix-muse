@@ -61,10 +61,13 @@ pub(crate) fn build_page(root: &Ui) -> gtk::Box {
     filter_card.append(&filter_head);
     let filters = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let category = gtk::DropDown::from_strings(&["（等待连接服务）"]);
+    crate::ui_shortcuts::accessible_name(&category, "分类筛选");
     category.set_tooltip_text(Some("按分类筛选；「全部分类」浏览全部"));
     let status_filter = gtk::DropDown::from_strings(&["全部状态", "启用中", "已停用"]);
+    crate::ui_shortcuts::accessible_name(&status_filter, "状态筛选");
     status_filter.set_tooltip_text(Some("停用词条不参与抽卡，但可在此管理与恢复"));
     let sort = gtk::DropDown::from_strings(&["最新优先", "名称升序"]);
+    crate::ui_shortcuts::accessible_name(&sort, "排序方式");
     sort.set_tooltip_text(Some("排序方式；切换布局后保持"));
     let search = gtk::Entry::new();
     search.set_placeholder_text(Some("搜索名称、描述或标签"));
@@ -73,6 +76,7 @@ pub(crate) fn build_page(root: &Ui) -> gtk::Box {
     let search_button = gtk::Button::with_label("检索");
     search_button.add_css_class("btn-soft");
     let size = gtk::DropDown::from_strings(&["每页 20 条"]);
+    crate::ui_shortcuts::accessible_name(&size, "每页条数");
     size.set_tooltip_text(Some("每页条数；上限来自服务端设置 materials.page.size.max"));
     filters.append(&category);
     filters.append(&status_filter);

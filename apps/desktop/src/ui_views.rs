@@ -84,6 +84,7 @@ pub(crate) fn build_result_views() -> ResultViews {
     layout_label.add_css_class("dim-label");
     layout_label.set_valign(gtk::Align::Center);
     let layout = gtk::DropDown::from_strings(&["单列", "网格", "紧凑列表"]);
+    crate::ui_shortcuts::accessible_name(&layout, "结果布局");
     layout.set_selected(0);
     layout.set_valign(gtk::Align::Center);
     layout.set_tooltip_text(Some("三种布局信息一致，仅排布不同"));

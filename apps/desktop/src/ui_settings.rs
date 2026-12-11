@@ -92,10 +92,13 @@ pub(crate) fn build_settings_page(ui: &Rc<Ui>) {
         _ => 0,
     });
     ui.pref_format.set_tooltip_text(Some("抽卡页「输出格式」的缺省值"));
+    crate::ui_shortcuts::accessible_name(&ui.pref_format, "默认输出格式");
     ui.pref_layout.set_selected(prefs.default_layout.unwrap_or(0).min(2));
     ui.pref_layout.set_tooltip_text(Some("抽卡结果区「卡片布局」的缺省值"));
+    crate::ui_shortcuts::accessible_name(&ui.pref_layout, "默认布局");
     ui.pref_theme.set_selected(if prefs.theme.as_deref() == Some("dark") { 1 } else { 0 });
     ui.pref_theme.set_tooltip_text(Some("界面主题：浅色 / 深色；切换立即生效并记住（本机）"));
+    crate::ui_shortcuts::accessible_name(&ui.pref_theme, "主题");
     let defaults_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     defaults_row.append(&labeled("默认轮数", &ui.pref_rounds));
     defaults_row.append(&labeled("默认格式", &ui.pref_format));

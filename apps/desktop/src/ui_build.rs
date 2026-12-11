@@ -108,6 +108,7 @@ pub(crate) fn build(app: &gtk::Application) {
     pref_form.add_css_class("panel-card");
     let pref_purpose = gtk::DropDown::new(None::<gtk::StringList>, None::<gtk::Expression>);
     pref_purpose.set_hexpand(true);
+    crate::ui_shortcuts::accessible_name(&pref_purpose, "偏好归属目的");
     pref_form.append(&labeled("归属目的", &pref_purpose));
     let pref_name = gtk::Entry::new();
     pref_name.set_placeholder_text(Some("偏好名称（同一目的与范围内唯一）"));
@@ -115,13 +116,16 @@ pub(crate) fn build(app: &gtk::Application) {
     pref_name.set_hexpand(true);
     pref_form.append(&pref_name);
     let pref_scope = gtk::DropDown::from_strings(&["分类内", "全局"]);
+    crate::ui_shortcuts::accessible_name(&pref_scope, "偏好作用范围");
     let pref_category = gtk::DropDown::new(None::<gtk::StringList>, None::<gtk::Expression>);
+    crate::ui_shortcuts::accessible_name(&pref_category, "偏好分类");
     pref_category.set_hexpand(true);
     let scope_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     scope_row.append(&labeled("作用范围", &pref_scope));
     scope_row.append(&pref_category);
     pref_form.append(&scope_row);
     let pref_mode = gtk::DropDown::from_strings(&["白名单", "排除", "权重"]);
+    crate::ui_shortcuts::accessible_name(&pref_mode, "偏好模式");
     pref_form.append(&labeled("模式", &pref_mode));
     let pref_terms = gtk::Box::new(gtk::Orientation::Vertical, 4);
     let pref_terms_scroll = gtk::ScrolledWindow::new();
@@ -201,6 +205,7 @@ pub(crate) fn build(app: &gtk::Application) {
     count.set_value(3.0);
     count.set_tooltip_text(Some("指定抽卡轮数"));
     let format = gtk::DropDown::from_strings(&["Markdown", "JSON", "纯文本"]);
+    crate::ui_shortcuts::accessible_name(&format, "输出格式");
     let seed = gtk::Entry::new();
     seed.set_placeholder_text(Some("种子：留空随机，整数可复现"));
     crate::ui_shortcuts::accessible_name(&seed, "抽卡种子");
