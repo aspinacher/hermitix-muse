@@ -2,11 +2,11 @@
     "project":  "hermitix-muse",
     "version":  "0.4.0-dev",
     "scope":  "local-development-only",
-    "generatedAt":  "2026-12-11T07:57:53Z",
+    "generatedAt":  "2026-12-11T11:40:46Z",
     "generatedBy":  "scripts/build-local-acceptance-report.ps1",
     "gate":  {
                  "status":  "passed",
-                 "steps":  72,
+                 "steps":  73,
                  "failedSteps":  [
 
                                  ],
@@ -18,7 +18,7 @@
                       "source":  "server/target/surefire-reports/*.txt"
                   },
     "rustTests":  {
-                      "workspacePassed":  106,
+                      "workspacePassed":  108,
                       "desktopPassed":  25,
                       "source":  "gate step logs (rust-tests, desktop-test)"
                   },

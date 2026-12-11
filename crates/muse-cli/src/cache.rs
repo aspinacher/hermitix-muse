@@ -88,14 +88,36 @@ fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|value| value.as_secs()).unwrap_or(0)
 }
 
+/// 缓存文件格式版本：写侧固定写当前版本，读侧遇到更高版本明确报错（而不是含糊地当作「缓存缺失」）。
+/// 旧缓存文件没有这个字段，按 v1 宽松读取，避免一次升级就让用户失去离线能力。
+pub const CACHE_SCHEMA_VERSION: u32 = 1;
+
 impl BootstrapCache {
     /// 读缓存；文件缺失/损坏/过期返回 None（调用方回退到服务端拉取）。
+    /// 版本不符时先给出可读提示再回退——不静默地把「新格式缓存」说成「没有缓存」。
     pub fn load() -> Option<BootstrapCache> {
+        match Self::load_with_diagnosis() {
+            Ok(value) => value,
+            Err(message) => {
+                eprintln!("提示：{message}");
+                None
+            }
+        }
+    }
+
+    /// 与 load 相同，但把「版本不符」等结构性问题作为错误返回，便于调用方给出准确提示。
+    pub fn load_with_diagnosis() -> Result<Option<BootstrapCache>, String> {
         let path = cache_path();
-        let text = fs::read_to_string(&path).ok()?;
+        let text = match fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(_) => return Ok(None),
+        };
         #[derive(serde::Deserialize)]
         #[serde(rename_all = "camelCase")]
         struct Wrapper {
+            /// 缓存文件格式版本；缺失 = 旧文件（按 v1 读）。
+            #[serde(default)]
+            schema_version: Option<u32>,
             data: Bootstrap,
             fetched_at: u64,
             #[serde(default)]
@@ -131,20 +153,28 @@ impl BootstrapCache {
             fetched_at: u64,
             tags: Vec<Tag>,
         }
-        let parsed: Wrapper = serde_json::from_str(&text).ok()?;
+        let parsed: Wrapper =
+            serde_json::from_str(&text).map_err(|error| format!("缓存文件无法解析（请重新运行 bootstrap 刷新缓存）：{error}"))?;
+        if let Some(version) = parsed.schema_version {
+            if version != CACHE_SCHEMA_VERSION {
+                return Err(format!(
+                    "缓存格式版本不匹配（文件 v{version}，当前 CLI 支持 v{CACHE_SCHEMA_VERSION}）；请重新运行 bootstrap 刷新缓存",
+                ));
+            }
+        }
         if let Some(hours) = std::env::var("MUSE_CACHE_TTL_HOURS").ok().and_then(|v| v.parse::<u64>().ok()) {
             let ttl = Duration::from_secs(hours.saturating_mul(3600));
             if now_secs().saturating_sub(parsed.fetched_at) > ttl.as_secs() {
-                return None;
+                return Ok(None);
             }
         }
-        Some(BootstrapCache {
+        Ok(Some(BootstrapCache {
             data: parsed.data,
             pools: parsed.pools.map(|raw| PoolsSnapshot { fetched_at: raw.fetched_at, pools: raw.pools }),
             preferences: parsed.preferences.map(|raw| PreferencesSnapshot { fetched_at: raw.fetched_at, rows: raw.rows }),
             purposes: parsed.purposes.map(|raw| PurposesSnapshot { fetched_at: raw.fetched_at, purposes: raw.purposes }),
             tags: parsed.tags.map(|raw| TagsSnapshot { fetched_at: raw.fetched_at, tags: raw.tags }),
-        })
+        }))
     }
 
     pub fn save(data: &Bootstrap) -> Result<(), UsageError> {
@@ -171,7 +201,8 @@ impl BootstrapCache {
     ) -> Result<(), UsageError> {
         let dir = cache_dir();
         fs::create_dir_all(&dir).map_err(|error| UsageError(format!("创建缓存目录失败（{}）：{error}", dir.display())))?;
-        let mut payload = serde_json::json!({ "data": data, "fetchedAt": now_secs() });
+        // The format version is written on every save so a later reader can tell a new-format cache from an old one.
+        let mut payload = serde_json::json!({ "schemaVersion": CACHE_SCHEMA_VERSION, "data": data, "fetchedAt": now_secs() });
         if let Some(pools) = pools {
             payload["pools"] = serde_json::json!({ "fetchedAt": now_secs(), "pools": pools });
         }

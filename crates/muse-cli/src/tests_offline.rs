@@ -15,6 +15,31 @@ use crate::tests::one_shot_server;
 use crate::tests::{env_guard, temp_dir};
 // ---- 离线写队列（outbox）与 sync ----
 
+/// 正例：旧队列文件（没有格式版本字段）仍可读——升级不能丢用户待推送的离线写入。
+#[test]
+fn outbox_without_version_field_is_read_as_current_version() {
+    let dir = temp_dir("outbox-legacy");
+    let path = dir.join("outbox.json");
+    std::fs::write(
+        &path,
+        r#"{"entries":[{"operationId":"op-1","kind":"history-note","payload":{"id":"d1","note":"旧队列"},"state":"pending","attempts":0,"lastError":null}]}"#,
+    )
+    .expect("写旧队列文件");
+    let loaded = crate::outbox::Outbox::load(&path).expect("旧队列应可读");
+    assert_eq!(loaded.entries.len(), 1, "旧队列的条目不应丢失");
+    assert_eq!(loaded.schema_version, crate::outbox::OUTBOX_SCHEMA_VERSION);
+}
+
+/// 反例：队列文件版本高于当前 CLI 时明确报错，不静默当作空队列。
+#[test]
+fn outbox_with_unknown_version_is_rejected_with_a_clear_message() {
+    let dir = temp_dir("outbox-future");
+    let path = dir.join("outbox.json");
+    std::fs::write(&path, r#"{"schemaVersion":99,"entries":[]}"#).expect("写未来版本队列");
+    let error = crate::outbox::Outbox::load(&path).expect_err("版本不符应报错");
+    assert!(error.contains("版本不匹配"), "错误应说明版本不匹配：{error}");
+    assert!(error.contains("99"), "错误应给出文件里的版本号：{error}");
+}
 /// 正例：入队后条目持久化、顺序保持、状态为 pending。
 #[test]
 fn outbox_enqueue_persists_fifo_pending_entries() {

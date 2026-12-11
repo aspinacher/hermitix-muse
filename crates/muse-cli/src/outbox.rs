@@ -46,11 +46,29 @@ pub struct OutboxEntry {
 }
 
 /// 离线写队列（持久化到磁盘，进程重启后仍在）。
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+/// 离线写队列文件格式版本：写侧固定写当前版本，读侧遇到其他版本明确报错。
+/// 旧队列文件没有这个字段，按 v1 宽松读取，避免一次升级就丢用户的离线写入。
+pub const OUTBOX_SCHEMA_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Outbox {
+    /// 队列文件格式版本（缺失 = 旧文件，按 v1 读）。
+    #[serde(default = "default_outbox_schema_version")]
+    pub schema_version: u32,
     /// 队列条目（严格 FIFO：按入队顺序推送）。
     pub entries: Vec<OutboxEntry>,
+}
+
+fn default_outbox_schema_version() -> u32 {
+    OUTBOX_SCHEMA_VERSION
+}
+
+impl Default for Outbox {
+    /// A fresh queue starts at the current format version (the derive would have produced 0).
+    fn default() -> Self {
+        Outbox { schema_version: OUTBOX_SCHEMA_VERSION, entries: Vec::new() }
+    }
 }
 
 /// 队列文件路径：与缓存同目录（``~/.muse/cache``，MUSE_CACHE_DIR 可覆盖 ⇒ 测试隔离方便）。
@@ -81,7 +99,15 @@ impl Outbox {
         if raw.trim().is_empty() {
             return Ok(Outbox::default());
         }
-        serde_json::from_str(&raw).map_err(|error| format!("离线写队列文件损坏（不会静默丢弃你的离线写入）：{error}"))
+        let parsed: Outbox =
+            serde_json::from_str(&raw).map_err(|error| format!("离线写队列文件损坏（不会静默丢弃你的离线写入）：{error}"))?;
+        if parsed.schema_version != OUTBOX_SCHEMA_VERSION {
+            return Err(format!(
+                "离线写队列格式版本不匹配（文件 v{}，当前 CLI 支持 v{OUTBOX_SCHEMA_VERSION}）；请升级 CLI 或检查队列文件后重试",
+                parsed.schema_version,
+            ));
+        }
+        Ok(parsed)
     }
 
     /// 写回磁盘（原子替换，避免中途崩溃导致文件半写）。
