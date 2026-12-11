@@ -785,6 +785,18 @@ components:
         enabled: { type: boolean, default: true, description: 停用后不参与抽卡装载 }
         priority: { type: integer, default: 0, description: 仅用于同范围内的稳定排序（大者优先），不改变语义优先级 }
         note: { type: string, nullable: true, maxLength: 200, description: 上限为设置 preference.note.max.length }
+      # 条件必填（OpenAPI 3.0.3 无 if/then，用 oneOf 表达）：scope=category 时 category 必填，scope=global 时须为空。
+      # 实现见 MusePreferenceAdmin：scope=category 而 category 为空时返回 400。
+      oneOf:
+        - title: global-scope
+          required: [scope]
+          properties:
+            scope: { type: string, enum: [global] }
+        - title: category-scope
+          required: [scope, category]
+          properties:
+            scope: { type: string, enum: [category] }
+            category: { type: string }
     PreferenceSelector:
       type: object
       description: 目标词条集合 = entryIds ∪ tagRule.include，再排除 tagRule.exclude（排除优先）；至少一项非空；entryIds 保存时校验存在性，抽卡时失效词条静默剔除并写 warning
