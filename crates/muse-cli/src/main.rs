@@ -91,5 +91,18 @@ fn error_json(code: Option<i64>, message: &str, trace_id: Option<&str>, suggesti
         "suggestion": suggestion,
         "exitCode": exit_code,
     }))
-    .unwrap_or_else(|_| format!("{{\"message\":\"{message}\",\"exitCode\":{exit_code}}}"))
+    // The fallback must still carry the same field set as the documented contract (code/message/traceId/
+    // suggestion/exitCode); a script that reads a missing field would otherwise see an inconsistent shape.
+    .unwrap_or_else(|_| {
+        format!(
+            "{{\"code\":{},\"message\":{},\"traceId\":{},\"suggestion\":{},\"exitCode\":{}}}",
+            code.map(|value| value.to_string()).unwrap_or_else(|| "null".to_string()),
+            serde_json::to_string(message).unwrap_or_else(|_| "\"\"".to_string()),
+            trace_id.map(|value| serde_json::to_string(value).unwrap_or_else(|_| "null".to_string())).unwrap_or_else(|| "null".to_string()),
+            suggestion
+                .map(|value| serde_json::to_string(value).unwrap_or_else(|_| "null".to_string()))
+                .unwrap_or_else(|| "null".to_string()),
+            exit_code
+        )
+    })
 }
