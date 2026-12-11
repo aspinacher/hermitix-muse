@@ -55,6 +55,30 @@ foreach ($file in (Get-ChildItem $migrationsDir -File -Filter '*.sql' | Sort-Obj
         }
     }
 }
+# Where is each key read? The startup class reads its settings once (a change needs a restart), the other
+# service classes read them per request (a change takes effect on the next request). A key the server does
+# not read itself is only shipped to the clients through bootstrap, and saying so is more honest than guessing.
+$serverSources = @()
+foreach ($source in (Get-ChildItem (Join-Path $root 'server\src\main\java') -Recurse -File -Filter '*.java')) {
+    $serverSources += [pscustomobject]@{
+        name = $source.Name
+        text = [System.IO.File]::ReadAllText($source.FullName)
+    }
+}
+$startupSources = @($serverSources | Where-Object { $_.name -eq 'MuseServerApplication.java' })
+$otherSources = @($serverSources | Where-Object { $_.name -ne 'MuseServerApplication.java' })
+
+function Get-SettingEffectTiming {
+    param([string]$Key)
+    foreach ($source in $startupSources) {
+        if ($source.text.Contains($Key)) { return '启动期（改后需重启进程）' }
+    }
+    foreach ($source in $otherSources) {
+        if ($source.text.Contains($Key)) { return '请求期（改后下次请求即生效）' }
+    }
+    return '仅随 bootstrap 下发客户端（服务端不直接读取）'
+}
+
 $live = @($liveByKey.Values | Sort-Object key)
 $removed = @($removed | Sort-Object pattern)
 
@@ -69,12 +93,12 @@ $lines.Add('> 每个键的**权威校验**在服务端（`catalog.settingInt`）
 $lines.Add('')
 $lines.Add(('**在用键 ' + $live.Count + ' 个**' + $(if ($removed.Count -gt 0) { '；**已下线 ' + (($removed | ForEach-Object { $_.pattern }) -join '、') + '**' } else { '' })))
 $lines.Add('')
-$lines.Add('| 设置键 | 默认值 | 类型 | 最小 | 最大 | 作用 | 来源迁移 |')
-$lines.Add('|---|---|---|---|---|---|---|')
+$lines.Add('| 设置键 | 默认值 | 类型 | 最小 | 最大 | 作用 | 生效时机 | 来源迁移 |')
+$lines.Add('|---|---|---|---|---|---|---|---|')
 foreach ($item in $live) {
     $min = if ($item.min) { $item.min } else { '—' }
     $max = if ($item.max) { $item.max } else { '—' }
-    $lines.Add('| `' + $item.key + '` | ' + $item.value + ' | ' + $item.type + ' | ' + $min + ' | ' + $max + ' | ' + $item.desc + ' | ' + $item.migration + ' |')
+    $lines.Add('| `' + $item.key + '` | ' + $item.value + ' | ' + $item.type + ' | ' + $min + ' | ' + $max + ' | ' + $item.desc + ' | ' + (Get-SettingEffectTiming $item.key) + ' | ' + $item.migration + ' |')
 }
 $lines.Add('')
 if ($removed.Count -gt 0) {

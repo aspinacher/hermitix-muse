@@ -1,5 +1,7 @@
 openapi: 3.0.3
-info:
+    **运行时可调的设置键**（`muse_setting`，38 个在用键，含默认值、范围、**生效时机**与来源迁移）见
+    `docs/方案文档/设置键总表.md` —— 该表由 `scripts/generate-settings-key-inventory.ps1` 从迁移自动生成，
+    门禁第 76/77 步校验它与迁移、源码保持一致。info:
   title: Hermitix Muse Standalone API
   version: 0.4.0
   description: >-
