@@ -279,13 +279,22 @@ impl MuseClient {
         };
         let response = builder.send()?;
         let status = response.status();
+        // The server repeats the trace id in the X-Trace-Id response header, so it survives even when the
+        // body is not a parseable envelope (proxy error page, truncated body). Keep it as a fallback.
+        let header_trace = response.headers().get("x-trace-id").and_then(|value| value.to_str().ok()).map(str::to_owned);
         let bytes = response.bytes()?;
-        self.decode_envelope(status, &bytes)
+        self.decode_envelope(status, &bytes, header_trace)
     }
-    fn decode_envelope<T: DeserializeOwned>(&self, status: StatusCode, bytes: &[u8]) -> Result<EnvelopeData<T>, MuseClientError> {
+    fn decode_envelope<T: DeserializeOwned>(
+        &self,
+        status: StatusCode,
+        bytes: &[u8],
+        header_trace: Option<String>,
+    ) -> Result<EnvelopeData<T>, MuseClientError> {
         match serde_json::from_slice::<Envelope<T>>(bytes) {
             Ok(parsed) => {
-                let trace_id = parsed.trace_id;
+                // The envelope body wins; the response header is only the fallback.
+                let trace_id = parsed.trace_id.or(header_trace);
                 if !status.is_success() || parsed.code != 0 {
                     return Err(MuseClientError::Api { code: parsed.code, message: parsed.message, trace_id });
                 }
@@ -304,7 +313,7 @@ impl MuseClient {
                     Err(MuseClientError::Api {
                         code: status.as_u16() as i64,
                         message: format!("服务返回异常（HTTP {}），响应体无法按协议解析", status.as_u16()),
-                        trace_id: None,
+                        trace_id: header_trace,
                     })
                 }
             }
@@ -540,6 +549,35 @@ mod tests {
         handle.join().unwrap();
     }
 
+    #[test]
+    fn keeps_trace_id_from_response_header_when_body_is_not_an_envelope() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buffer = vec![0_u8; 8192];
+            let _ = stream.read(&mut buffer).unwrap();
+            let body = "<html><body>502 Bad Gateway</body></html>";
+            write!(
+                stream,
+                "HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/html\r\nX-Trace-Id: trace-header-1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            )
+            .unwrap();
+        });
+        let client = MuseClient::new(format!("http://127.0.0.1:{port}"), "token").unwrap();
+        let error = client.categories().unwrap_err();
+        match error {
+            MuseClientError::Api { code, message, trace_id } => {
+                assert_eq!(code, 502);
+                assert!(message.contains("502"));
+                assert_eq!(trace_id.as_deref(), Some("trace-header-1"));
+            }
+            other => panic!("expected Api error, got {other:?}"),
+        }
+        handle.join().unwrap();
+    }
     #[test]
     fn maps_non_json_error_body_to_status_error() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();

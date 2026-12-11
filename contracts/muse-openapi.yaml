@@ -10,7 +10,8 @@ info:
     `Preference.selector` / `Preference.params` 在库里分别存为 `selector_json` / `params_json` 列；
     偏好解析器的内部结构另有 `hitIds`，仅用于组装响应里的 `drawReasons`，**不进入** `appliedPreferences`。
     **契约里没有同名 Java/Rust 类型的三个 schema**：`Envelope` / `HealthEnvelope` 是通用响应信封（被 $ref 引用），
-    `HistoryItemSchema` 是历史条目形状（与 DrawResponse 同构但独立命名）⇒ 它们按契约级结构描述，不逐字段对实现；
+    **响应头约定**：服务端在**每个响应**都带 `X-Trace-Id` 响应头（与信封里的 `traceId` 同值）；
+    响应体不是标准信封时（如网关错误页），客户端仍可从该响应头取得 traceId 用于排障。        `HistoryItemSchema` 是历史条目形状（与 DrawResponse 同构但独立命名）⇒ 它们按契约级结构描述，不逐字段对实现；
     另有 12 个内嵌/组合类型（如 PreferenceSelector / MaterialExportItem / DeleteResponse）按「契约字段 ⊆ Rust core 字段」单边校验。
     其余可直接比对的类型（Material / MaterialInput / MaterialPage / DrawRequest / DrawGroup / DrawResponse / Tag）
     在契约、Rust core 与 Java model 三方字段名一致，由 `scripts/check-contract-field-consistency.ps1`（门禁第 57 步）守护。
@@ -552,16 +553,28 @@ components:
                 properties: { data: { $ref: "#/components/schemas/HistoryItemSchema" } }
     Error:
       description: 请求失败，统一返回 code、message、traceId
+      headers:
+        X-Trace-Id:
+          description: 与信封 traceId 同值的诊断关联键
+          schema: { type: string, format: uuid }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Envelope" }
     MethodNotAllowed:
       description: 路径存在但该方法不被允许，统一返回 code、message、traceId
+      headers:
+        X-Trace-Id:
+          description: 与信封 traceId 同值的诊断关联键
+          schema: { type: string, format: uuid }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Envelope" }
     PayloadTooLarge:
       description: 请求体超过 http.max.request.body 设置的上限（默认 2MB），统一返回 code、message、traceId
+      headers:
+        X-Trace-Id:
+          description: 与信封 traceId 同值的诊断关联键
+          schema: { type: string, format: uuid }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Envelope" }
