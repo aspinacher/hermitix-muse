@@ -299,7 +299,7 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
                 resolve_draw_categories(args, &resolved)?
             };
             let count = resolve_draw_rounds(args, &resolved, &bootstrap)?;
-            // 标签筛选（S7）：三分隔符解析（trim 去空、不预去重）；全空 = 不筛选。
+            // 标签筛选（S7）：三分隔符解析（trim 去空、按服务端同规则忽略大小写去重）；全空 = 不筛选。
             // 互斥校验在下方前置校验段（目的/标签各一句，逐字节镜像服务端 400 文案）。
             let tags = parse_draw_tags(args);
             // 本地前置校验：分类直传/目的/标签通道走 validate_draw（六参校验链）+ 目的/标签互斥句，
@@ -328,8 +328,8 @@ pub fn run(cli: Cli, config: MuseConfig) -> Result<i32, CommandError> {
             let labels = label_map(&bootstrap);
             let request = DrawRequest {
                 categories,
-                // 标签筛选（S7）：解析后的列表原样下发（保留顺序、未去重——服务端自行按
-                // 忽略大小写去重，客户端不预加工，避免改变 draw.tags.max.count 的 size 判定口径）；
+                // 标签筛选（S7）：解析后的列表按服务端同规则去重后下发（忽略大小写、保首拼写与顺序）——
+                // 这样 draw.tags.max.count 的 size 判定与实际生效标签数一致（同标签两种拼写不会占用名额）；
                 // clone 一份留给 render_draw 的复现命令回显（结果受筛选影响，复现必须带回显）。
                 tags: tags.clone(),
                 count,
@@ -484,13 +484,31 @@ fn resolve_draw_purpose(args: &crate::cli::DrawArgs) -> Result<Option<String>, C
     }
 }
 
-/// draw 标签筛选解析（S7）：按 `,` `，` `、` 三分隔符切分（与桌面端 parse_tag_filter 同口径），
-/// trim 去空；**不做大小写去重**（服务端 `resolveTagFilterGroups` 自行按 `toLowerCase` 去重保序，
-/// 且 `draw.tags.max.count` 上限按**原始 size** 判定——客户端预去重会改变该判定口径）；
+/// draw 标签筛选解析（S7）：按 `,` `，` `、` 三分隔符切分（与桌面端 parse_tag_filter 同口径），trim 去空；
+/// **按忽略大小写去重**（与服务端 `resolveTagFilterGroups` 的 `seen.add(name.toLowerCase(Locale.ROOT))` 一致，
+/// 与桌面端同款；保留首次出现的拼写与顺序，因服务端查名区分大小写）；
 /// 全空 = 不筛选（服务端空列表同义）。
+///
+/// 为什么客户端也要去重（2026-12-12 更正旧注释）：服务端上限 `draw.tags.max.count` 按**收到的列表长度**判定，
+/// 若客户端保留同一标签的两种拼写，服务端会静默丢弃其中一个，却仍按两个计入上限 ⇒ ⇒
+/// 用户可能因为「只输入一次的标签」被拒「标签筛选最多 N 个」。客户端先按服务端规则去重 ⇒ 上限计数与实际生效标签一致。
 /// clap 的 value_delimiter=',' 已切 ASCII 逗号，此处再切是为中文逗号/顿号（桌面端同款输入口径）。
 pub(crate) fn parse_draw_tags(args: &crate::cli::DrawArgs) -> Vec<String> {
-    args.tags.iter().flat_map(|raw| raw.split([',', '，', '、'])).map(str::trim).filter(|tag| !tag.is_empty()).map(str::to_string).collect()
+    let mut tags: Vec<String> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    for raw in args.tags.iter().flat_map(|raw| raw.split([',', '，', '、'])) {
+        let tag = raw.trim();
+        if tag.is_empty() {
+            continue;
+        }
+        let key = tag.to_lowercase();
+        if seen.iter().any(|existing| existing == &key) {
+            continue;
+        }
+        seen.push(key);
+        tags.push(tag.to_string());
+    }
+    tags
 }
 
 /// draw 分类解析：flag > profile defaults（环境变量链已在 resolved 内合并）。

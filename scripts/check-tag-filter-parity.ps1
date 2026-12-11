@@ -32,6 +32,13 @@ if (-not (Test-Path -LiteralPath $clientPath -PathType Leaf)) { Write-Host 'FAIL
 
 $server = [System.IO.File]::ReadAllText($serverPath)
 $client = [System.IO.File]::ReadAllText($clientPath)
+# The CLI is a client as well: its draw --tags channel parses tags with the same rule. Its sources are kept
+# separate so the CLI rule is judged on its own: the desktop client also calls to_lowercase, which would otherwise
+# mask a CLI that stopped de-duplicating case-insensitively.
+$cliText = ''
+foreach ($cliFile in (Get-ChildItem (Join-Path $root 'crates\muse-cli\src') -Recurse -File -Filter '*.rs')) {
+    $cliText += "`n" + [System.IO.File]::ReadAllText($cliFile.FullName)
+}
 
 # The server de-duplicates case-insensitively (the seen set stores the lower-cased name).
 if ($server -notmatch 'seen\.add\(name\.toLowerCase\(Locale\.ROOT\)\)') {
@@ -46,7 +53,15 @@ if ($client -notmatch 'deduplicates_case_insensitively_like_the_server') {
     $problems += 'the desktop client has no unit test for the case-insensitive de-duplication rule'
 }
 
-Write-Host 'tag filter parity check: client and server de-duplication rules compared'
+# The CLI is a client too: its --tags channel must use the same case-insensitive de-duplication rule.
+if (-not $cliText.Contains('parse_draw_tags') -or $cliText -notmatch 'tag\.to_lowercase\(\)') {
+    $problems += 'the CLI draw --tags channel no longer de-duplicates case-insensitively (commands.rs::parse_draw_tags)'
+}
+if ($cliText -notmatch 'legacy_tags_deduplicate_case_insensitively_like_the_server') {
+    $problems += 'the CLI has no unit test for the case-insensitive de-duplication rule'
+}
+
+Write-Host 'tag filter parity check: desktop client, CLI and server de-duplication rules compared'
 if ($problems.Count -gt 0) {
     Write-Host ('FAILED: ' + $problems.Count + ' tag filter parity problem(s)')
     foreach ($problem in $problems) { Write-Host ('  - ' + $problem) }

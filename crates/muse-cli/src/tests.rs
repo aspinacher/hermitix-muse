@@ -744,3 +744,25 @@ fn dry_run_update_preview_marks_cleared_archive_fields() {
     let error = crate::run_dryrun::preview_update_material(&client, "m1", &input).expect_err("不可达端口应报错");
     assert!(matches!(error, muse_client::MuseClientError::Http(_)), "应报网络错误：{error:?}");
 }
+
+/// 标签筛选去重口径必须与服务端 resolveTagFilterGroups 一致（忽略大小写），
+/// 否则同一标签的两种拼写会占用服务端的上限名额而被误拒（2026-12-12）。
+#[test]
+fn legacy_tags_deduplicate_case_insensitively_like_the_server() {
+    let _guard = env_guard();
+    let args = crate::cli::DrawArgs {
+        categories: Vec::new(),
+        purpose: None,
+        rounds: None,
+        seed: None,
+        preference: Vec::new(),
+        tags: vec!["Sword".to_string(), "sword".to_string(), "剑".to_string()],
+        exclude: Vec::new(),
+        format: None,
+        out: None,
+        explain: false,
+        no_retry: false,
+    };
+    let names = commands::parse_draw_tags(&args);
+    assert_eq!(names, vec!["Sword".to_string(), "剑".to_string()]);
+}
