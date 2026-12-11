@@ -42,13 +42,17 @@ foreach ($file in (Get-ChildItem (Join-Path $root 'apps\desktop\src') -File -Fil
 }
 $all = $testText -join "`n"
 
+# The gate script itself is read so a check-script anchor can be verified as "actually invoked by the gate".
+$gatePath = Join-Path $root 'scripts\verify-muse.ps1'
+$gateText = if (Test-Path -LiteralPath $gatePath -PathType Leaf) { [System.IO.File]::ReadAllText($gatePath) } else { '' }
+
 $anchorCount = 0
 foreach ($line in [System.IO.File]::ReadAllLines($matrix)) {
     if ($line -notmatch '^\|\s*[A-Z]{3,4}-\d+') { continue }
     $requirement = [regex]::Match($line, '[A-Z]{3,4}-\d+').Value
     # A requirement row must state either a machine-checkable anchor or an explicit "no automation anchor" note
     # (demonstration or analysis requirements are verified by the user's walkthrough, not by a test).
-    $hasAnchor = ($line -match '::')
+    $hasAnchor = ($line -match '::') -or ($line -match 'check-[a-z0-9-]+\.ps1')
     $hasNote = $line.Contains('无自动化锚点')
     if (-not $hasAnchor -and -not $hasNote) {
         $problems += ($requirement + ' states no acceptance test anchor and no explicit 无自动化锚点 note')
@@ -56,6 +60,22 @@ foreach ($line in [System.IO.File]::ReadAllLines($matrix)) {
     }
     if ($hasNote) { continue }
     # Anchors look like Class::method or file::function; take every such token in the row.
+    # A gate check script is also a valid anchor (some requirements are verified by a machine check rather than by a
+    # unit test, for example the accessible-name coverage or the public-repository sensitive-info scan). Such an
+    # anchor must be a script that exists AND is actually invoked by the gate -- a script that is present but never
+    # run would be a false anchor.
+    foreach ($scriptMatch in [regex]::Matches($line, '(?<script>check-[a-z0-9-]+\.ps1)')) {
+        $anchorCount++
+        $scriptName = $scriptMatch.Groups['script'].Value
+        $scriptPath = Join-Path $root ('scripts\' + $scriptName)
+        if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) {
+            $problems += ($requirement + ' declares the gate check ' + $scriptName + ' but that script does not exist')
+            continue
+        }
+        if (-not $gateText.Contains($scriptName)) {
+            $problems += ($requirement + ' declares the gate check ' + $scriptName + ' but the gate never invokes it (a check that is not run proves nothing)')
+        }
+    }
     foreach ($match in [regex]::Matches($line, '(?<cls>[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)?)::(?<fn>[a-zA-Z_][A-Za-z0-9_]*)')) {
         $anchorCount++
         $class = $match.Groups['cls'].Value

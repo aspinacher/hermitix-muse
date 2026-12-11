@@ -27,6 +27,16 @@ pub(crate) fn capture_png(window: &gtk::ApplicationWindow, path: &std::path::Pat
     texture.save_to_png(path).map_err(|e| e.to_string())
 }
 
+/// 响应式布局的纯判定：宽度达到 min_wide 即宽屏左右分栏，否则窄屏纵向堆叠。
+/// 提成纯函数是为了让断点边界可被单元测试覆盖（ADA-01 的验收锚点）。
+pub(crate) fn orientation_for(width: i32, min_wide: i32) -> gtk::Orientation {
+    if width >= min_wide {
+        gtk::Orientation::Horizontal
+    } else {
+        gtk::Orientation::Vertical
+    }
+}
+
 /// 响应式布局：按窗口宽度切换 Paned 主轴——宽屏左右分栏，窄屏（移动端尺寸）纵向堆叠。
 #[derive(Clone)]
 pub(crate) struct Responsive {
@@ -60,12 +70,31 @@ impl Responsive {
     fn apply(&self, width: i32) {
         let mut entries = self.entries.borrow_mut();
         for rule in entries.iter_mut() {
-            let want = if width >= rule.min_wide { gtk::Orientation::Horizontal } else { gtk::Orientation::Vertical };
+            let want = orientation_for(width, rule.min_wide);
             if want != rule.last {
                 rule.last = want;
                 rule.paned.set_orientation(want);
                 rule.paned.set_position(if want == gtk::Orientation::Horizontal { rule.wide_position } else { rule.narrow_position });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::orientation_for;
+
+    /// 正例：宽度达到断点即宽屏左右分栏。
+    #[test]
+    fn responsive_switches_to_wide_at_the_breakpoint() {
+        assert_eq!(orientation_for(880, 880), gtk::Orientation::Horizontal);
+        assert_eq!(orientation_for(1280, 880), gtk::Orientation::Horizontal);
+    }
+
+    /// 反例：窄一像素即窄屏纵向堆叠（断点边界含等号，不含少一像素）。
+    #[test]
+    fn responsive_switches_to_narrow_below_the_breakpoint() {
+        assert_eq!(orientation_for(879, 880), gtk::Orientation::Vertical);
+        assert_eq!(orientation_for(320, 880), gtk::Orientation::Vertical);
     }
 }
