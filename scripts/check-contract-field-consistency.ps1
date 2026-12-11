@@ -46,10 +46,16 @@ function Normalize-Field {
 function Get-ContractSchemaNames {
     $lines = [System.IO.File]::ReadAllLines((Join-Path $root 'contracts\muse-openapi.yaml'))
     $names = @()
+    $inComponents = $false
     $inSchemas = $false
     foreach ($line in $lines) {
-        if ($line -match '^\s*schemas:') { $inSchemas = $true; continue }
-        if ($inSchemas -and $line -match '^\S') { break }
+        # The schema list lives under components -> schemas. A response schema NAME may also appear as a
+        # path-item key (for example the bootstrap response), so the scan must stay inside that block.
+        if ($line -match '^components:') { $inComponents = $true; continue }
+        if ($inComponents -and $line -match '^\S') { break }
+        if (-not $inComponents) { continue }
+        if ($line -match '^\s{2}schemas:') { $inSchemas = $true; continue }
+        if ($inSchemas -and $line -match '^\s{2}[A-Za-z0-9_]+:') { break }
         if ($inSchemas -and $line -match '^\s{4}([A-Za-z0-9_]+):') { $names += $Matches[1] }
     }
     return @($names | Sort-Object -Unique)
@@ -130,13 +136,32 @@ $excluded = @{
 }
 
 $checked = 0
+$skippedProjection = @()
+$skippedOneSide = @()
+$skippedNoType = @()
 foreach ($schema in (Get-ContractSchemaNames)) {
-    if ($excluded.ContainsKey($schema)) { continue }
     $api = @(Get-OpenApiFields $schema)
     $rust = @(Get-RustFields $schema)
     $java = @(Get-JavaFields ('Muse' + $schema))
     if ($java.Count -eq 0) { $java = @(Get-JavaFields $schema) }
-    if ($api.Count -eq 0 -or $rust.Count -eq 0 -or $java.Count -eq 0) { continue }
+    if ($excluded.ContainsKey($schema)) { $skippedProjection += $schema; continue }
+    if ($api.Count -eq 0 -or $rust.Count -eq 0 -or $java.Count -eq 0) {
+        # Report instead of silently skipping: a schema that only exists on one side (an inline/composite
+        # type) still gets a one-sided check against the Rust core, and a schema with no matching type at
+        # all is listed so a stale contract entry cannot hide.
+        if ($api.Count -gt 0 -and $rust.Count -gt 0) {
+            $checked++
+            $apiNorm = @($api | ForEach-Object { Normalize-Field $_ })
+            $rustNorm = @($rust | ForEach-Object { Normalize-Field $_ })
+            foreach ($field in $apiNorm) {
+                if ($rustNorm -notcontains $field) { $problems += ($schema + '.' + $field + ' is in the contract but missing from the Rust core struct') }
+            }
+            $skippedOneSide += $schema
+        } else {
+            $skippedNoType += $schema
+        }
+        continue
+    }
     $checked++
     $apiNorm = @($api | ForEach-Object { Normalize-Field $_ })
     $rustNorm = @($rust | ForEach-Object { Normalize-Field $_ })
@@ -153,7 +178,10 @@ foreach ($schema in (Get-ContractSchemaNames)) {
     }
 }
 
-Write-Host ('contract field consistency check: ' + $checked + ' object(s) discovered and compared across OpenAPI / Rust core / Java model')
+Write-Host ('contract field consistency check: ' + $checked + ' object(s) compared (three-way where all sides exist, one-sided against the Rust core otherwise)')
+Write-Host ('  intentional projections (excluded, documented in the contract header): ' + $skippedProjection.Count + ' -> ' + (($skippedProjection | Sort-Object) -join ', '))
+Write-Host ('  one-sided types (contract + Rust core only, checked one-sided): ' + $skippedOneSide.Count + ' -> ' + (($skippedOneSide | Sort-Object) -join ', '))
+Write-Host ('  contract-only schemas (no matching type on either side): ' + $skippedNoType.Count + ' -> ' + (($skippedNoType | Sort-Object) -join ', '))
 if ($problems.Count -gt 0) {
     Write-Host ('FAILED: ' + $problems.Count + ' field mismatch(es)')
     foreach ($problem in $problems) { Write-Host ('  - ' + $problem) }
