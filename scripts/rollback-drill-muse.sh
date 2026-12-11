@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Hermitix Muse 回退演练（硬规则 #11：root@10.110.120.10 dev01）
+# Hermitix Muse 回退演练（硬规则 #11：在 dev01 上执行；目标主机由环境变量 MUSE_DEV_HOST 提供，默认 RFC 5737 占位符）
 #
 # 用途：发布运行手册此前写明「回滚演练尚未执行，不能声称已验证」。本脚本把这句话变成可重复执行的实证。
 #
@@ -11,7 +11,7 @@
 #   5. 回退恢复：用演练备份还原 data/ → 起容器 → health + 接口验证 → **数据指纹与行数必须与基线一致**
 #   6. 清理：删除演练容器与演练备份 → 保留现场原样（既有备份不动）
 #
-# 用法（本机驱动调起）：ssh root@10.110.120.10 "bash -s" < scripts/rollback-drill-muse.sh
+# 用法（本机驱动调起）：ssh root@${MUSE_DEV_HOST:-192.0.2.10} "bash -s" < scripts/rollback-drill-muse.sh
 # 输出：stdout 一行 JSON 报告（status / 各阶段结果 / 基线与恢复后的指纹与行数）
 # 注意：脚本**只做演练**，不做发布；不修改 jar；演练期间占用 18765 端口（dev01 上该端口应为空闲）。
 set -uo pipefail
