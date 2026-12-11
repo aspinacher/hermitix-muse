@@ -179,9 +179,12 @@ pub(crate) fn build_page(root: &Ui) -> gtk::Box {
     form_head.append(&form_title);
     form.append(&form_head);
     let name = gtk::Entry::new();
-    name.set_placeholder_text(Some("素材名称（1～120 字）"));
+    // The name limit comes from the server (material.name.max.length), so the input limit and the placeholder
+    // follow the database instead of a hard-coded 120 (反硬编码：改库即时生效，三端口径一致)。
+    let name_max = root.limits.borrow().material_name_max_length;
+    name.set_placeholder_text(Some(&format!("素材名称（1～{name_max} 字）")));
     crate::ui_shortcuts::accessible_name(&name, "素材名称");
-    name.set_max_length(120);
+    name.set_max_length(name_max as i32);
     form.append(&name);
     let summary = gtk::TextView::builder().wrap_mode(gtk::WrapMode::WordChar).build();
     summary.set_size_request(-1, 110);

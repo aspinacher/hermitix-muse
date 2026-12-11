@@ -427,6 +427,9 @@ pub(crate) fn apply_bootstrap(ui: &Ui, bootstrap: &Bootstrap) {
         page_size_max: bootstrap.settings.get("materials.page.size.max").copied().unwrap_or(200).clamp(1, 2000) as u32,
         note_max_length: note_max.max(1) as u32,
         archive_field_max_length: archive_max.max(1) as u32,
+        // The material name limit is the server's single source of truth (material.name.max.length): the form
+        // must not keep a hard-coded 120 or the client would reject what the server would accept.
+        material_name_max_length: bootstrap.settings.get("material.name.max.length").copied().unwrap_or(120).clamp(1, 255) as u32,
     };
 }
 pub(crate) fn connect_service(ui: &Rc<Ui>) {
