@@ -77,12 +77,13 @@ public final class MuseHttpServer implements AutoCloseable {
     private NioEventLoopGroup workers;
     private Channel channel;
 
-    public MuseHttpServer(String host, int port, MuseService service, String apiToken, int maxRequestBodyBytes) {
+    public MuseHttpServer(String host, int port, MuseService service, String apiToken, int maxRequestBodyBytes, long rejectCloseGraceMillis) {
         this.host = host;
         this.requestedPort = port;
         this.service = service;
         this.apiToken = apiToken;
         this.maxRequestBodyBytes = maxRequestBodyBytes;
+        this.rejectCloseGraceMillis = Math.max(0L, rejectCloseGraceMillis);
         this.json = new ObjectMapper().registerModule(new JavaTimeModule()).disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
     }
 
@@ -125,8 +126,8 @@ public final class MuseHttpServer implements AutoCloseable {
         void write(ChannelHandlerContext ctx, int status, String message, boolean closeAfterWrite);
     }
 
-    /** 拒绝超限请求后，等待客户端读完 413 响应再关闭连接的宽限时间（毫秒）。 */
-    private static final long REJECT_CLOSE_GRACE_MILLIS = 250;
+    /** 拒绝超限请求后，等待客户端读完 413 响应再关闭连接的宽限时间（毫秒）；来自 muse_setting。 */
+    private final long rejectCloseGraceMillis;
     private static final class OversizeGuard extends ChannelInboundHandlerAdapter {
         private final int maxContentLength;
         private final ErrorWriter writer;
@@ -191,7 +192,7 @@ public final class MuseHttpServer implements AutoCloseable {
             // connection is closed afterwards so no socket is leaked.
             response.headers().set(HttpHeaderNames.CONNECTION, "close");
             ctx.writeAndFlush(response).addListener(future ->
-                    ctx.executor().schedule(() -> ctx.close(), REJECT_CLOSE_GRACE_MILLIS, java.util.concurrent.TimeUnit.MILLISECONDS));
+                    ctx.executor().schedule(() -> ctx.close(), rejectCloseGraceMillis, java.util.concurrent.TimeUnit.MILLISECONDS));
         }
     }
 

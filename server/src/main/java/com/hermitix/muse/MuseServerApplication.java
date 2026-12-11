@@ -20,8 +20,11 @@ public final class MuseServerApplication {
         MuseRuntimeCatalog catalog = new MuseRuntimeCatalog(data);
         // 请求体上限在 pipeline 创建前确定，只能启动时读取一次；修改后需重启进程。
         int maxRequestBodyBytes = catalog.settingInt("http.max.request.body");
+        // The grace period before closing a rejected oversized request comes from muse_setting (V17): it is not a
+        // Java constant, so an operator can tune it without a rebuild.
+        long rejectCloseGraceMillis = catalog.settingInt("http.reject.close.grace.millis");
         MuseService service = new MuseService(data);
-        MuseHttpServer server = new MuseHttpServer(config.host(), config.port(), service, config.apiToken(), maxRequestBodyBytes).start();
+        MuseHttpServer server = new MuseHttpServer(config.host(), config.port(), service, config.apiToken(), maxRequestBodyBytes, rejectCloseGraceMillis).start();
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             server.close();
             service.close();

@@ -28,7 +28,7 @@ class MuseHttpServerTest {
         data.migrate();
         data.registerMappers(MuseMappers.all());
         service = new MuseService(data);
-        server = new MuseHttpServer("127.0.0.1", 0, service, "test-token", 2_000_000);
+        server = new MuseHttpServer("127.0.0.1", 0, service, "test-token", 2_000_000, 250L);
         server.start();
     }
     @AfterEach void stop() { server.close(); service.close(); data.close(); }

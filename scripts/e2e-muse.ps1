@@ -71,13 +71,13 @@ try {
 } catch { $oversizeRejected = $true }
 if (-not $oversizeRejected) { throw 'Oversized body (limit ' + $bodyLimit + ') must be rejected (413)' }
 
-    # Bootstrap settings 期望键数：V15 下线组合 5 键后 36，V16 新增 material.archive.field.max.length 后 37。
+    # Bootstrap settings 期望键数：V15 下线组合 5 键后 36，V16 新增 material.archive.field.max.length 后 37，V17 新增 http.reject.close.grace.millis 后 38。
     # 该数字与迁移脚本里的 muse_setting 插入条数必须一致——由 scripts/check-e2e-settings-count.ps1 交叉校验，
     # 新增迁移加了设置键却忘了改这里时，门禁会当场报出（避免发版链在 E2E 步才断）。
-    $expectedSettingsKeys = 37
+    $expectedSettingsKeys = 38
     $actualSettingsKeys = $bootstrap.data.settings.PSObject.Properties.Name.Count
     if ($actualSettingsKeys -ne $expectedSettingsKeys) {
-        throw "Bootstrap settings expected $expectedSettingsKeys keys (V15 下线组合 5 键后 36 + V16 新增 1 键 = 37), got $actualSettingsKeys"
+        throw "Bootstrap settings expected $expectedSettingsKeys keys (V15 下线组合 5 键后 36 + V16/V17 各新增 1 键 = 38), got $actualSettingsKeys"
     }
     $shortBuiltins = @($bootstrap.data.categories | Where-Object { $_.builtinCount -lt 20 })
     if ($shortBuiltins.Count -gt 0) { throw "Categories with fewer than 20 builtin materials: $($shortBuiltins.id -join ',')" }
