@@ -47,7 +47,18 @@ pub(crate) fn build_page(root: &Ui) -> gtk::Box {
     let filter_title = gtk::Label::new(Some("筛选与检索"));
     filter_title.add_css_class("library-group-title");
     filter_title.set_halign(gtk::Align::Start);
-    filter_card.append(&filter_title);
+    // 标题行右侧放「清除全部筛选」：行业实践（素材库调研条目 7）要求筛选状态可见且可一键清空，
+    // 否则用户只能逐个把分类/状态/排序/关键词/每页改回去（反面模式：筛选状态黑箱）。
+    let filter_head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let filter_head_spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    filter_head_spacer.set_hexpand(true);
+    let clear_filters_button = gtk::Button::with_label("清除全部筛选");
+    clear_filters_button.add_css_class("btn-soft");
+    clear_filters_button.set_tooltip_text(Some("把分类、状态、排序、关键词与每页恢复为初始值，并立即重新检索"));
+    filter_head.append(&filter_title);
+    filter_head.append(&filter_head_spacer);
+    filter_head.append(&clear_filters_button);
+    filter_card.append(&filter_head);
     let filters = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let category = gtk::DropDown::from_strings(&["（等待连接服务）"]);
     category.set_tooltip_text(Some("按分类筛选；「全部分类」浏览全部"));
@@ -287,6 +298,21 @@ pub(crate) fn build_page(root: &Ui) -> gtk::Box {
         move |_| {
             library.page.set(1);
             load(&library);
+        }
+    });
+    // 清除全部筛选：把五个筛选控件恢复初始值（分类首项=全部分类 / 状态首项=全部 / 排序首项=最新优先 /
+    // 关键词清空 / 每页首项），再回到第 1 页并立即重查——避免用户逐个改回去（行业实践反面模式：筛选状态黑箱）。
+    clear_filters_button.connect_clicked({
+        let library = library.clone();
+        move |_| {
+            library.category.set_selected(0);
+            library.status_filter.set_selected(0);
+            library.sort.set_selected(0);
+            library.size.set_selected(0);
+            library.search.set_text("");
+            library.page.set(1);
+            load(&library);
+            library.status.set_text("已清除全部筛选条件。");
         }
     });
     library.search.connect_activate({
