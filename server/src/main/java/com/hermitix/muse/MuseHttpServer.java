@@ -98,7 +98,7 @@ public final class MuseHttpServer implements AutoCloseable {
                         @Override protected void initChannel(SocketChannel ch) {
                             ch.pipeline().addLast(new HttpServerCodec());
                             ch.pipeline().addLast(new OversizeGuard(maxRequestBodyBytes,
-                                    (ctx, status, message) -> writeError(ctx, status, message)));
+                                    (ctx, status, message, closeAfterWrite) -> writeError(ctx, status, message, closeAfterWrite)));
                             ch.pipeline().addLast(new HttpObjectAggregator(maxRequestBodyBytes));
                             ch.pipeline().addLast(new MuseHandler());
                         }
@@ -116,8 +116,17 @@ public final class MuseHttpServer implements AutoCloseable {
     }
 
     /** 声明体长或实际累积体长超限的请求，在进入聚合器前直接得到带信封的 413（Netty 自带的 413 无响应体，客户端无法解析）。 */
-    private interface ErrorWriter { void write(ChannelHandlerContext ctx, int status, String message); }
+    /**
+     * 写错误响应。closeAfterWrite=false 时**不主动关连接**：客户端还在上传请求体时关连接，TCP 会因接收缓冲区
+     * 仍有未读数据而发 RST，客户端在读响应头阶段就收到连接重置，**根本读不到 413 与信封体**
+     * （java.net.http 抛 Http1Response$HeadersReader.onReadError）。
+     */
+    private interface ErrorWriter {
+        void write(ChannelHandlerContext ctx, int status, String message, boolean closeAfterWrite);
+    }
 
+    /** 拒绝超限请求后，等待客户端读完 413 响应再关闭连接的宽限时间（毫秒）。 */
+    private static final long REJECT_CLOSE_GRACE_MILLIS = 250;
     private static final class OversizeGuard extends ChannelInboundHandlerAdapter {
         private final int maxContentLength;
         private final ErrorWriter writer;
@@ -157,11 +166,11 @@ public final class MuseHttpServer implements AutoCloseable {
     private void reject(ChannelHandlerContext ctx, Object msg) {
         rejected = true;
         io.netty.util.ReferenceCountUtil.release(msg);
-        writer.write(ctx, 413, "请求体过大，超出 " + maxContentLength + " 字节限制");
+        writer.write(ctx, 413, "请求体过大，超出 " + maxContentLength + " 字节限制", false);
     }
     }
 
-    private void writeError(ChannelHandlerContext ctx, int status, String message) {
+    private void writeError(ChannelHandlerContext ctx, int status, String message, boolean closeAfterWrite) {
         String traceId = UUID.randomUUID().toString();
         byte[] body;
         try { body = json.writeValueAsBytes(envelope(status, message, null, traceId)); }
@@ -171,7 +180,19 @@ public final class MuseHttpServer implements AutoCloseable {
         response.headers().set(HttpHeaderNames.CONTENT_TYPE, "application/json; charset=UTF-8");
         response.headers().setInt(HttpHeaderNames.CONTENT_LENGTH, body.length);
         response.headers().set("X-Trace-Id", traceId);
-        ctx.writeAndFlush(response).addListener(ChannelFutureListener.CLOSE);
+        if (closeAfterWrite) {
+            ctx.writeAndFlush(response).addListener(ChannelFutureListener.CLOSE);
+        } else {
+            // The client is still uploading the oversized body when we reject it. Closing right away makes the
+            // TCP stack send RST (there is unread data in the receive buffer), and the client then fails while
+            // reading the response headers instead of receiving the 413 envelope.
+            // Closing immediately after the write has the same problem, so wait a short grace period: the
+            // response is already flushed, so a well-behaved client reads it within that window, and the
+            // connection is closed afterwards so no socket is leaked.
+            response.headers().set(HttpHeaderNames.CONNECTION, "close");
+            ctx.writeAndFlush(response).addListener(future ->
+                    ctx.executor().schedule(() -> ctx.close(), REJECT_CLOSE_GRACE_MILLIS, java.util.concurrent.TimeUnit.MILLISECONDS));
+        }
     }
 
     private final class MuseHandler extends SimpleChannelInboundHandler<FullHttpRequest> {

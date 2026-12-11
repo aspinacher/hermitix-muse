@@ -65,10 +65,10 @@ function Get-RustPassedFromLog {
     foreach ($match in [regex]::Matches($text, 'test result: ok\.\s+(\d+) passed')) { $total += [int]$match.Groups[1].Value }
     return $total
 }
-$rustStep = @($summary.steps | Where-Object { $_.name -eq 'rust-tests' })[0]
+$rustStep = @($summary.steps | Where-Object { $_.name -eq 'rust-tests' }) | Select-Object -First 1
 $rustPassed = 0
 if ($rustStep) { $rustPassed = Get-RustPassedFromLog $rustStep.log }
-$desktopStep = @($summary.steps | Where-Object { $_.name -eq 'desktop-test' })[0]
+$desktopStep = @($summary.steps | Where-Object { $_.name -eq 'desktop-test' }) | Select-Object -First 1
 $desktopPassed = 0
 if ($desktopStep) { $desktopPassed = Get-RustPassedFromLog $desktopStep.log }
 
