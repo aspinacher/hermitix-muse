@@ -136,6 +136,7 @@ Invoke-Step -Name 'settings-consumer-column' -FilePath 'powershell' -ArgumentLis
 Invoke-Step -Name 'client-char-counter' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-client-char-counter.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'tag-filter-parity' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-tag-filter-parity.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'preference-selector-limits-parity' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-preference-selector-limits-parity.ps1')) -WorkingDirectory $root
+Invoke-Step -Name 'client-server-parity-table' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-client-server-parity-table.ps1')) -WorkingDirectory $root
     $summary = [ordered]@{ status = 'passed'; stepCount = $steps.Count; steps = $steps } | ConvertTo-Json -Depth 6
     $summaryPath = Join-Path $root 'artifacts\execution-logs\verify-summary.json'
     $summary | Out-File -LiteralPath $summaryPath -Encoding utf8
