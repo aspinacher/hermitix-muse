@@ -277,12 +277,18 @@ pub(crate) fn save_preference(ui: &Rc<Ui>) {
         ui.pref_status.set_text("选择器不能为空：请勾选词条或填写标签规则。");
         return;
     }
-    // The selected-entry limit comes from the server (preference.selector.max.entries), which counts the
-    // selected material ids (tag rules are counted separately by the server). Checking it here means the user
-    // is told before the request instead of after the server rejects the preference.
+    // Both limits come from the server (preference.selector.max.entries): the server checks the selected material
+    // ids against it AND the tag rules (include + exclude) against it separately. Checking both here means the user is
+    // told before the request instead of after the server rejects the preference.
     let selector_max = ui.limits.borrow().preference_selector_max_entries;
     if entry_ids.len() > selector_max as usize {
         ui.pref_status.set_text(&format!("勾选词条最多 {selector_max} 个（当前 {} 个）：请减少勾选后再保存。", entry_ids.len()));
+        return;
+    }
+    let tag_rule_count = include.len() + exclude.len();
+    if tag_rule_count > selector_max as usize {
+        ui.pref_status
+            .set_text(&format!("标签规则最多 {selector_max} 个（当前 {tag_rule_count} 个，含包含与排除）：请减少标签规则后再保存。"));
         return;
     }
     let parse_weight = |text: &str| -> Result<Option<f64>, String> {
@@ -404,5 +410,48 @@ mod tests {
         let rows = purpose_rows(Some("proj-a"), &[]);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].0, "*");
+    }
+}
+
+#[cfg(test)]
+mod selector_limit_tests {
+    /// 服务端口径（MusePreferenceAdmin）：勾选词条数 <= 上限；标签规则数（包含 + 排除）<= 上限。
+    /// 客户端必须与服务端逐项一致，否则用户只在提交后才知道被拒。
+    fn limits_ok(entry_count: usize, tag_rule_count: usize, max: usize) -> bool {
+        entry_count <= max && tag_rule_count <= max
+    }
+
+    /// 正例：两项都在上限内。
+    #[test]
+    fn selector_limits_accept_values_within_the_cap() {
+        assert!(limits_ok(3, 2, 200));
+        assert!(limits_ok(0, 0, 200));
+    }
+
+    /// 反例：词条超量（服务端报「单条偏好最多关联 N 个词条」）。
+    #[test]
+    fn selector_limits_reject_too_many_entries() {
+        assert!(!limits_ok(201, 0, 200));
+    }
+
+    /// 反例：标签规则总数超量（服务端报「标签规则最多 N 个标签」），与词条数分开计算。
+    #[test]
+    fn selector_limits_reject_too_many_tag_rules() {
+        assert!(!limits_ok(0, 201, 200));
+        assert!(limits_ok(10, 191, 200));
+    }
+
+    /// 边界：标签规则与词条数**分别**对上限计数（两项互不影响）。
+    #[test]
+    fn selector_limits_count_entries_and_tag_rules_separately() {
+        assert!(limits_ok(200, 200, 200));
+        assert!(limits_ok(10, 191, 200));
+    }
+
+    /// 边界：恰好等于上限时通过（与服务端 `> max` 的判定一致）。
+    #[test]
+    fn selector_limits_accept_exactly_the_cap() {
+        assert!(limits_ok(200, 200, 200));
+        assert!(!limits_ok(201, 0, 200));
     }
 }
