@@ -47,7 +47,9 @@ final class MuseRefreshAdmin {
     record RefreshOutcome(MuseCategory category, int fetched, int stored, String warning) { }
 
     private static String safeMessage(RuntimeException failure) {
-        String message = failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage();
+        // Do not fall back to the exception class name: it is technical noise for the user. The server logs
+        // the full exception with the traceId, so the response only needs a readable fallback.
+        String message = failure.getMessage() == null ? "未知错误" : failure.getMessage();
         return message.length() > 160 ? message.substring(0, 160) : message;
     }
 
