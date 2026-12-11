@@ -23,6 +23,9 @@ pub(crate) fn build(app: &gtk::Application) {
     let (loaded_prefs, prefs_damage) = crate::prefs::UiPrefs::load_checked();
     install_css(loaded_prefs.theme.as_deref() == Some("dark"));
     let window = gtk::ApplicationWindow::builder().application(app).title("Hermitix Muse").default_width(1280).default_height(860).build();
+    // 最小窗口尺寸：窄于该尺寸时页签行与双栏会挤压内容（用户指令 ②：响应式断点与最小窗口尺寸）。
+    // GTK4 没有独立的 min-size API，用 set_size_request 作为下限（只增不减，不会阻止放大）。
+    window.set_size_request(720, 560);
     let root = gtk::Box::new(gtk::Orientation::Vertical, 8);
     root.set_margin_top(10);
     root.set_margin_bottom(10);

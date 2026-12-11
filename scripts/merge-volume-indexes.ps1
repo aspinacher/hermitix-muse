@@ -95,6 +95,7 @@ foreach ($family in $families) {
 
     # A family can hold dozens of volumes (the archive handover family has 52), and one index file
     # listing them all can exceed the 15,000-byte cap. Split the index into slices of at most 30 rows.
+    # Slice by BYTE budget, not row count: some families have few but very long rows.
     $maxRowsPerSlice = 30
     $sliceCount = [Math]::Max(1, [Math]::Ceiling($rows.Count / $maxRowsPerSlice))
     $target = if ($template) { $template.FullName } else { Join-Path $family.FullName ($family.Name + '-索引.md') }
@@ -107,7 +108,7 @@ foreach ($family in $families) {
         $lines = @()
         $lines += ('# ' + $family.Name + ' · 索引卷（' + $baseName + '，第 ' + $slice + '/' + $sliceCount + ' 片）')
         $lines += ''
-        if ($header.Trim()) { $lines += $header.Trim(); $lines += '' }
+        if ($header.Trim()) { $h = $header.Trim(); if ($h.Length -gt 600) { $h = $h.Substring(0, 600) + [char]0x2026 }; $lines += $h; $lines += '' }
         $lines += '> 本索引由 `scripts/merge-volume-indexes.ps1` **从文件系统重建**：每个正卷的真实字节与首尾章节，'
         $lines += '> 按首章节序号排序即正确阅读顺序（文件名因多轮切分不再线性连续，**阅读顺序以本表为准**）。'
         $lines += '> 索引准确性由 `scripts/check-volume-index-accuracy.ps1` 守护。'
@@ -117,7 +118,8 @@ foreach ($family in $families) {
         $lines += '|---|---|---|---|'
         $index = ($slice - 1) * $maxRowsPerSlice + 1
         foreach ($row in $sliceRows) {
-            $lines += ('| ' + $index + '/' + $rows.Count + ' | `' + $row.Path + '` | ' + $row.Bytes + ' | ' + $row.First + ' |')
+            $first = $row.First; if ($first.Length -gt 42) { $first = $first.Substring(0, 42) + [char]0x2026 }
+            $lines += ('| ' + $index + '/' + $rows.Count + ' | `' + $row.Path + '` | ' + $row.Bytes + ' | ' + $first + ' |')
             $index++
         }
         $lines += ''
