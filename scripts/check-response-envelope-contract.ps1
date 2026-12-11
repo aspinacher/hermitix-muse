@@ -98,7 +98,57 @@ if ($server.Count -eq 0) {
     }
 }
 
-Write-Host ('response envelope contract check: contract properties=[' + ($contract.Properties -join ',') + '] server keys=[' + ($server -join ',') + ']')
+# (d) every SUCCESS response must describe the envelope AND the payload: allOf [Envelope, { data: <schema> }].
+# This is what makes "the payload lives inside the envelope" machine-readable instead of prose: a client
+# generator that follows the response definition then knows it has to unwrap data.
+# ERROR responses are the exception and are checked in the opposite direction: the server builds them with a
+# null payload (MuseHttpServer.failure passes null), so the envelope has no data key at all -- declaring a data
+# property for them would be wrong.
+$errorResponses = @('Error', 'MethodNotAllowed', 'PayloadTooLarge')
+$responseBlock = @()
+$inResponses = $false
+foreach ($line in [System.IO.File]::ReadAllLines((Join-Path $root 'contracts\muse-openapi.yaml'))) {
+    if ($line -match '^  responses:') { $inResponses = $true; continue }
+    if ($inResponses -and $line -match '^  [a-zA-Z]') { break }
+    if ($inResponses) { $responseBlock += $line }
+}
+$responseNames = @()
+for ($i = 0; $i -lt $responseBlock.Count; $i++) {
+    if ($responseBlock[$i] -match '^    ([A-Za-z0-9_]+):') { $responseNames += $Matches[1] }
+}
+$envelopeResponses = 0
+foreach ($name in $responseNames) {
+    $chunk = @()
+    $collecting = $false
+    foreach ($line in $responseBlock) {
+        if ($line -match ('^    ' + [regex]::Escape($name) + ':')) { $collecting = $true; continue }
+        if ($collecting -and $line -match '^    [A-Za-z0-9_]+:') { break }
+        if ($collecting) { $chunk += $line }
+    }
+    $text = $chunk -join "`n"
+    if ($text -notmatch '#/components/schemas/Envelope') {
+        $problems += ('the reusable response ' + $name + ' does not reference the Envelope schema')
+        continue
+    }
+    $isError = $errorResponses -contains $name
+    if ($isError) {
+        if ($text -match 'data:') {
+            $problems += ('the error response ' + $name + ' declares a data property, but the server builds error envelopes with a null payload (no data key)')
+        }
+        continue
+    }
+    if ($text -notmatch 'allOf') {
+        $problems += ('the reusable response ' + $name + ' references the Envelope but does not use allOf to declare the data payload')
+        continue
+    }
+    if ($text -notmatch 'data:') {
+        $problems += ('the reusable response ' + $name + ' declares no data property')
+        continue
+    }
+    $envelopeResponses++
+}
+
+Write-Host ('response envelope contract check: contract properties=[' + ($contract.Properties -join ',') + '] server keys=[' + ($server -join ',') + '] reusable responses checked=' + $responseNames.Count + ' (envelope+data=' + $envelopeResponses + ')')
 if ($problems.Count -gt 0) {
     Write-Host ('FAILED: ' + $problems.Count + ' envelope mismatch(es)')
     foreach ($problem in $problems) { Write-Host ('  - ' + $problem) }
