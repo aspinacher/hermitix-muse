@@ -46,6 +46,27 @@ if ($clientPaths.Count -eq 0) {
     $problems += 'no client endpoint could be discovered (the discovery pattern may have broken)'
 }
 
+# Method layer: every self.get/post/put/delete/patch call pairs a method with a path, and the server must allow that
+# method for that path (a path that exists but rejects the method would fail at runtime with 405).
+$clientMethodCalls = @()
+$callPattern = 'self\.(?<method>get|post|put|delete|patch)\((?:&)?(?:format!\()?"(?<path>/api/muse/[^"]*)\??[^"]*"'
+foreach ($match in [regex]::Matches($clientText, $callPattern)) {
+    $method = $match.Groups['method'].Value.ToUpperInvariant()
+    $path = [regex]::Replace($match.Groups['path'].Value, '\{[a-zA-Z_][a-zA-Z0-9_]*\}', '{}')
+    $clientMethodCalls += [pscustomobject]@{ method = $method; path = $path }
+}
+# A few calls build the URL through a helper (materials_query, history_query); those helpers carry an api/muse path
+# literal, which the path layer above already covers. The method is still recorded so the method layer can check it.
+foreach ($match in [regex]::Matches($clientText, 'self\.(?<method>get|post|put|delete|patch)\(&(?<fn>[a-z_][a-z0-9_]*)\(')) {
+    $helper = $match.Groups['fn'].Value
+    $helperBody = [regex]::Match($clientText, 'fn ' + [regex]::Escape($helper) + '\([^)]*\)[^{]*\{[^}]*?"(?<path>/api/muse/[^"]*)\??[^"]*"', 'Singleline')
+    if ($helperBody.Success) {
+        $method = $match.Groups['method'].Value.ToUpperInvariant()
+        $path = [regex]::Replace($helperBody.Groups['path'].Value, '\{[a-zA-Z_][a-zA-Z0-9_]*\}', '{}')
+        $clientMethodCalls += [pscustomobject]@{ method = $method; path = $path }
+    }
+}
+
 # Server side: exact paths compared with equals(...) and prefix branches used with startsWith(...).
 $serverExact = @()
 foreach ($match in [regex]::Matches($serverText, '"/(?<path>api/muse/[^"]*)"\.equals\(path\)')) {
@@ -56,6 +77,19 @@ foreach ($match in [regex]::Matches($serverText, 'path\.startsWith\("/(?<path>ap
     $serverPrefix += $match.Groups['path'].Value
 }
 $serverExact = @($serverExact | Sort-Object -Unique)
+# Server allowed methods: the exact map (EXACT_API_METHODS) and the prefix branches in allowedMethods(...).
+$serverMethodByPath = @{}
+foreach ($match in [regex]::Matches($serverText, 'Map\.entry\("(?<path>/api/muse/[^"]*)",\s*Set\.of\((?<methods>[^)]*)\)')) {
+    $methods = @()
+    foreach ($m in [regex]::Matches($match.Groups['methods'].Value, '"(?<verb>[A-Z]+)"')) { $methods += $m.Groups['verb'].Value }
+    $serverMethodByPath[$match.Groups['path'].Value] = $methods
+}
+$serverMethodByPrefix = @{}
+foreach ($match in [regex]::Matches($serverText, 'path\.startsWith\("(?<prefix>/api/muse/[^"]*)"\)\)\s*return\s*Set\.of\((?<methods>[^)]*)\)')) {
+    $methods = @()
+    foreach ($m in [regex]::Matches($match.Groups['methods'].Value, '"(?<verb>[A-Z]+)"')) { $methods += $m.Groups['verb'].Value }
+    $serverMethodByPrefix[$match.Groups['prefix'].Value] = $methods
+}
 # The generic guard path.startsWith("/api/muse/") only says "under /api/muse/"; it routes nothing by itself, so it must
 # not count as coverage (otherwise any made-up child path would look routed). A real prefix branch names a resource:
 # /api/muse/materials/, /api/muse/draws/, /api/muse/purposes/, /api/muse/preferences/, /api/muse/tags/, /api/muse/projects/.
@@ -77,12 +111,30 @@ foreach ($path in $clientPaths) {
     }
 }
 
-Write-Host ('client endpoint check: ' + $clientPaths.Count + ' client endpoint shape(s) compared with ' + $serverExact.Count + ' exact and ' + $serverPrefix.Count + ' prefix server route(s)')
+# Method layer comparison: the server's allowedMethods(path) set must contain the verb the client uses.
+$methodChecked = 0
+foreach ($call in $clientMethodCalls) {
+    $methodChecked++
+    $allowed = $null
+    $key = $call.path
+    if ($serverMethodByPath.ContainsKey($key)) { $allowed = $serverMethodByPath[$key] }
+    if ($null -eq $allowed) {
+        foreach ($prefix in ($serverMethodByPrefix.Keys | Sort-Object)) {
+            if ($key.StartsWith($prefix)) { $allowed = $serverMethodByPrefix[$prefix]; break }
+        }
+    }
+    if ($null -eq $allowed) { continue }
+    if ($allowed -notcontains $call.method) {
+        $problems += ('the client calls ' + $call.method + ' ' + $call.path + ' but the server allows only ' + (($allowed | Sort-Object) -join '/') + ' for that path')
+    }
+}
+
+Write-Host ('client endpoint check: ' + $clientPaths.Count + ' client endpoint shape(s) and ' + $methodChecked + ' method call(s) compared with ' + $serverExact.Count + ' exact and ' + $serverPrefix.Count + ' prefix server route(s)')
 if ($problems.Count -gt 0) {
     Write-Host ('FAILED: ' + $problems.Count + ' client endpoint problem(s)')
     foreach ($problem in $problems) { Write-Host ('  - ' + $problem) }
     Write-Host 'Fix: route the endpoint on the server, or stop calling it from the client.'
     exit 1
 }
-Write-Host 'OK: every endpoint the client calls is routed by the server'
+Write-Host 'OK: every endpoint and method the client calls is allowed by the server'
 exit 0
