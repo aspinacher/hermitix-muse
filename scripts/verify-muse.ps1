@@ -107,6 +107,7 @@ Invoke-Step -Name 'architecture-numeric-claims' -FilePath 'powershell' -Argument
 Invoke-Step -Name 'clear-filters-action' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-clear-filters-action.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'client-layout-redlines' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-client-layout-redlines.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'contract-field-consistency' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-contract-field-consistency.ps1')) -WorkingDirectory $root
+Invoke-Step -Name 'copy-template-coverage' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-copy-template-coverage.ps1')) -WorkingDirectory $root
     $summary = [ordered]@{ status = 'passed'; stepCount = $steps.Count; steps = $steps } | ConvertTo-Json -Depth 6
     $summaryPath = Join-Path $root 'artifacts\execution-logs\verify-summary.json'
     $summary | Out-File -LiteralPath $summaryPath -Encoding utf8
