@@ -145,6 +145,7 @@ Invoke-Step -Name 'client-request-fields-match-server' -FilePath 'powershell' -A
 Invoke-Step -Name 'client-response-fields-exist-on-server' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-client-response-fields-exist-on-server.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'openapi-paths-match-server-routes' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-openapi-paths-match-server-routes.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'openapi-methods-match-server' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-openapi-methods-match-server.ps1')) -WorkingDirectory $root
+Invoke-Step -Name 'openapi-methods-match-server-layered' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-openapi-methods-match-server-layered.ps1')) -WorkingDirectory $root
     $summary = [ordered]@{ status = 'passed'; stepCount = $steps.Count; steps = $steps } | ConvertTo-Json -Depth 6
     $summaryPath = Join-Path $root 'artifacts\execution-logs\verify-summary.json'
     $summary | Out-File -LiteralPath $summaryPath -Encoding utf8
