@@ -44,8 +44,17 @@ $all = $testText -join "`n"
 
 $anchorCount = 0
 foreach ($line in [System.IO.File]::ReadAllLines($matrix)) {
-    if ($line -notmatch '^\|\s*FUNC-') { continue }
-    $requirement = [regex]::Match($line, 'FUNC-\d+').Value
+    if ($line -notmatch '^\|\s*[A-Z]{3,4}-\d+') { continue }
+    $requirement = [regex]::Match($line, '[A-Z]{3,4}-\d+').Value
+    # A requirement row must state either a machine-checkable anchor or an explicit "no automation anchor" note
+    # (demonstration or analysis requirements are verified by the user's walkthrough, not by a test).
+    $hasAnchor = ($line -match '::')
+    $hasNote = $line.Contains('无自动化锚点')
+    if (-not $hasAnchor -and -not $hasNote) {
+        $problems += ($requirement + ' states no acceptance test anchor and no explicit 无自动化锚点 note')
+        continue
+    }
+    if ($hasNote) { continue }
     # Anchors look like Class::method or file::function; take every such token in the row.
     foreach ($match in [regex]::Matches($line, '(?<cls>[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)?)::(?<fn>[a-zA-Z_][A-Za-z0-9_]*)')) {
         $anchorCount++
