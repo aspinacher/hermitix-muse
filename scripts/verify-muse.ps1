@@ -134,6 +134,7 @@ Invoke-Step -Name 'requirement-test-anchors' -FilePath 'powershell' -ArgumentLis
 Invoke-Step -Name 'client-limits-ledger-honest' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-client-limits-ledger-honest.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'settings-consumer-column' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-settings-consumer-column.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'client-char-counter' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-client-char-counter.ps1')) -WorkingDirectory $root
+Invoke-Step -Name 'tag-filter-parity' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-tag-filter-parity.ps1')) -WorkingDirectory $root
     $summary = [ordered]@{ status = 'passed'; stepCount = $steps.Count; steps = $steps } | ConvertTo-Json -Depth 6
     $summaryPath = Join-Path $root 'artifacts\execution-logs\verify-summary.json'
     $summary | Out-File -LiteralPath $summaryPath -Encoding utf8

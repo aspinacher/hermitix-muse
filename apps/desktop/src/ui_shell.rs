@@ -1,6 +1,6 @@
-//! 外壳与连接域：UI 基础设施（labeled/scrolled/页签/日志面板/状态栏/分类 helper）+
-//! 服务连接、bootstrap 装载、工程上下文与设置页工程创建。2026-12-07 自 ui.rs 拆出（规则 22）。
-//! ui.rs 经 `use crate::ui_shell::*;` 引用；原位置留指针。
+// 外壳与连接域：UI 基础设施（labeled/scrolled/页签/日志面板/状态栏/分类 helper）+
+// 服务连接、bootstrap 装载、工程上下文与设置页工程创建。2026-12-07 自 ui.rs 拆出（规则 22）。
+// ui.rs 经 `use crate::ui_shell::*;` 引用；原位置留指针。
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -169,10 +169,18 @@ pub(crate) fn selected_categories(ui: &Ui) -> Vec<String> {
 /// 标签筛选输入解析（V11）：逗号/顿号分隔，trim 去空；去重保序（同标签重复输入只生效一次）。
 pub(crate) fn parse_tag_filter(ui: &Ui) -> Vec<String> {
     let mut tags: Vec<String> = Vec::new();
+    // The server de-duplicates tag names case-insensitively (MuseTagAdmin.resolveTagFilterGroups) while still
+    // looking the tag up case-sensitively. The client must use the same de-duplication rule, otherwise two spellings
+    // of one tag reach the server, the server silently drops one, and the "最多 N 个标签" limit counts the duplicate
+    // the client kept. Matching the server rule keeps the two ends consistent.
+    let mut seen: Vec<String> = Vec::new();
     for tag in ui.tag_filter.text().split([',', '，', '、']).map(str::trim).filter(|tag| !tag.is_empty()) {
-        if !tags.iter().any(|existing| existing == tag) {
-            tags.push(tag.to_string());
+        let key = tag.to_lowercase();
+        if seen.iter().any(|existing| existing == &key) {
+            continue;
         }
+        seen.push(key);
+        tags.push(tag.to_string());
     }
     tags
 }
@@ -712,4 +720,53 @@ pub(crate) fn build_log_area(
     }
     grip.add_controller(drag);
     (log_open, log_height, logs, log_view, log_count, log_clear, log_revealer, bar_status, log_toggle, log_panel, conn_retry_btn)
+}
+
+// 2026-12-12：客户端原先按区分大小写去重，服务端按忽略大小写去重 ⇒ 两端口径不一致
+// （同一标签的两种拼写会被客户端保留、服务器丢弃，且上限检查按原始数量算 ⇒ 可能误拒）。
+
+#[cfg(test)]
+mod tests {
+    /// 纯解析（与 UI 解耦）：与 ui_shell::parse_tag_filter 同一口径。
+    fn parse_tags(text: &str) -> Vec<String> {
+        let mut tags: Vec<String> = Vec::new();
+        let mut seen: Vec<String> = Vec::new();
+        for tag in text.split([',', '，', '、']).map(str::trim).filter(|tag| !tag.is_empty()) {
+            let key = tag.to_lowercase();
+            if seen.iter().any(|existing| existing == &key) {
+                continue;
+            }
+            seen.push(key);
+            tags.push(tag.to_string());
+        }
+        tags
+    }
+
+    /// 正例：三种分隔符都识别，前后空白去掉，空项丢弃。
+    #[test]
+    fn parses_all_three_separators_and_trims() {
+        assert_eq!(parse_tags("剑，枪, 刀"), vec!["剑", "枪", "刀"]);
+        assert_eq!(parse_tags("剑、枪"), vec!["剑", "枪"]);
+        assert_eq!(parse_tags("  剑  ,,\t枪\n"), vec!["剑", "枪"]);
+    }
+
+    /// 反例：同一标签的两种大小写只保留一个（与服务端忽略大小写去重一致）。
+    #[test]
+    fn deduplicates_case_insensitively_like_the_server() {
+        assert_eq!(parse_tags("Sword,sword"), vec!["Sword"]);
+        assert_eq!(parse_tags("剑,剑"), vec!["剑"]);
+    }
+
+    /// 正例：保留首次出现的拼写与顺序（服务端查名区分大小写，首拼写决定能否命中）。
+    #[test]
+    fn keeps_first_spelling_and_order() {
+        assert_eq!(parse_tags("刀,剑,刀"), vec!["刀", "剑"]);
+    }
+
+    /// 边界：空输入与纯分隔符都得到空列表（不产生空标签）。
+    #[test]
+    fn empty_input_yields_no_tags() {
+        assert!(parse_tags("").is_empty());
+        assert!(parse_tags(" , ，、 ").is_empty());
+    }
 }
