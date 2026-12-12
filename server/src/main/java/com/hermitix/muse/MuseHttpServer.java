@@ -200,6 +200,15 @@ public final class MuseHttpServer implements AutoCloseable {
         @Override protected void channelRead0(ChannelHandlerContext ctx, FullHttpRequest request) {
             FullHttpRequest retained = request.retain();
             apiExecutor.execute(() -> {
+                // 网页版静态资源（M1，2026-12-12）：/ui 免 Bearer（浏览器首屏），白名单防穿越 —— 见调研文档 §3。
+                // 分流放在 route() 之外：静态响应不是 JSON 信封，也不进契约路由集（第 94~97 步只认 /api/muse 与 /health）。
+                String uiPath = new QueryStringDecoder(retained.uri()).path();
+                if (uiPath.equals("/ui") || uiPath.startsWith("/ui/")) {
+                    FullHttpResponse page = serveWebUi(uiPath);
+                    retained.release();
+                    ctx.executor().execute(() -> ctx.writeAndFlush(page).addListener(ChannelFutureListener.CLOSE));
+                    return;
+                }
                 ApiResponse response;
                 try { response = route(retained); }
                 finally { retained.release(); }
@@ -217,6 +226,32 @@ public final class MuseHttpServer implements AutoCloseable {
         LOG.warn("Muse HTTP 连接异常: {}", cause.toString());
         ctx.close();
     }
+    }
+
+    /** 网页版静态资源（M1，2026-12-12）：classpath /webui/ 白名单单文件，免 Bearer；穿越与非常名字符一律 404。 */
+    private FullHttpResponse serveWebUi(String path) {
+        String file = path.equals("/ui") ? "index.html" : path.substring("/ui/".length());
+        byte[] body = null;
+        if (file.matches("[A-Za-z0-9][A-Za-z0-9._-]*")) {
+            try (java.io.InputStream in = getClass().getResourceAsStream("/webui/" + file)) {
+                if (in != null) body = in.readAllBytes();
+            } catch (Exception error) {
+                LOG.warn("Muse WebUI 读取失败: {}", file, error);
+            }
+        }
+        if (body == null) {
+            return new DefaultFullHttpResponse(HttpVersion.HTTP_1_1, HttpResponseStatus.NOT_FOUND,
+                    Unpooled.wrappedBuffer("页面不存在".getBytes(StandardCharsets.UTF_8)));
+        }
+        String contentType = file.endsWith(".html") ? "text/html; charset=UTF-8"
+                : file.endsWith(".js") ? "text/javascript; charset=UTF-8"
+                : file.endsWith(".css") ? "text/css; charset=UTF-8"
+                : "application/octet-stream";
+        FullHttpResponse response = new DefaultFullHttpResponse(HttpVersion.HTTP_1_1, HttpResponseStatus.OK, Unpooled.wrappedBuffer(body));
+        response.headers().set(HttpHeaderNames.CONTENT_TYPE, contentType);
+        response.headers().setInt(HttpHeaderNames.CONTENT_LENGTH, body.length);
+        response.headers().set(HttpHeaderNames.CACHE_CONTROL, "no-cache");
+        return response;
     }
 
     private ApiResponse route(FullHttpRequest request) {

@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hermitix Muse Web UI</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #F4F6FB; color: #1F2536; }
+  header { background: linear-gradient(115deg, #4C5FD7, #6C5BD6 55%, #8A56C8); color: #fff; padding: 14px 20px; }
+  header h1 { margin: 0; font-size: 18px; }
+  main { max-width: 860px; margin: 24px auto; padding: 0 16px; }
+  .card { background: #fff; border: 1px solid #E2E7F3; border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  .row { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
+  input { flex: 1; padding: 6px 10px; border: 1px solid #C9D2F2; border-radius: 8px; font-size: 14px; }
+  button { padding: 7px 16px; border: none; border-radius: 10px; background: #4C5FD7; color: #fff; font-weight: 600; cursor: pointer; }
+  button.soft { background: #fff; color: #33409E; border: 1px solid #C9D2F2; }
+  #status { font-size: 13px; color: #4E5872; }
+</style>
+</head>
+<body>
+<header><h1>Hermitix Muse · 网页版（M1）</h1></header>
+<main>
+  <div class="card">
+    <div class="row"><strong>服务连接</strong></div>
+    <div class="row"><input id="server" placeholder="http://127.0.0.1:18765"><input id="token" placeholder="API Token"></div>
+    <div class="row"><button id="save">保存连接</button><button id="health" class="soft">检查服务健康</button></div>
+    <div class="row"><span id="status">未连接</span></div>
+  </div>
+  <div class="card">后续视图（概览/词条管理/抽卡/历史…）将按里程碑 M2~M4 逐步在此挂载。</div>
+</main>
+<script>
+  // 登录态：sessionStorage（标签页级，关浏览器失效）——调研文档 §4 决策；数据注入一律 textContent（禁 innerHTML）。
+  var serverInput = document.getElementById('server');
+  var tokenInput = document.getElementById('token');
+  var statusEl = document.getElementById('status');
+  serverInput.value = sessionStorage.getItem('muse.server') || 'http://127.0.0.1:18765';
+  tokenInput.value = sessionStorage.getItem('muse.token') || '';
+  document.getElementById('save').addEventListener('click', function () {
+    sessionStorage.setItem('muse.server', serverInput.value.trim());
+    sessionStorage.setItem('muse.token', tokenInput.value.trim());
+    statusEl.textContent = '连接信息已保存（本标签页内有效）。';
+  });
+  document.getElementById('health').addEventListener('click', function () {
+    var base = (sessionStorage.getItem('muse.server') || '').replace(/\/+$/, '');
+    statusEl.textContent = '正在检查服务健康…';
+    fetch(base + '/health').then(function (r) { return r.json(); }).then(function (envelope) {
+      statusEl.textContent = '服务健康：' + (envelope.data && envelope.data.status ? envelope.data.status : '未知') + '（traceId ' + (envelope.traceId || '-') + '）';
+    }).catch(function (error) { statusEl.textContent = '检查失败：' + error; });
+  });
+</script>
+</body>
+</html>

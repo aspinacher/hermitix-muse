@@ -151,6 +151,7 @@ Invoke-Step -Name 'client-query-params-match-server' -FilePath 'powershell' -Arg
 Invoke-Step -Name 'client-capabilities-wired-to-ui' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-client-capabilities-wired-to-ui.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'client-request-headers-match-server' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-client-request-headers-match-server.ps1')) -WorkingDirectory $root
 Invoke-Step -Name 'display-text-numbers-not-frozen' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-display-text-numbers-not-frozen.ps1')) -WorkingDirectory $root
+Invoke-Step -Name 'webui-static-serving' -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'check-webui-static-serving.ps1')) -WorkingDirectory $root
     $summary = [ordered]@{ status = 'passed'; stepCount = $steps.Count; steps = $steps } | ConvertTo-Json -Depth 6
     $summaryPath = Join-Path $root 'artifacts\execution-logs\verify-summary.json'
     $summary | Out-File -LiteralPath $summaryPath -Encoding utf8

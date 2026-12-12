@@ -337,6 +337,22 @@ class MuseHttpServerTest {
         }
     }
 
+    @Test void servesWebUiIndexWithoutToken() throws Exception {
+        // 网页版 M1：/ui 免 Bearer（浏览器首屏），返回 text/html 且内容来自 classpath webui/index.html。
+        HttpResponse<String> page = send("GET", "/ui", null, false);
+        assertEquals(200, page.statusCode());
+        assertTrue(page.headers().firstValue("content-type").orElse("").startsWith("text/html"),
+                "静态页 Content-Type 应为 text/html：" + page.headers());
+        assertTrue(page.body().contains("Hermitix Muse"), "index.html 应包含标题，实际：" + page.body().substring(0, Math.min(200, page.body().length())));
+    }
+
+    @Test void rejectsWebUiTraversalAndUnknownFiles() throws Exception {
+        // 反例：路径穿越（%2e%2e 解码后为 ..，被白名单拒）· 不存在文件 · 白名单外字符，一律 404 且不泄露信封。
+        assertEquals(404, send("GET", "/ui/%2e%2e/%2e%2e/secret", null, false).statusCode(), "穿越必须 404");
+        assertEquals(404, send("GET", "/ui/nope.js", null, false).statusCode(), "不存在文件必须 404");
+        assertEquals(404, send("GET", "/ui/a%20b.html", null, false).statusCode(), "白名单外字符必须 404");
+    }
+
     private JsonNode envelope(HttpResponse<String> response) throws Exception {
         assertEquals(200, response.statusCode(), response.body());
         JsonNode root = json.readTree(response.body());

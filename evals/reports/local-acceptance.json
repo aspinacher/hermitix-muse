@@ -2,18 +2,18 @@
     "project":  "hermitix-muse",
     "version":  "0.4.0-dev",
     "scope":  "local-development-only",
-    "generatedAt":  "2026-12-12T00:59:29Z",
+    "generatedAt":  "2026-12-12T01:15:50Z",
     "generatedBy":  "scripts/build-local-acceptance-report.ps1",
     "gate":  {
                  "status":  "passed",
-                 "steps":  101,
+                 "steps":  102,
                  "failedSteps":  [
 
                                  ],
                  "source":  "artifacts/execution-logs/verify-summary.json"
              },
     "javaTests":  {
-                      "run":  158,
+                      "run":  160,
                       "failures":  0,
                       "source":  "server/target/surefire-reports/*.txt"
                   },
