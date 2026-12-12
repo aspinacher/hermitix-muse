@@ -95,12 +95,12 @@ foreach ($endpoint in $unwired) {
     $problems += ('the client offers ' + $endpoint + ' (' + $methods + ') but neither the desktop app nor the CLI calls it, and it is not registered in the client capability wiring ledger')
 }
 
-Write-Host ('client capability wiring check: ' + $capabilities.Count + ' capability endpoint(s) checked; ' + $unwired.Count + ' unwired, registered in the ledger: ' + (@($unwired | Where-Object { $ledger.Contains($_) }).Count))
+Write-Host ('client capability wiring check: ' + $capabilities.Count + ' capability endpoint(s) checked; ' + $unwired.Count + ' unwired, registered in the ledger: ' + (@($unwired | Where-Object { $ledger.Contains($_) }).Count) + ' (debt or user ruling)')
 if ($problems.Count -gt 0) {
     Write-Host ('FAILED: ' + $problems.Count + ' unregistered capability wiring gap(s)')
     foreach ($problem in $problems) { Write-Host ('  - ' + $problem) }
     Write-Host 'Fix: call the capability from the desktop app or the CLI, or register it in docs/方案文档/客户端能力接线台账.md.'
     exit 1
 }
-Write-Host 'OK: every client capability is called, or is registered as a known debt'
+Write-Host 'OK: every client capability is called, or is registered in the wiring ledger (debt or user ruling)'
 exit 0
