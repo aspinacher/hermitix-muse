@@ -93,7 +93,29 @@ if ($defaultWidth -le 0 -or $configWidth -le 0) {
     }
 }
 
-Write-Host ('client layout red lines check: single-instance + minimum size + button heights + content share inspected')
+# (3c) toolbar vertical share: topbar + page tabs must stay within 1/5 of the minimum viewport height.
+#   Everything is extracted from the source: root margin-top, root Box spacing, and the vertical paddings of
+#   .topbar and .page-tabs in the CSS. The content-row height is NOT in the CSS (GTK4 sizes rows from the
+#   theme), so it uses THEME_ROW_MIN = 36px -- the libadwaita button minimum height -- as an explicitly
+#   declared assumption. Runtime confirmation of the real pixel heights is scheduled with the W-11 narrow
+#   window screenshot session (screen unlock required); this static budget is the conservative data plane.
+$themeRowMin = 36
+$marginMatch = [regex]::Match($build, 'root\.set_margin_top\((\d+)\)')
+$spacingMatch = [regex]::Match($build, 'gtk::Box::new\(gtk::Orientation::Vertical,\s*(\d+)\)')
+$topbarPad = [int]([regex]::Match($css, '\.topbar\s*\{[^}]*padding:\s*(\d+)px').Groups[1].Value)
+$tabsPad = [int]([regex]::Match($css, '\.page-tabs\s*\{[^}]*padding:\s*(\d+)px').Groups[1].Value)
+if (-not $marginMatch.Success -or -not $spacingMatch.Success -or $topbarPad -le 0 -or $tabsPad -le 0) {
+    $problems += 'could not extract the toolbar chrome values (root margin, spacing, .topbar/.page-tabs paddings)'
+} elseif ($minHeight -gt 0) {
+    $chrome = [int]$marginMatch.Groups[1].Value + (2 * $topbarPad) + (2 * $tabsPad) + [int]$spacingMatch.Groups[1].Value
+    $toolbar = $chrome + (2 * $themeRowMin)
+    $budget = [Math]::Floor($minHeight / 5)
+    if ($toolbar -gt $budget) {
+        $problems += ('the toolbar (topbar + page tabs) occupies about ' + $toolbar + 'px of the ' + $minHeight + 'px minimum viewport, above the 1/5 budget of ' + $budget + 'px')
+    }
+}
+
+Write-Host ('client layout red lines check: single-instance + minimum size + button heights + content share + toolbar share inspected')
 if ($problems.Count -gt 0) {
     Write-Host ('FAILED: ' + $problems.Count + ' violation(s)')
     foreach ($problem in $problems) { Write-Host ('  - ' + $problem) }
