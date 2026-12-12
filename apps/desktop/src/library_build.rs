@@ -75,7 +75,9 @@ pub(crate) fn build_page(root: &Ui) -> gtk::Box {
     search.set_hexpand(true);
     let search_button = gtk::Button::with_label("检索");
     search_button.add_css_class("btn-soft");
-    let size = gtk::DropDown::from_strings(&["每页 20 条"]);
+    // 首建占位不写数字：进入词条管理页时 refresh_size_options 会用 materials.page.size.* 重建选项
+    // （library_window.rs:66），静态串里的「20」会在设置变更后成为说谎文案。
+    let size = gtk::DropDown::from_strings(&["每页（载入中）"]);
     crate::ui_shortcuts::accessible_name(&size, "每页条数");
     size.set_tooltip_text(Some("每页条数；上限来自服务端设置 materials.page.size.max"));
     filters.append(&category);
@@ -172,7 +174,9 @@ pub(crate) fn build_page(root: &Ui) -> gtk::Box {
     form_head.add_css_class("step-head");
     let form_badge = gtk::Label::new(Some("✎"));
     form_badge.add_css_class("step-badge--manage");
-    let form_title = gtk::Label::new(Some("＋ 新建自定义词条（描述 20～2000 字，标签最多 8 个）"));
+    // 折叠态占位标题不写任何数字：打开时由 clear_form / open_new 用服务端设置重写（见 library_window），
+    // 静态串写死数字会在设置变更后成为说谎的界面文案。
+    let form_title = gtk::Label::new(Some("＋ 新建自定义词条"));
     form_title.set_halign(gtk::Align::Start);
     form_title.add_css_class("heading");
     form_head.append(&form_badge);

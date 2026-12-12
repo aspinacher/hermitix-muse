@@ -9,6 +9,11 @@ use muse_core::{MaterialExport, MaterialImportPayload, MaterialImportResult};
 
 use crate::library_window::{load, selected_category_filter, LibraryUi};
 
+/// 批量导入失败明细在界面日志里的展示条数上限：明细可很长，只展示前 N 条，
+/// 其余引导用户看服务端响应。**引用它的文案必须插值本常量**——只改数字不改
+/// 文案会让界面说谎（与 LOG_RING_MAX 同属「展示层容量用命名常量」，非业务配置）。
+const IMPORT_ERROR_DISPLAY_LIMIT: usize = 10;
+
 /// 导入文件选择：FileDialog 异步打开（GTK4 4.10 起 FileChooserNative 弃用，风险册 R3）；
 /// 确认后读文件解析（兼容导出文件与导入请求体两种形态）再请求服务端。
 /// 取消 = 回调收到 Err(Cancelled)：静默返回（反例：取消无副作用、不触发任何导入动作）。
@@ -116,18 +121,22 @@ pub(crate) fn import_from(library: &LibraryUi, path: &std::path::Path) {
                         data.total, data.imported, data.skipped, data.failed
                     ),
                 );
-                for error in data.errors.iter().take(10) {
+                for error in data.errors.iter().take(IMPORT_ERROR_DISPLAY_LIMIT) {
                     append_log(
                         &library.root,
                         LogLevel::Warn,
                         &format!("导入失败明细 #{}「{}」：{}", error.index, error.name, error.reason),
                     );
                 }
-                if data.errors.len() > 10 {
+                if data.errors.len() > IMPORT_ERROR_DISPLAY_LIMIT {
                     append_log(
                         &library.root,
                         LogLevel::Warn,
-                        &format!("其余 {} 条失败明细见服务端响应（日志仅展示前 10 条）", data.errors.len() - 10),
+                        &format!(
+                            "其余 {} 条失败明细见服务端响应（日志仅展示前 {} 条）",
+                            data.errors.len() - IMPORT_ERROR_DISPLAY_LIMIT,
+                            IMPORT_ERROR_DISPLAY_LIMIT
+                        ),
                     );
                 }
                 load(&library);
