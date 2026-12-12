@@ -2,18 +2,18 @@
     "project":  "hermitix-muse",
     "version":  "0.4.0-dev",
     "scope":  "local-development-only",
-    "generatedAt":  "2026-12-12T01:15:50Z",
+    "generatedAt":  "2026-12-12T03:01:10Z",
     "generatedBy":  "scripts/build-local-acceptance-report.ps1",
     "gate":  {
                  "status":  "passed",
-                 "steps":  102,
+                 "steps":  103,
                  "failedSteps":  [
 
                                  ],
                  "source":  "artifacts/execution-logs/verify-summary.json"
              },
     "javaTests":  {
-                      "run":  160,
+                      "run":  163,
                       "failures":  0,
                       "source":  "server/target/surefire-reports/*.txt"
                   },
@@ -23,8 +23,8 @@
                       "source":  "gate step logs (rust-tests, desktop-test)"
                   },
     "contract":  {
-                     "openApiPaths":  18,
-                     "openApiOperations":  31,
+                     "openApiPaths":  19,
+                     "openApiOperations":  32,
                      "source":  "contracts/muse-openapi.yaml"
                  },
     "e2e":  {

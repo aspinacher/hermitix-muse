@@ -53,7 +53,7 @@ if ($contractResources.Count -eq 0) {
 # Server side: exact routes plus the prefix branches that serve the per-id routes.
 $server = [System.IO.File]::ReadAllText($serverPath)
 $serverResources = @()
-foreach ($match in [regex]::Matches($server, '"/(?<path>/?api/muse/[^"]*)"\.equals\(path\)')) {
+foreach ($match in [regex]::Matches($server, '"/(?<path>/?api/[^"]*)"\.equals\(path\)')) {
     $serverResources += '/' + $match.Groups['path'].Value.TrimStart('/')
 }
 foreach ($match in [regex]::Matches($server, 'path\.startsWith\("/(?<path>/?api/muse/[^"]*)"\)')) {

@@ -86,6 +86,8 @@ cargo run
 | `MUSE_JDBC_URL` | H2 文件库 | 可改为 `jdbc:mysql://host:3306/muse?...` |
 | `MUSE_DB_USER` | H2 为 `sa`，其他为 `muse` | 数据库用户 |
 | `MUSE_DB_PASSWORD` | 空 | 数据库密码，通过环境注入 |
+| `MUSE_WEB_USERNAME` | 未设置（网页登录关闭） | 网页版登录用户名；**必须与密码同时设置**，值只放启动环境（测试值不写入任何源码/页面） |
+| `MUSE_WEB_PASSWORD` | 未设置（网页登录关闭） | 网页版登录密码；与用户名同时设置后，网页端用「用户名+密码」换会话令牌 |
 | `MUSE_USE_SYSTEM_PROXY` | `true` | 是否让 Wikimedia 客户端使用 Windows/macOS 系统代理；设为 `false` 可强制直连 |
 | `MUSE_WIKIMEDIA_USER_AGENT` | `HermitixMuse/0.2 (...)` | Wikipedia 联网补全请求的 User-Agent；共享部署建议改成可联系到运营方的标识 |
 

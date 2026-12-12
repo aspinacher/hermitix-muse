@@ -28,6 +28,43 @@ paths:
       summary: 独立服务健康检查
       responses:
         "200": { description: 服务正常, content: { application/json: { schema: { $ref: "#/components/schemas/HealthEnvelope" } } } }
+  /api/web/login:
+    post:
+      security: []
+      summary: 网页版登录：用户名+密码换取 API Bearer 令牌
+      description: >-
+        网页端（/ui）专用。凭据来自服务端环境变量 MUSE_WEB_USERNAME / MUSE_WEB_PASSWORD（两者都未设置时登录关闭，返回 503）。
+        成功返回的 token 即 API Bearer 令牌，网页端存入 sessionStorage（标签页级，关闭即失效）。比较为常量时间；
+        401 文案不区分用户名/密码错误。凭据本身不写入源码或页面（门禁第 103 步守护）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string, description: 网页登录用户名（来自服务端环境配置） }
+                password: { type: string, format: password, description: 网页登录密码（来自服务端环境配置） }
+      responses:
+        "200":
+          description: 登录成功，返回会话令牌
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Envelope"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          token: { type: string, description: API Bearer 令牌（后续请求 Authorization: Bearer <token>） }
+                          username: { type: string, description: 登录用户名回显 }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "503": { $ref: "#/components/responses/Error" }
   /api/muse/bootstrap:
     get:
       summary: 获取分类目录与业务上限配置

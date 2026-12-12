@@ -3,50 +3,270 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hermitix Muse Web UI</title>
+<title>Hermitix Muse · 网页版</title>
 <style>
-  body { font-family: system-ui, sans-serif; margin: 0; background: #F4F6FB; color: #1F2536; }
-  header { background: linear-gradient(115deg, #4C5FD7, #6C5BD6 55%, #8A56C8); color: #fff; padding: 14px 20px; }
-  header h1 { margin: 0; font-size: 18px; }
-  main { max-width: 860px; margin: 24px auto; padding: 0 16px; }
-  .card { background: #fff; border: 1px solid #E2E7F3; border-radius: 12px; padding: 16px; margin-bottom: 16px; }
-  .row { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
-  input { flex: 1; padding: 6px 10px; border: 1px solid #C9D2F2; border-radius: 8px; font-size: 14px; }
-  button { padding: 7px 16px; border: none; border-radius: 10px; background: #4C5FD7; color: #fff; font-weight: 600; cursor: pointer; }
-  button.soft { background: #fff; color: #33409E; border: 1px solid #C9D2F2; }
-  #status { font-size: 13px; color: #4E5872; }
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #F4F6FB; color: #1F2536; font-size: 14px; }
+  .topbar { background: linear-gradient(115deg, #4C5FD7, #6C5BD6 55%, #8A56C8); color: #fff; padding: 14px 20px; }
+  .topbar h1 { margin: 0 0 4px; font-size: 20px; line-height: 1.3; }
+  .topbar p { margin: 0; font-size: 13px; opacity: .92; }
+  main { max-width: 1080px; margin: 24px auto; padding: 0 16px 32px; }
+  .card { background: #fff; border: 1px solid #E2E7F3; border-radius: 12px; padding: 16px; margin-bottom: 16px; box-shadow: 0 2px 10px rgba(44, 55, 100, .04); }
+  .card h2 { margin: 0 0 4px; font-size: 16px; line-height: 1.4; }
+  .hint { margin: 0 0 12px; color: #4E5872; font-size: 13px; line-height: 1.6; }
+  .connection-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  label { display: block; font-size: 13px; font-weight: 600; color: #33409E; }
+  input { width: 100%; margin-top: 6px; padding: 7px 10px; border: 1px solid #C9D2F2; border-radius: 8px; font: inherit; color: inherit; background: #fff; }
+  input:focus, button:focus-visible { outline: 3px solid rgba(76, 95, 215, .25); outline-offset: 2px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  button { min-height: 32px; padding: 6px 14px; border: 1px solid transparent; border-radius: 10px; background: #4C5FD7; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+  button.soft { background: #fff; color: #33409E; border-color: #C9D2F2; }
+  button:disabled { opacity: .55; cursor: wait; }
+  #status { margin-top: 10px; min-height: 20px; font-size: 13px; line-height: 1.5; color: #4E5872; }
+  #status.error { color: #A13737; }
+  .session-line { margin-top: 6px; font-size: 13px; color: #0B6464; font-weight: 600; }
+  .section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+  .section-head h2 { margin: 0; }
+  .health-line { padding: 8px 10px; border-radius: 8px; background: #F6F8FD; color: #33409E; font-size: 13px; }
+  .category-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; margin-top: 12px; }
+  .category-item { border: 1px solid #E2E7F3; border-radius: 10px; padding: 10px; background: #FAFBFE; }
+  .category-title { display: flex; gap: 6px; align-items: center; font-weight: 700; }
+  .category-meta { margin-top: 6px; color: #4E5872; font-size: 12px; line-height: 1.5; }
+  .kind { display: inline-block; margin-top: 6px; padding: 1px 7px; border-radius: 999px; background: #E6F4F1; color: #0B6464; font-size: 11px; font-weight: 700; }
+  .settings-wrap { max-height: 320px; overflow: auto; border: 1px solid #E2E7F3; border-radius: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 7px 10px; border-bottom: 1px solid #EEF1F7; text-align: left; vertical-align: top; }
+  th { position: sticky; top: 0; background: #F0F3FD; color: #33409E; z-index: 1; }
+  td:last-child { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .empty { color: #4E5872; padding: 12px 0; }
+  @media (max-width: 700px) {
+    main { margin-top: 16px; padding: 0 12px 24px; }
+    .connection-grid { grid-template-columns: 1fr; }
+    .section-head { align-items: flex-start; flex-direction: column; }
+    .actions button { flex: 1 1 auto; }
+  }
 </style>
 </head>
 <body>
-<header><h1>Hermitix Muse · 网页版（M1）</h1></header>
+<header class="topbar">
+  <h1>Hermitix Muse · 网页版</h1>
+  <p>M2：用户名密码登录与只读概览。登录凭据由服务端环境变量配置，页面不内置任何账号。</p>
+</header>
 <main>
-  <div class="card">
-    <div class="row"><strong>服务连接</strong></div>
-    <div class="row"><input id="server" placeholder="http://127.0.0.1:18765"><input id="token" placeholder="API Token"></div>
-    <div class="row"><button id="save">保存连接</button><button id="health" class="soft">检查服务健康</button></div>
-    <div class="row"><span id="status">未连接</span></div>
-  </div>
-  <div class="card">后续视图（概览/词条管理/抽卡/历史…）将按里程碑 M2~M4 逐步在此挂载。</div>
+  <section class="card" aria-labelledby="connection-title">
+    <h2 id="connection-title">登录</h2>
+    <p class="hint">服务端需设置环境变量 MUSE_WEB_USERNAME 与 MUSE_WEB_PASSWORD（测试值请配置在启动环境，不写入页面或源码）。登录成功后本标签页持有会话令牌，关闭标签页即失效。</p>
+    <div class="connection-grid">
+      <label for="server">服务端地址<input id="server" type="url" placeholder="http://127.0.0.1:18765" autocomplete="url"></label>
+      <label for="username">用户名<input id="username" type="text" autocomplete="username"></label>
+    </div>
+    <div class="connection-grid" style="margin-top:12px">
+      <label for="password">密码<input id="password" type="password" autocomplete="current-password"></label>
+    </div>
+    <div class="actions">
+      <button id="login" type="button">登录并加载概览</button>
+      <button id="health" class="soft" type="button">检查服务健康</button>
+      <button id="logout" class="soft" type="button">退出登录</button>
+      <button id="clear" class="soft" type="button">清除本页连接信息</button>
+    </div>
+    <div id="status" role="status" aria-live="polite">未登录</div>
+    <div id="session" class="session-line"></div>
+  </section>
+
+  <section class="card" aria-labelledby="overview-title">
+    <div class="section-head">
+      <h2 id="overview-title">服务概览</h2>
+      <button id="reload" class="soft" type="button">刷新概览</button>
+    </div>
+    <div id="health-summary" class="health-line">尚未检查服务健康</div>
+    <div id="overview-summary" class="hint" style="margin-top:10px">登录后加载分类与业务配置</div>
+    <div id="categories" class="category-grid" aria-label="素材分类"></div>
+    <h3 style="font-size:14px;margin:18px 0 8px">服务端业务设置（只读）</h3>
+    <div class="settings-wrap">
+      <table>
+        <thead><tr><th scope="col">设置键</th><th scope="col">当前值</th></tr></thead>
+        <tbody id="settings"><tr><td colspan="2" class="empty">尚未加载</td></tr></tbody>
+      </table>
+    </div>
+  </section>
 </main>
 <script>
-  // 登录态：sessionStorage（标签页级，关浏览器失效）——调研文档 §4 决策；数据注入一律 textContent（禁 innerHTML）。
+  // M2：登录（用户名+密码 → /api/web/login 换会话令牌）+ 只读概览。
+  // 会话令牌存 sessionStorage（标签页级，关浏览器失效）；所有服务端文本经 textContent 注入，禁止拼进 HTML。
   var serverInput = document.getElementById('server');
-  var tokenInput = document.getElementById('token');
+  var userInput = document.getElementById('username');
+  var passInput = document.getElementById('password');
   var statusEl = document.getElementById('status');
+  var sessionEl = document.getElementById('session');
+  var loginButton = document.getElementById('login');
+  var reloadButton = document.getElementById('reload');
+  var categoriesEl = document.getElementById('categories');
+  var settingsEl = document.getElementById('settings');
+  var summaryEl = document.getElementById('overview-summary');
+  var healthSummaryEl = document.getElementById('health-summary');
+
   serverInput.value = sessionStorage.getItem('muse.server') || 'http://127.0.0.1:18765';
-  tokenInput.value = sessionStorage.getItem('muse.token') || '';
-  document.getElementById('save').addEventListener('click', function () {
-    sessionStorage.setItem('muse.server', serverInput.value.trim());
-    sessionStorage.setItem('muse.token', tokenInput.value.trim());
-    statusEl.textContent = '连接信息已保存（本标签页内有效）。';
+
+  function setStatus(message, isError) {
+    statusEl.textContent = message;
+    statusEl.className = isError ? 'error' : '';
+  }
+  function setUserLine() {
+    var user = sessionStorage.getItem('muse.user') || '';
+    sessionEl.textContent = user ? '当前登录：' + user + '（本标签页内有效）' : '';
+  }
+  function baseUrl() {
+    return serverInput.value.trim().replace(/\/+$/, '');
+  }
+  function makeElement(tag, text, className) {
+    var element = document.createElement(tag);
+    element.textContent = text;
+    if (className) element.className = className;
+    return element;
+  }
+  function clearChildren(element) {
+    while (element.firstChild) element.removeChild(element.firstChild);
+  }
+  function clearSettingsTable(message) {
+    clearChildren(settingsEl);
+    var row = makeElement('tr', '');
+    var cell = makeElement('td', message, 'empty');
+    cell.colSpan = 2;
+    row.appendChild(cell);
+    settingsEl.appendChild(row);
+  }
+  function parseEnvelope(response) {
+    return response.text().then(function (text) {
+      var envelope;
+      try { envelope = JSON.parse(text); } catch (error) { throw new Error('服务端返回的不是 JSON（HTTP ' + response.status + '）'); }
+      if (!response.ok || envelope.code !== 0) {
+        throw new Error(envelope.message || ('请求失败（HTTP ' + response.status + '）'));
+      }
+      return envelope;
+    });
+  }
+  function api(path) {
+    var token = sessionStorage.getItem('muse.token') || '';
+    return fetch(baseUrl() + path, {
+      headers: { 'Authorization': 'Bearer ' + token, 'Accept': 'application/json' }
+    }).then(parseEnvelope);
+  }
+  function checkHealth() {
+    healthSummaryEl.textContent = '正在检查服务健康…';
+    return fetch(baseUrl() + '/health', { headers: { 'Accept': 'application/json' } }).then(function (response) {
+      return parseEnvelope(response).then(function (envelope) {
+        var state = envelope.data && envelope.data.status ? envelope.data.status : '未知';
+        healthSummaryEl.textContent = '服务健康：' + state + ' · traceId ' + (envelope.traceId || '-');
+        return state;
+      });
+    }).catch(function (error) {
+      healthSummaryEl.textContent = '健康检查失败：' + error.message;
+      throw error;
+    });
+  }
+  function renderCategories(categories) {
+    clearChildren(categoriesEl);
+    if (!categories.length) {
+      categoriesEl.appendChild(makeElement('div', '服务端尚未配置素材分类', 'empty'));
+      return;
+    }
+    categories.forEach(function (category) {
+      var card = makeElement('article', '', 'category-item');
+      var title = makeElement('div', (category.icon || '') + ' ' + (category.label || category.id), 'category-title');
+      var meta = makeElement('div', '内置 ' + category.builtinCount + ' · 缓存 ' + category.cachedCount, 'category-meta');
+      var kind = makeElement('span', category.contentKind === 'real' ? '真实类' : '虚构类', 'kind');
+      card.appendChild(title);
+      card.appendChild(meta);
+      card.appendChild(kind);
+      categoriesEl.appendChild(card);
+    });
+  }
+  function renderSettings(settings) {
+    clearChildren(settingsEl);
+    var keys = Object.keys(settings || {}).sort();
+    if (!keys.length) { clearSettingsTable('服务端未下发业务设置'); return; }
+    keys.forEach(function (key) {
+      var row = makeElement('tr', '');
+      row.appendChild(makeElement('td', key));
+      row.appendChild(makeElement('td', String(settings[key])));
+      settingsEl.appendChild(row);
+    });
+  }
+  function loadOverview() {
+    if (!(sessionStorage.getItem('muse.token') || '')) {
+      setStatus('请先登录。', true);
+      return Promise.resolve(false);
+    }
+    reloadButton.disabled = true;
+    setStatus('正在加载概览…');
+    return Promise.all([api('/api/muse/bootstrap'), api('/api/muse/categories')]).then(function (responses) {
+      var bootstrap = responses[0].data || {};
+      var categories = responses[1].data || [];
+      renderCategories(categories);
+      renderSettings(bootstrap.settings || {});
+      summaryEl.textContent = '分类 ' + categories.length + ' 项 · 档案字段定义 ' + (bootstrap.categoryFields || []).length + ' 项 · 设置键 ' + Object.keys(bootstrap.settings || {}).length + ' 个';
+      setStatus('概览加载完成。');
+      return true;
+    }).catch(function (error) {
+      setStatus('概览加载失败：' + error.message, true);
+      return false;
+    }).then(function (loaded) {
+      reloadButton.disabled = false;
+      return loaded;
+    });
+  }
+
+  loginButton.addEventListener('click', function () {
+    var base = baseUrl();
+    if (!base) { setStatus('请填写服务端地址。', true); return; }
+    var username = userInput.value.trim();
+    var password = passInput.value;
+    if (!username || !password) { setStatus('请输入用户名和密码。', true); return; }
+    loginButton.disabled = true;
+    setStatus('正在登录…');
+    fetch(base + '/api/web/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({ username: username, password: password })
+    }).then(parseEnvelope).then(function (envelope) {
+      sessionStorage.setItem('muse.server', base);
+      sessionStorage.setItem('muse.token', envelope.data.token);
+      sessionStorage.setItem('muse.user', envelope.data.username);
+      passInput.value = '';
+      setUserLine();
+      setStatus('登录成功（本标签页内有效）。');
+      return loadOverview();
+    }).catch(function (error) {
+      setStatus('登录失败：' + error.message, true);
+    }).then(function () {
+      loginButton.disabled = false;
+    });
   });
   document.getElementById('health').addEventListener('click', function () {
-    var base = (sessionStorage.getItem('muse.server') || '').replace(/\/+$/, '');
-    statusEl.textContent = '正在检查服务健康…';
-    fetch(base + '/health').then(function (r) { return r.json(); }).then(function (envelope) {
-      statusEl.textContent = '服务健康：' + (envelope.data && envelope.data.status ? envelope.data.status : '未知') + '（traceId ' + (envelope.traceId || '-') + '）';
-    }).catch(function (error) { statusEl.textContent = '检查失败：' + error; });
+    if (!baseUrl()) { setStatus('请填写服务端地址。', true); return; }
+    checkHealth().then(function () { setStatus('服务健康检查通过。'); }).catch(function (error) { setStatus(error.message, true); });
   });
+  document.getElementById('logout').addEventListener('click', function () {
+    sessionStorage.removeItem('muse.token');
+    sessionStorage.removeItem('muse.user');
+    setUserLine();
+    setStatus('已退出登录（会话令牌已清除）。');
+  });
+  document.getElementById('clear').addEventListener('click', function () {
+    sessionStorage.removeItem('muse.server');
+    sessionStorage.removeItem('muse.token');
+    sessionStorage.removeItem('muse.user');
+    passInput.value = '';
+    setUserLine();
+    clearChildren(categoriesEl);
+    clearSettingsTable('尚未加载');
+    summaryEl.textContent = '登录后加载分类与业务配置';
+    healthSummaryEl.textContent = '尚未检查服务健康';
+    setStatus('本页连接信息已清除。');
+  });
+  reloadButton.addEventListener('click', loadOverview);
+  setUserLine();
 </script>
 </body>
 </html>

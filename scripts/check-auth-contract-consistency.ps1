@@ -64,8 +64,10 @@ if ($null -eq $httpFile) {
         $problems += 'the server never calls authenticate(request), so the token check cannot be verified'
     } else {
         for ($i = 0; $i -lt $authLine; $i++) {
-            if ($httpLines[$i] -match '"GET"\.equals\(method\)\s*&&\s*"(?<p>[^"]+)"\.equals\(path\)') {
-                $serverExempt += ('GET ' + $Matches['p'])
+            # Any verb branch placed before authenticate() is an intentional exemption (GET /health,
+            # POST /api/web/login ...); the contract must declare security: [] for exactly the same set.
+            if ($httpLines[$i] -match '"(?<m>GET|POST|PUT|DELETE|PATCH)"\.equals\(method\)\s*&&\s*"(?<p>[^"]+)"\.equals\(path\)') {
+                $serverExempt += ($Matches['m'] + ' ' + $Matches['p'])
             }
         }
     }

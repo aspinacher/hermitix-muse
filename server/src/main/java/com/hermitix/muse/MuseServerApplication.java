@@ -24,7 +24,8 @@ public final class MuseServerApplication {
         // Java constant, so an operator can tune it without a rebuild.
         long rejectCloseGraceMillis = catalog.settingInt("http.reject.close.grace.millis");
         MuseService service = new MuseService(data);
-        MuseHttpServer server = new MuseHttpServer(config.host(), config.port(), service, config.apiToken(), maxRequestBodyBytes, rejectCloseGraceMillis).start();
+        MuseHttpServer server = new MuseHttpServer(config.host(), config.port(), service, config.apiToken(),
+                config.webUsername(), config.webPassword(), maxRequestBodyBytes, rejectCloseGraceMillis).start();
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             server.close();
             service.close();

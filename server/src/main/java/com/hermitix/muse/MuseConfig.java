@@ -3,7 +3,8 @@ package com.hermitix.muse;
 import java.net.InetAddress;
 import java.util.Map;
 
-public record MuseConfig(String host, int port, String jdbcUrl, String jdbcUser, String jdbcPassword, String apiToken) {
+public record MuseConfig(String host, int port, String jdbcUrl, String jdbcUser, String jdbcPassword, String apiToken,
+                         String webUsername, String webPassword) {
     public static MuseConfig load() { return load(System.getenv()); }
     static MuseConfig load(Map<String, String> env) {
         String host = env.getOrDefault("MUSE_HOST", "127.0.0.1");
@@ -19,7 +20,18 @@ public record MuseConfig(String host, int port, String jdbcUrl, String jdbcUser,
         if (!isLoopback(host) && "muse-dev-token".equals(token)) {
             throw new IllegalArgumentException("监听非本机地址时必须设置独立的 MUSE_API_TOKEN");
         }
-        return new MuseConfig(host, port, jdbc, user, password, token);
+        // 网页登录凭据（M2）：只来自环境，无代码默认值（测试值属于部署环境配置，不得写进源码）。
+        String webUsername = trimmed(env.get("MUSE_WEB_USERNAME"));
+        String webPassword = trimmed(env.get("MUSE_WEB_PASSWORD"));
+        if ((webUsername == null) != (webPassword == null)) {
+            throw new IllegalArgumentException("MUSE_WEB_USERNAME 与 MUSE_WEB_PASSWORD 必须同时设置");
+        }
+        return new MuseConfig(host, port, jdbc, user, password, token, webUsername, webPassword);
+    }
+    private static String trimmed(String value) {
+        if (value == null) return null;
+        String result = value.trim();
+        return result.isEmpty() ? null : result;
     }
     private static int integer(String value, int fallback) {
         if (value == null || value.isBlank()) return fallback;

@@ -69,6 +69,9 @@ public final class MuseHttpServer implements AutoCloseable {
     private final int requestedPort;
     private final MuseService service;
     private final String apiToken;
+    /** 网页登录凭据（M2）：来自环境 MUSE_WEB_USERNAME / MUSE_WEB_PASSWORD；null = 未配置（/api/web/login 返回 503）。 */
+    private final String webUsername;
+    private final String webPassword;
     /** 请求体上限（字节），启动时从 muse_setting 读取；修改后需重启进程生效。 */
     private final int maxRequestBodyBytes;
     private final ObjectMapper json;
@@ -77,11 +80,14 @@ public final class MuseHttpServer implements AutoCloseable {
     private NioEventLoopGroup workers;
     private Channel channel;
 
-    public MuseHttpServer(String host, int port, MuseService service, String apiToken, int maxRequestBodyBytes, long rejectCloseGraceMillis) {
+    public MuseHttpServer(String host, int port, MuseService service, String apiToken, String webUsername, String webPassword,
+                          int maxRequestBodyBytes, long rejectCloseGraceMillis) {
         this.host = host;
         this.requestedPort = port;
         this.service = service;
         this.apiToken = apiToken;
+        this.webUsername = (webUsername == null || webUsername.isBlank()) ? null : webUsername;
+        this.webPassword = (webPassword == null || webPassword.isBlank()) ? null : webPassword;
         this.maxRequestBodyBytes = maxRequestBodyBytes;
         this.rejectCloseGraceMillis = Math.max(0L, rejectCloseGraceMillis);
         this.json = new ObjectMapper().registerModule(new JavaTimeModule()).disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
@@ -263,6 +269,10 @@ public final class MuseHttpServer implements AutoCloseable {
             if ("GET".equals(method) && "/health".equals(path)) {
                 return success(Map.of("status", "UP", "service", "hermitix-muse"), traceId);
             }
+            // 网页登录（M2）：显式置于 authenticate 之前（凭据交换端点本身免 Bearer），与 /ui 静态豁免同族。
+            if ("POST".equals(method) && "/api/web/login".equals(path)) {
+                return webLogin(body(request), traceId);
+            }
             if (!path.startsWith("/api/muse/")) throw new HttpError(404, "接口不存在");
             authenticate(request);
             Set<String> allowed = allowedMethods(path);
@@ -431,6 +441,29 @@ public final class MuseHttpServer implements AutoCloseable {
             LOG.error("Muse API 内部错误 traceId={}", traceId, error);
             return failure(500, "服务端内部错误", traceId);
         }
+    }
+
+    /** 网页登录（M2）：用户名+密码换取 API Bearer Token；凭据来自环境，未配置返回 503，错误一律 401 不区分用户名/密码。 */
+    private ApiResponse webLogin(String payload, String traceId) throws com.fasterxml.jackson.core.JacksonException {
+        if (webUsername == null || webPassword == null) {
+            return failure(503, "网页登录未配置：请在服务端环境设置 MUSE_WEB_USERNAME 与 MUSE_WEB_PASSWORD", traceId);
+        }
+        JsonNode node;
+        try { node = json.readTree(payload == null || payload.isBlank() ? "{}" : payload); }
+        catch (com.fasterxml.jackson.core.JacksonException error) { throw new IllegalArgumentException("请求体必须是 JSON"); }
+        if (node == null || !node.isObject() || !node.hasNonNull("username") || !node.get("username").isTextual()
+                || !node.hasNonNull("password") || !node.get("password").isTextual()) {
+            throw new IllegalArgumentException("请提供 username 与 password 字段");
+        }
+        String username = node.get("username").asText();
+        String password = node.get("password").asText();
+        // 常量时间比较，且用户名/密码都参与（& 不短路），避免凭据差异泄漏时序信息；与 authenticate 同族。
+        boolean userOk = MessageDigest.isEqual(username.getBytes(StandardCharsets.UTF_8), webUsername.getBytes(StandardCharsets.UTF_8));
+        boolean passOk = MessageDigest.isEqual(password.getBytes(StandardCharsets.UTF_8), webPassword.getBytes(StandardCharsets.UTF_8));
+        if (!(userOk & passOk)) {
+            throw new HttpError(401, "用户名或密码不正确");
+        }
+        return success(Map.of("token", apiToken, "username", username), traceId);
     }
 
     private void authenticate(FullHttpRequest request) {

@@ -33,7 +33,7 @@ class MuseContractConformanceTest {
         data.migrate();
         data.registerMappers(MuseMappers.all());
         service = new MuseService(data);
-        server = new MuseHttpServer("127.0.0.1", 0, service, "test-token", 2_000_000, 250L);
+        server = new MuseHttpServer("127.0.0.1", 0, service, "test-token", null, null, 2_000_000, 250L);
         server.start();
     }
 

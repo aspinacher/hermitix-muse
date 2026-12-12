@@ -28,7 +28,7 @@ class MuseHttpServerTest {
         data.migrate();
         data.registerMappers(MuseMappers.all());
         service = new MuseService(data);
-        server = new MuseHttpServer("127.0.0.1", 0, service, "test-token", 2_000_000, 250L);
+        server = new MuseHttpServer("127.0.0.1", 0, service, "test-token", null, null, 2_000_000, 250L);
         server.start();
     }
     @AfterEach void stop() { server.close(); service.close(); data.close(); }
@@ -351,6 +351,49 @@ class MuseHttpServerTest {
         assertEquals(404, send("GET", "/ui/%2e%2e/%2e%2e/secret", null, false).statusCode(), "穿越必须 404");
         assertEquals(404, send("GET", "/ui/nope.js", null, false).statusCode(), "不存在文件必须 404");
         assertEquals(404, send("GET", "/ui/a%20b.html", null, false).statusCode(), "白名单外字符必须 404");
+    }
+
+    @Test void webLoginExchangesCredentialsForApiToken() throws Exception {
+        // 正例：配置了凭据的服务器，正确用户名+密码换回 API Bearer Token（凭据为测试专用随机值，非部署默认值）。
+        try (MuseHttpServer loginServer = new MuseHttpServer("127.0.0.1", 0, service, "test-token", "web-tester", "web-test-pass-9f3", 2_000_000, 250L).start()) {
+            HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + loginServer.port() + "/api/web/login"))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"username\":\"web-tester\",\"password\":\"web-test-pass-9f3\"}", StandardCharsets.UTF_8)).build();
+            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            assertEquals(200, response.statusCode(), response.body());
+            JsonNode data = json.readTree(response.body()).get("data");
+            assertEquals("test-token", data.get("token").asText(), "登录应换回 API Bearer Token");
+            assertEquals("web-tester", data.get("username").asText());
+        }
+    }
+
+    @Test void webLoginRejectsWrongPasswordAndUnconfiguredServer() throws Exception {
+        // 反例①：配置了凭据但密码错误 → 401（文案不区分用户名/密码错误）。
+        try (MuseHttpServer loginServer = new MuseHttpServer("127.0.0.1", 0, service, "test-token", "web-tester", "web-test-pass-9f3", 2_000_000, 250L).start()) {
+            HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + loginServer.port() + "/api/web/login"))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"username\":\"web-tester\",\"password\":\"wrong-pass\"}", StandardCharsets.UTF_8)).build();
+            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            assertEquals(401, response.statusCode());
+            assertTrue(response.body().contains("用户名或密码不正确"), response.body());
+        }
+        // 反例②：未配置凭据（@BeforeEach 的 server）→ 503 且文案指向环境变量（不得暗示缺什么默认值）。
+        HttpResponse<String> unconfigured = send("POST", "/api/web/login", "{\"username\":\"a\",\"password\":\"b\"}", false);
+        assertEquals(503, unconfigured.statusCode());
+        assertTrue(unconfigured.body().contains("MUSE_WEB_USERNAME"), unconfigured.body());
+    }
+
+    @Test void webLoginRequiresBothFields() throws Exception {
+        // 反例③：已配置凭据的服务器上缺 password 字段 → 400（非法入参，契约口径）。
+        // 注：未配置凭据时 503（功能未启用）优先于 400 —— 功能关闭时一切请求都应得到配置指引。
+        try (MuseHttpServer loginServer = new MuseHttpServer("127.0.0.1", 0, service, "test-token", "web-tester", "web-test-pass-9f3", 2_000_000, 250L).start()) {
+            HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + loginServer.port() + "/api/web/login"))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"username\":\"tester\"}", StandardCharsets.UTF_8)).build();
+            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            assertEquals(400, response.statusCode());
+            assertTrue(response.body().contains("username"), response.body());
+        }
     }
 
     private JsonNode envelope(HttpResponse<String> response) throws Exception {
